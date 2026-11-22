@@ -2,7 +2,7 @@
 import {observeReminderReview} from './reminder-review-lifecycle.mjs';
 import assert from 'node:assert/strict';import {setTimeout as pause} from 'node:timers/promises';
 const reminderButton = label => '[...document.querySelectorAll("#local-reminder-list li:first-child button")].find(button=>button.textContent==='+JSON.stringify(label)+')';
-export async function verifyFanaticalNativeSync({browser,peerId,navigate,evaluate,wait,glUrl,fanUrl,openOrders,scan,restart,setSource}){
+export async function verifyFanaticalNativeSync({browser,peerId,navigate,evaluate,wait,glUrl,fanUrl,openOrders,scan,restart,setSource,accounting=false}){
  const extension=async(url,code)=>{await navigate(url);await wait('return location.href==='+JSON.stringify(url)+'&&document.readyState==="complete"&&!!globalThis.chrome?.runtime?.id;','Extension page not ready');return evaluate(code);};
  const gl=code=>extension(glUrl,code);
  const fan=code=>extension(fanUrl,code);
@@ -41,6 +41,43 @@ export async function verifyFanaticalNativeSync({browser,peerId,navigate,evaluat
  setSource({size:94,fail:true});await openOrders();await scan('new');assert.equal((await view()).items.length,93);
  await restart();setSource({size:94,fail:false});await openOrders();await scan('new');const recovered=await waitCount(94);assert.deepEqual(recovered.reviews,reviews);assert.deepEqual(recovered.other,unrelated);assert(recovered.items.every(item=>item.metadata.purchaseOrigins?.length===1));
  console.log('PASS installed '+browser+' FAN sync: interrupted detail acquisition, restart and Quick retry retain consent, corrections, unrelated providers and exactly one purchase origin');
+ if(accounting){
+  await fan(`const key='fanaticalLibraryItems';
+    const rows=(await chrome.storage.local.get(key))[key];
+    const seed=Array.from({length:78},(_,i)=>({
+      source:'fanatical',sourceItemId:'accounting-product-'+i,title:'Synthetic accounting title '+i,
+      mediaType:i<43?'book':'video',bundle:{sourceItemId:'accounting-bundle',title:'Synthetic bundle'}
+    }));
+    await chrome.storage.local.set({[key]:[...rows,...seed]});return true;`);
+  await waitCount(137);
+  const settled=async()=>{
+   await gl('return true;');
+   await wait(`const s=(await chrome.runtime.sendMessage({type:'GH_PURCHASE_ACTION',provider:'fanatical',action:'syncState'})).state;
+     return s?.status==='synced'&&!s.pending&&s.skipped===35;`,'Fanatical sync did not settle at 35 skips');
+  };
+  // Startup can schedule re-verification after the persisted state first says
+  // Synced. Observe a completed, verified comparison before asserting counts.
+  const diagnostics=async()=>{
+   for(let attempt=0;attempt<12;attempt++){
+    await settled();
+    const report=(await action({action:'syncDiagnostics'})).report.fanaticalAccounting;
+    if(report&&report.status!=='needs-settled-connection')return report;
+    await pause(100);
+   }
+   throw Error('Fanatical connection could not complete the accounting check');
+  };
+  const numbers=await diagnostics();
+  assert.deepEqual(numbers,{status:'checked',fanaticalSavedProductRecords:172,projectedProductRecords:172,omittedBeforeTransfer:0,
+   glSavedProductRecordsInMappedAccount:137,glSavedProductRecordsAcrossAccounts:137,sourceProductIdsAlreadyInGl:137,
+   ifAppliedNow:{wouldAdd:0,wouldUpdate:0,unchanged:137,wouldSkip:35,skipReasons:{unsupportedMedia:35,conflictingSavedRecord:0,purchaseOccurrenceLimit:0}},
+   lastBidirectionalSkipped:35});
+  assert(!/accounting-product|Synthetic accounting title|Personal/.test(JSON.stringify(numbers)));
+  assert.deepEqual((await view()).reviews,reviews);
+  assert.deepEqual((await view()).other,unrelated);
+  await restart();await waitCount(137);
+  assert.deepEqual(await diagnostics(),numbers);
+  console.log('PASS installed '+browser+' FAN sync: 172 validated snapshot records, 35 unsupported at GL admission, 137 mapped provider records; repeat and restart preserve counts and corrections');
+ }
 }
 export async function verifyFanaticalKeyReminders({browser,peerId,navigate,evaluate,wait,glUrl,fanUrl,openOrders,scan,setKeysPresent,restart}){
  const review=async(filter,before,after,pending)=>{

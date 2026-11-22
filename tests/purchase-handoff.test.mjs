@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import '../shared/purchase-snapshot.js';import '../shared/purchase-transfer.js';
 import {createEmptyDatabase,normalizeProviderItem,rebuildCanonicalItems} from '../src/lib/models.js';
 import {newProviderProfile} from '../src/lib/provider-profiles.js';
-import {purchaseAccounts,purchaseSnapshot,applyPurchaseSnapshot} from '../src/background/purchase-handoff.js';
+import {purchaseAccounts,purchaseSnapshot,applyPurchaseSnapshot,inspectFanaticalSharing} from '../src/background/purchase-handoff.js';
 const S=globalThis.GalacticPurchaseSnapshot,T=globalThis.GalacticPurchaseTransfer;
 const row=(n=0,provider='fanatical')=>({providerItemId:provider==='fanatical'?'product_'+n:'purchase_'+n+':product:native_'+n,title:'Synthetic book '+n,mediaType:'book',metadata:provider==='fanatical'?{bundleId:'bundle_123',bundleTitle:'Synthetic bundle'}:{purchaseId:'purchase_'+n,sourceBundle:'Synthetic bundle'},purchasedAt:null,origins:[]});
 const snapshot=(records=[row()],provider='fanatical')=>S.validate({protocolVersion:1,provider,snapshotId:'snapshot-control',accountRef:'source-profile',accountLabel:'Personal',capturedAt:'2026-10-09T12:00:00Z',scope:'historical',completeness:'partial',limitations:[],records});
@@ -19,6 +19,49 @@ test('Source worker restart / missing peer fails without receiver import',async(
 test('Unknown secrets, auth fields, unsafe links and corrupt schema are rejected',()=>{for(const record of [{...row(),redemptionKey:'secret'},{...row(),metadata:{token:'secret'}},{...row(),metadata:{detailUrl:'https://evilfanatical.com/a'}},{...row(),metadata:{detailUrl:'https://www.fanatical.com/a?token=secret'}},{...row(),providerItemId:null}])assert.throws(()=>snapshot([record]));assert.throws(()=>S.validate({...snapshot(),scope:'incomplete',completeness:'complete'}));});
 test('Corrupted chunks never reach the local commit',async()=>{const b=bus(),original=b.services.fan.external;b.services.fan.external=async(...args)=>{const result=await original(...args);if(args[0].type==='GH_PURCHASE_CHUNK')result.records[0].title='Corrupted';return result;};await assert.rejects(b.services.gl.local({action:'import',provider:'fanatical',accountRef:'source-profile',confirmed:true,target:{accountRef:'destination'}}),/Corrupt/);assert.equal(b.commits.length,0);});
 test('GL merge is non-destructive, account-scoped and stable on repeat',async()=>{const d=createEmptyDatabase(),p=newProviderProfile('fanatical','Personal'),other=newProviderProfile('fanatical','Other');d.providerProfiles[p.profileId]=p;d.providerProfiles[other.profileId]=other;const raw=snapshot();let target=(await purchaseAccounts(d,'fanatical'))[0];const first=await applyPurchaseSnapshot(d,raw,target);assert.equal(first.added,1);assert.equal(Object.keys(d.providerItems).length,1);target=(await purchaseAccounts(d,'fanatical'))[0];const before=JSON.stringify(d),again=await applyPurchaseSnapshot(d,raw,target);assert.equal(again.unchanged,1);assert.equal(JSON.stringify(d),before);await assert.rejects(applyPurchaseSnapshot(d,raw,{...target,stamp:'wrong'}),/Destination/);const incoming=snapshot([{...row(),metadata:{}}]);assert.equal((await applyPurchaseSnapshot(d,incoming,target)).unchanged,1);assert.equal(Object.values(d.providerItems)[0].metadata.bundleTitle,'Synthetic bundle');});
+test('all held Fanatical rows return automatic skip statistics without changing saved ownership',async()=>{
+ const db=createEmptyDatabase();
+ await applyPurchaseSnapshot(db,snapshot(),{newLabel:'Personal',expectedActiveId:null});
+ const before=structuredClone(db),target=(await purchaseAccounts(db,'fanatical'))[0];
+ const data=snapshot(Array.from({length:35},(_,i)=>({...row(i+1),mediaType:'other'})));
+ const result=await applyPurchaseSnapshot(db,data,{...target,autoSync:{id:'synthetic'}});
+ assert.deepEqual(result,{added:0,updated:0,unchanged:0,skipped:35});
+ assert.deepEqual(db,before);
+ await assert.rejects(applyPurchaseSnapshot(db,data,target),/No compatible Fanatical records/);
+ assert.deepEqual(db,before);
+});
+test('Fanatical accounting distinguishes unsupported, unchanged, conflicting and shareable products',async()=>{
+ const db=createEmptyDatabase();
+ const rows=Array.from({length:172},(_,i)=>({...row(i),title:'Synthetic same title'}));
+ const initial=rows.slice(0,35);
+ await applyPurchaseSnapshot(db,snapshot(initial),{newLabel:'Personal',expectedActiveId:null});
+ const target=(await purchaseAccounts(db,'fanatical'))[0];
+ const before=structuredClone(db);
+ const inspect=async input=>inspectFanaticalSharing(db,snapshot(input),target,172);
+ const unsupported=await inspect(rows.map((r,i)=>i>=137?{...r,mediaType:'elearning'}:r));
+ assert.deepEqual(unsupported.ifAppliedNow,{wouldAdd:102,wouldUpdate:0,unchanged:35,wouldSkip:35,
+  skipReasons:{unsupportedMedia:35,conflictingSavedRecord:0,purchaseOccurrenceLimit:0}});
+ assert.equal(unsupported.glSavedProductRecordsInMappedAccount,35);
+ const supported=await inspect(rows);
+ assert.equal(supported.ifAppliedNow.wouldAdd,137);assert.equal(supported.ifAppliedNow.unchanged,35);assert.equal(supported.ifAppliedNow.wouldSkip,0);
+ const conflicted=await inspect(rows.map((r,i)=>i<35?{...r,mediaType:'game'}:r));
+ assert.equal(conflicted.ifAppliedNow.skipReasons.conflictingSavedRecord,35);
+ assert.equal(conflicted.sourceProductIdsAlreadyInGl,35,'A skipped incoming update can point at a saved identity');
+ const omitted=await inspect(rows.slice(0,137));
+ assert.equal(omitted.omittedBeforeTransfer,35);assert.equal(omitted.ifAppliedNow.wouldSkip,0);
+ assert.throws(()=>snapshot([...rows.slice(0,137),...rows.slice(0,35)]),/Duplicate provider purchase records/);
+ const origin=(c,quantity)=>({orderRef:c.repeat(64),bundleId:'bundle_123',quantity});
+ const large=[...rows.slice(0,171),{...rows[171],origins:[origin('a',500),origin('b',1)]}];
+ assert.equal((await inspect(large)).ifAppliedNow.skipReasons.purchaseOccurrenceLimit,1);
+ assert.deepEqual(db,before);
+ assert(!JSON.stringify(unsupported).includes('Synthetic'));
+ await applyPurchaseSnapshot(db,snapshot(rows.slice(137)),{newLabel:'Separate',expectedActiveId:db.providers.fanatical.activeProfileId});
+ const profile= (await purchaseAccounts(db,'fanatical')).find(account=>account.accountRef===target.accountRef);
+ const mapped=await inspectFanaticalSharing(db,snapshot(rows),profile,172);
+ assert.equal(mapped.glSavedProductRecordsInMappedAccount,35);
+ assert.equal(mapped.glSavedProductRecordsAcrossAccounts,70);
+ assert.equal(mapped.sourceProductIdsAlreadyInGl,35);
+});
 test('Older HB records can match existing purchase evidence only; no guessed native IDs',async()=>{const d=createEmptyDatabase(),p=newProviderProfile('humble','Personal');d.providerProfiles[p.profileId]=p;const item=normalizeProviderItem({provider:'humble',profileId:p.profileId,providerItemId:'purchase_1:product:native_1',title:'Synthetic book 1',mediaType:'book',ownership:'owned',metadata:{purchaseId:'purchase_1'}});d.providerItems[item.id]=item;d.canonicalItems=rebuildCanonicalItems(d.providerItems);const data=snapshot([{...row(1,'humble'),providerItemId:null}],'humble'),target=(await purchaseAccounts(d,'humble'))[0];assert.equal((await applyPurchaseSnapshot(d,data,target)).updated,1);const unknown=snapshot([{...row(9,'humble'),providerItemId:null}],'humble');await assert.rejects(applyPurchaseSnapshot(d,unknown,(await purchaseAccounts(d,'humble'))[0]),/No compatible/);assert.equal(Object.keys(d.providerItems).length,1);});
 test('Large 6,321-record snapshot uses bounded chunks and separate transfer/import timing',async()=>{const data=snapshot(Array.from({length:6321},(_,n)=>row(n))),b=bus(data),start=performance.now();const result=await b.services.gl.local({action:'import',provider:'fanatical',accountRef:'source-profile',confirmed:true,target:{accountRef:'destination'}});assert.equal(result.received,6321);assert.equal(b.commits.length,1);console.log(JSON.stringify({records:6321,bytes:S.size(data),transferAndImportMs:performance.now()-start,importMs:result.importMs}));});
 

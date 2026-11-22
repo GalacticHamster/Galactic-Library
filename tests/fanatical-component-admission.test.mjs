@@ -210,13 +210,13 @@ test('FAN-to-GL sharing carries verified components of a partial order, never un
   assert.equal(glQuantity(db,'a1-first'),2);assert.equal(glQuantity(db,'a1-second'),2);assert.equal(glQuantity(db,'pick-b1-second'),1);assert.equal(glQuantity(db,'c-product'),1);
 });
 
-// The reported FAN 1.0.6 Quick scan: 8 orders, 4 known and skipped, 4 sparse
-// summaries checked, 3 recovered; one summary lists three parents, its detail
+// An eight-order Quick scan checks four sparse summaries and recovers three.
+// The remaining summary lists three parents, its detail
 // returns two purchased bundles and one promotional parent, and the unmatched
 // summary parent carries no ID. Two explanations fit those counts exactly.
 const reportedShape=summaryExtra=>{
   const known=[0,1,2,3].map(i=>{const id='synthetic-order-known-'+i,items=[bundle('known-bundle-'+i,'Known bundle '+i,[leaf('known-product-'+i,'Known product '+i,'book')])];return {summary:{_id:id,status:'COMPLETE',items},detail:{_id:id,status:'COMPLETE',items}};});
-  const paid=(order,n)=>bundle(`${order}-bundle-${n}`,`Paid ${order} ${n}`,[0,1,2].map(i=>leaf(`${order}-product-${n}-${i}`,`Paid ${order} ${n} ${i}`)));
+  const paid=(order,n)=>bundle(`${order}-bundle-${n}`,`Paid ${order} ${n}`,Array.from({length:order==='synthetic-order-latest'?19+n:3},(_,i)=>leaf(`${order}-product-${n}-${i}`,`Paid ${order} ${n} ${i}`)));
   const sparseOrder=id=>{const parents=[paid(id,1),paid(id,2)];return {summary:{_id:id,status:'COMPLETE',items:parents.map(sparseOf)},detail:{_id:id,status:'COMPLETE',items:parents}};};
   const id='synthetic-order-latest',parents=[paid(id,1),paid(id,2)],gift={_id:'gift-parent',name:'Revealed game',type:'game',display_type:'game',isFreeProduct:true,mystery:true,reveal_template:'present',status:'fulfilled',bundles:[]};
   return {purchases:[...known,...['synthetic-order-a','synthetic-order-b','synthetic-order-c'].map(sparseOrder),{summary:{_id:id,status:'COMPLETE',items:[...parents.map(sparseOf),...summaryExtra]},detail:{_id:id,status:'COMPLETE',items:[...parents,gift]}}],
@@ -236,7 +236,17 @@ for(const [name,engine] of [['canonical',canonical],['FAN mirror',fan],['GL call
       // Either way the two paid bundles are saved; the gift is not; the order stays retryable.
       for(const id of shape.paidIds)assert(r.result.items.some(i=>i.sourceItemId===id),label+' '+id);
       assert(!r.result.items.some(i=>i.sourceItemId==='gift-parent'),label);assert.deepEqual(partial(engine,r),[hash(shape.latest)],label);
-      assert.equal(c.components.categories.parentMissing,1,label);assert.equal(c.components.componentsAdmitted,6,label);
+      assert.equal(c.components.categories.parentMissing,1,label);assert.equal(c.components.componentsAdmitted,41,label);
+      assert.equal(shape.paidIds.length,41);
+      if(summaryPromotionalParents===0){
+        const order=shape.purchases.at(-1);
+        order.summary.items.at(-1)._id='gift-parent';
+        const recovered=await run(engine,shape.purchases,{known:shape.known,fullScan:false});
+        assert(!partial(engine,recovered).includes(hash(shape.latest)));
+        assert(!recovered.result.items.some(i=>i.sourceItemId==='gift-parent'));
+        const paid=result=>result.items.filter(i=>shape.paidIds.includes(i.sourceItemId)).map(i=>i.sourceItemId).sort();
+        assert.deepEqual(paid(recovered.result),paid(r.result));
+      }
     }
   });
 }
