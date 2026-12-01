@@ -1,7 +1,7 @@
 import {PROVIDER_SITES} from './provider-accounts.js';
 import {providerLabel} from './formatters.js';
 
-const providerArtwork={steam:'steam',gog:'gog',epic:'epic-games','amazon-games':'amazon-games',audible:'audible',kindle:'kindle','amazon-video':'amazon-video','fandango-at-home':'fandango-at-home',kobo:'kobo',fanatical:'fanatical',humble:'humble-bundle',xbox:'xbox',playstation:'playstation',nintendo:'nintendo'};
+const providerArtwork={steam:'steam',gog:'gog',epic:'epic-games','amazon-games':'amazon-games',audible:'audible',kindle:'kindle','amazon-video':'amazon-video','fandango-at-home':'fandango-at-home',kobo:'kobo',manning:'manning',fanatical:'fanatical',humble:'humble-bundle',xbox:'xbox',playstation:'playstation',nintendo:'nintendo'};
 
 // Both views share source assets and the resolved-theme CSS. Provider cards
 // already show a name; icon-only Library indicators need an accessible one.

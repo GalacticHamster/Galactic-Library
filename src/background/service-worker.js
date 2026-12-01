@@ -162,6 +162,7 @@ function isProviderImportPage(provider, url) {
       || (provider === 'amazon-video' && page.origin === 'https://www.amazon.com' && page.pathname.includes('/gp/video/'))
       || (provider === 'fandango-at-home' && page.origin === 'https://athome.fandango.com')
       || (provider === 'kobo' && page.origin === 'https://www.kobo.com' && page.pathname.includes('/library'))
+      || (provider === 'manning' && page.origin === 'https://www.manning.com' && /^\/dashboard(?:\/index)?\/?$/u.test(page.pathname))
       || (provider === 'xbox' && page.origin === 'https://play.xbox.com' && /^\/library(?:\/|$)/u.test(page.pathname))
       || (provider === 'playstation' && page.origin === 'https://library.playstation.com')
       || (provider === 'nintendo' && page.origin === 'https://accounts.nintendo.com' && /^\/portal\/vgcs(?:\/|$)/u.test(page.pathname))
@@ -617,12 +618,24 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if(['nintendo','playstation','xbox'].includes(request.provider)&&request.type!=='COMMIT_PROVIDER_SCAN'){
     sendResponse({ok:false,error:'Console imports require a confirmed account-bound scan.'});return undefined;
   }
+  if (request.provider === 'manning' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full')) {
+    sendResponse({ok:false,error:'Start a confirmed ebook import from the Manning dashboard.'});return undefined;
+  }
   const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
   if (!Array.isArray(request.items) || request.items.length > 50000) {
     sendResponse({ ok: false, error: 'The provider did not provide a valid game list.' });
     return undefined;
   }
-  const source = request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
+  if (request.provider === 'manning' && (!request.items.length || request.items.some(item =>
+    item?.provider !== 'manning' || item.mediaType !== 'book' || item.ownership !== 'owned'
+    || !/^[a-z0-9-]{1,200}$/u.test(item.providerItemId ?? '')
+    || item.metadata?.source !== 'manning-dashboard'
+    || item.metadata.detailUrl !== 'https://www.manning.com/books/' + item.providerItemId
+    || !Array.isArray(item.metadata.formats) || !item.metadata.formats.length
+    || item.metadata.formats.some(format => format !== 'epub' && format !== 'pdf')))) {
+    sendResponse({ok:false,error:'Manning did not provide valid downloadable ebook records.'});return undefined;
+  }
+  const source = request.provider === 'manning' ? 'manning-dashboard' : request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
     ? 'steam-store-browse-items'
     : request.provider === 'gog'
       ? 'gog-account-library'

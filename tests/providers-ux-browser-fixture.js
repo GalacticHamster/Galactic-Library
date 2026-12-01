@@ -48,7 +48,7 @@ try{
  assert(document.querySelectorAll('.provider-card').length===PROVIDERS.length,'Supported provider choices missing.');
  const providerCards=[...document.querySelectorAll('.provider-card')],images=providerCards.flatMap(card=>[...card.querySelectorAll(':scope > summary .provider-logo img')]);
  await wait(()=>images.every(image=>image.complete&&image.naturalWidth===64&&image.naturalHeight===64),'Bundled 64px provider logos did not load');
- assert(providerCards.length===14&&images.length===15&&providerCards.every(card=>card.querySelector('.provider-logo')),'A supported provider has no supplied logo');
+ assert(providerCards.length===15&&images.length===16&&providerCards.every(card=>card.querySelector('.provider-logo')),'A supported provider has no supplied logo');
  assert(images.every(image=>image.alt===''&&image.closest('[aria-hidden="true"]')&&image.width===36&&image.height===36),'Provider logos are not decorative 36px images');
  const baseline=document.createElement('style');baseline.textContent='.provider-card-title {gap:8px!important}.provider-logo {flex-basis:28px!important;width:28px!important}.provider-logo img {width:28px!important;height:28px!important}';document.head.append(baseline);
  const previousHeights=providerCards.map(card=>card.getBoundingClientRect().height);baseline.remove();
@@ -70,7 +70,7 @@ try{
  for(const card of providerCards){const summary=card.querySelector(':scope > summary'),title=summary.querySelector('strong'),logo=title.querySelector('.provider-logo'),art=[...logo.querySelectorAll('img')].find(visible),rect=art.getBoundingClientRect(),cardRect=card.getBoundingClientRect(),titleRect=title.getBoundingClientRect(),count=summary.lastElementChild.getBoundingClientRect();assert(rect.width===36&&rect.height===36&&getComputedStyle(title).gap==='10px','Provider artwork size or name spacing is incorrect');assert(Math.abs((rect.top+rect.bottom)-(titleRect.top+titleRect.bottom))<1,'Provider artwork is not vertically centered');assert(rect.top>=cardRect.top&&rect.bottom<=cardRect.bottom&&logo.getBoundingClientRect().right<=titleRect.right&&summary.getBoundingClientRect().right<=innerWidth,'Provider title or logo clips at this viewport');assert(count.top>=titleRect.bottom||count.bottom<=titleRect.top||count.left>=titleRect.right,'Account counts overlap the provider name');}
  const first=providerCards[0];first.querySelector('summary').click();assert(first.open,'Logo-bearing summary no longer expands the card');first.querySelector('summary').click();assert(!first.open,'Logo-bearing summary no longer collapses the card');
  first.querySelector('img').dispatchEvent(new Event('error'));assert(!first.querySelector('.provider-logo')&&first.querySelector('strong').textContent==='Steam','Missing-logo fallback removed the provider name');
- checks.push('All fourteen bundled logos load decoratively; saved, switched and system themes select Epic artwork without changing other logos; expansion and missing-image fallback remain usable');
+ checks.push('All 16 bundled logo assets load decoratively; saved, switched and system themes select Epic artwork without changing other logos; expansion and missing-image fallback remain usable');
  assert(document.querySelector('.provider-card[data-provider="xbox"]')&&document.querySelector('.provider-card[data-provider="playstation"]')&&document.querySelector('.provider-card[data-provider="nintendo"]'),'Console provider entry points missing.');
  const syncHost=document.querySelector('#purchase-sharing-humble [data-purchase-handoff]'),manual=syncHost.querySelector('[data-purchase-manual]');
  assert(document.querySelector('.provider-card[data-provider="humble"]').contains(syncHost)&&document.querySelectorAll('#purchase-sharing-humble').length===1,'Connection is separate or duplicated');
@@ -141,7 +141,7 @@ try{
    assert(operations.filter(n=>n==='beginProviderScan').length===before,'Dialog started a scan');
    button(prompt,'Cancel').click();
  }
- checks.push('All fourteen provider actions and dialogs use supported labels; single-action providers omit Quick update and opening instructions never starts an import');
+ checks.push('All fifteen provider actions and dialogs use supported labels; single-action providers omit Quick update and opening instructions never starts an import');
  navigate('settings');
  const beforeCancel=JSON.stringify(await writer.getDatabase()),beforeTheme=document.documentElement.dataset.ghTheme;
  assert(document.querySelector('#backup-scope-help').textContent.includes('not included')&&document.querySelector('#backup-scope-help').textContent.includes('relationships are reset'),'Backup controls omit exclusion or reconnect guidance');
@@ -150,7 +150,7 @@ try{
  const restoreDialog=document.querySelector('.confirmation-dialog[open]');assert(restoreDialog.textContent.includes('not replaced')&&restoreDialog.textContent.includes('reconnect'),'Restore prompt confuses excluded and reset state');button(restoreDialog,'Cancel').click();await wait(()=>!restoreInput.disabled,'Restore cancellation did not finish');
  checks.push('Restore controls and accessible replacement prompt explain exclusions and reconnecting; Cancel keeps synthetic library unchanged');
  let clearWarning;const priorConfirm=globalThis.confirm;globalThis.confirm=message=>{clearWarning=message;return false;};document.querySelector('#clear').click();await delay();globalThis.confirm=priorConfirm;
- assert(clearWarning.includes('Appearance stays unchanged')&&clearWarning.includes('Purchases at your stores are unaffected'),'Native clear warning omits actual scope');assert(JSON.stringify(await writer.getDatabase())===beforeCancel&&document.documentElement.dataset.ghTheme===beforeTheme,'Cancelled restore/clear changed data or appearance');
+ assert(clearWarning.includes('Appearance and automatic-sharing preferences stay unchanged')&&clearWarning.includes('Purchases at your stores are unaffected'),'Native clear warning omits actual scope');assert(JSON.stringify(await writer.getDatabase())===beforeCancel&&document.documentElement.dataset.ghTheme===beforeTheme,'Cancelled restore/clear changed data or appearance');
  checks.push('Native clear confirmation retains truthful scope and cancellation preserves library and appearance');
  await fetch('/test-result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checks})});
 }catch(error){await fetch('/test-result',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({checks,error:error.stack||error.message})});}

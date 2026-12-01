@@ -726,6 +726,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
         result=await persistProviderCheck(database,provider,profile,scan,patch,stored[SCANS]);
       }
     }
+    if (provider === 'manning') {
+      const {fullSyncAt, ...observedDetails} = details;
+      result = await mergeIntoDatabase(provider, values, observedDetails, database, null, beforeFullSave, completion);
+    }
     result??=await (details.syncMode==='full'?replaceIntoDatabase(provider,values,details,snapshot,database,beforeFullSave,completion):mergeIntoDatabase(provider,values,details,database,preparedIncoming,beforeFullSave,completion));
     if(!includeResult)return result;
     return {database:result,scanResult:{...providerScanResult(result,provider,profile.profileId,values,changes),...(provider==='nintendo'?{metadataOnly}:{})}};

@@ -108,7 +108,7 @@
     if(timing){timing.provider=provider;timing.providerPhase='scan';}return timing;
   }};
 
-  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
+  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',manning:'Manning',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
   const introductions={
     steam:'Import your Steam games and DLC, including applications Steam cannot currently identify.',
     gog:'Import your GOG games, including hidden games.',
@@ -119,6 +119,7 @@
     'amazon-video':'Import your Amazon Video movies and TV titles.',
     'fandango-at-home':'Import your Fandango at Home movies and TV shows.',
     kobo:'Import your Kobo books and audiobooks. Library presence alone does not confirm ownership.',
+    manning:'Import downloadable ebooks from Your products.',
     fanatical:'Import supported products from completed Fanatical orders.',
     humble:'Import supported books, audiobooks, games and entitlements from Humble purchases.',
     xbox:'Import your web-visible Xbox Owned catalog. This is not your complete console or lifetime purchase history.',
@@ -136,13 +137,14 @@
     'fandango-at-home':'Quick update reads newest-first Recently Purchased lists until it reaches known titles. Full rescan checks every available movie and TV card against Fandango’s reported counts. Readable titles from an unfinished scan are saved without removing earlier records. Run Full rescan to recover unchecked titles.',
     kobo:'Quick update reads newest-first My Books pages until it reaches a page already saved in GL. Full rescan also checks Archive and Audiobooks when Kobo exposes them. Without an initial full import, or while library recovery is pending, Quick update checks the wider library. Readable books from unfinished scans are saved without removing earlier records. Your account ownership preference and manual corrections remain separate from Kobo’s source evidence.',
     fanatical:'Quick update reads details for new completed orders and skips orders already checked. Full rescan checks all completed orders again and refreshes the saved account library.',
+    manning:'Reads ebook titles with EPUB or PDF downloads on the dashboard and keeps earlier imported ebooks.',
     humble:'Quick update checks new purchases and refreshes pending key-status information. Full rescan checks all supported purchases again, including previously saved purchases. This can pick up information after an importer update. Redemption codes are removed before purchase details are read and are never saved.',
     xbox:'Quick update and Full rescan both inspect the entire supported web list; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     playstation:'Quick update and Full rescan both inspect the entire supported listing; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     nintendo:'Both actions require the complete loaded Nintendo list. Quick update validates every loaded card and avoids rewriting unchanged records. Full rescan refreshes all loaded cards. Neither scans hidden cards or lifetime purchase history; earlier saved cards are retained. No purchase dates are inferred.'
   };
 
-  const singleActions={epic:'Sync Epic library'};
+  const singleActions={epic:'Sync Epic library',manning:'Import Manning ebooks'};
   function render(shadow,provider,{diagnostics='',specialized='',footer='',styles='',onImport}={}){
     if(!Object.hasOwn(names,provider)||!Object.hasOwn(introductions,provider)||!Object.hasOwn(importHelp,provider))throw Error('Unknown provider overlay.');
     shadow.host.style.cssText='position:fixed;right:18px;bottom:18px;z-index:2147483647;color:var(--gh-text);';

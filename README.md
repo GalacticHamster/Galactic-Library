@@ -48,8 +48,10 @@ login, and confirm the account when requested. Console imports also verify the
 signed-in source account before saving.
 Every saved account remains in the combined Library.
 
+To import Manning ebooks, open the signed-in Manning dashboard from **Providers**, wait for **Your products** to load, and select **Import Manning ebooks**. Galactic Library imports books with EPUB or PDF download controls, including ebooks redeemed through a Humble bundle. Each import keeps previously saved titles. Ebook records use Manning as their source.
+
 Supported providers are Steam, GOG, Epic Games, Amazon Games, Audible, Kindle,
-Amazon Video, Fandango at Home, Kobo, Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
+Amazon Video, Fandango at Home, Kobo, Manning, Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
 Switch Virtual Game Cards. Nintendo uses **Import Nintendo cards** on its signed-in
 portal and keeps earlier cards absent from the current non-hidden view. It does
 not request or store Nintendo credentials. PlayStation supports the active PS4/PS5
