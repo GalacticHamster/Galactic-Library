@@ -118,6 +118,8 @@
   "src/providers/fanatical.js",
   "src/providers/fandango-at-home-content.js",
   "src/providers/fandango-at-home.js",
+  "src/providers/manning-content.js",
+  "src/providers/manning.js",
   "src/providers/floating-panel.js",
   "src/providers/gog-content.js",
   "src/providers/gog.js",
