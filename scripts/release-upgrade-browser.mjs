@@ -81,6 +81,9 @@ try{
   await evaluate(ext==='hb'?HB_SEED:GL_SEED);
   const before=await storage(),oldVersion=await evaluate('return chrome.runtime.getManifest().version;');
   const baseline=await evaluate(ext==='hb'?HB_READ:GL_READ);
+  const previousBackup=ext==='gl'?await evaluate("const S=await import('./src/lib/storage.js');return S.createBackup(await S.getDatabase());"):null;
+  const hbInstalledContent="return await (await fetch(chrome.runtime.getURL('content.js'))).text();";
+  const previousContent=ext==='hb'?await evaluate(hbInstalledContent):null;
   pass(`baseline ${oldVersion} created synthetic history with its own writers: ${JSON.stringify(baseline)}`);
 
   if(!firefox){await rm(stage,{recursive:true,force:true});await mkdir(stage);expand(to,stage);}
@@ -88,9 +91,19 @@ try{
   const newVersion=await evaluate('return chrome.runtime.getManifest().version;');
   if(ext==='gl'){
     const {readRuntimeZip}=await import('./release.mjs');
-    const expected=readRuntimeZip(await readFile(to)).get('src/providers/fanatical-scan.js').toString('utf8');
-    assert.equal(await evaluate("return await (await fetch(chrome.runtime.getURL('src/providers/fanatical-scan.js'))).text();"),expected);
-  } else assert.notEqual(newVersion,oldVersion);
+    const candidateFiles=readRuntimeZip(await readFile(to));
+    const probePath=candidateFiles.has('src/providers/manning.js')?'src/providers/manning.js':'src/providers/fanatical-scan.js';
+    const expected=candidateFiles.get(probePath).toString('utf8');
+    assert.equal(await evaluate(`return await (await fetch(chrome.runtime.getURL(${JSON.stringify(probePath)}))).text();`),expected);
+    if(newVersion===oldVersion)assert.notEqual(readRuntimeZip(await readFile(from)).get(probePath)?.toString('utf8'),expected,'same-version GL testing requires changed provider code');
+  } else {
+    const expected=join(temporary,'candidate-content');
+    await mkdir(expected);
+    expand(to,expected);
+    const candidateContent=await readFile(join(expected,'content.js'),'utf8');
+    assert.equal(await evaluate(hbInstalledContent),candidateContent,'installed HB runs the candidate content script');
+    if(newVersion===oldVersion)assert.notEqual(candidateContent,previousContent,'same-version HB testing requires a changed content script');
+  }
   const after=await storage();compare(before,after,'upgrade '+oldVersion+' -> '+newVersion);
   pass(`same-identity upgrade ${oldVersion} -> ${newVersion} keeps every saved key (${Object.keys(before).length}) and the companion relationship`);
   const upgraded=await evaluate(ext==='hb'?HB_READ:GL_READ);
@@ -107,11 +120,20 @@ try{
   assert.deepEqual(restored,baseline,'restoring a backup made after the upgrade adds no duplicates and loses nothing');
   pass('a backup made after the upgrade restores without duplicates or losses');
   if(ext==='gl'){
+    const restoredPrevious=await evaluate(`const S=await import('./src/lib/storage.js');
+      await S.restoreDatabase(S.parseBackup(${JSON.stringify(previousBackup)}));
+      return await (async()=>{${GL_READ}})();`);
+    // Backup restore may reverify live companion mappings. The installed
+    // upgrade already checks their preservation before either restore.
+    const {connection: _restoredConnection,...restoredLibrary}=restoredPrevious;
+    const {connection: _baselineConnection,...baselineLibrary}=baseline;
+    assert.deepEqual(restoredLibrary,baselineLibrary,'a baseline backup restores in the candidate without losing records');
+    pass('a backup made by the previous runtime restores in the candidate');
     await evaluate(GL_PARTIAL);
     pass('the upgraded runtime imports verified siblings twice without changing earlier purchases or advancing a checkpoint');
   }
   assert.equal(await digest(from),hashes.from);assert.equal(await digest(to),hashes.to);
-  console.log(`${ext==='gl'?6:5} ${ext.toUpperCase()} ${firefox?'Firefox':'Chrome'} upgrade checks passed (${oldVersion} -> ${newVersion}); packages unchanged: ${hashes.from.slice(0,12)} -> ${hashes.to.slice(0,12)}`);
+  console.log(`${ext==='gl'?7:5} ${ext.toUpperCase()} ${firefox?'Firefox':'Chrome'} upgrade checks passed (${oldVersion} -> ${newVersion}); packages unchanged: ${hashes.from.slice(0,12)} -> ${hashes.to.slice(0,12)}`);
 }finally{
   try{if(firefox)await driver?.send('Marionette:Quit',{flags:['eForceQuit']});}catch{}
   child?.kill();await Promise.race([exited,pause(5000)]);await rm(temporary,{recursive:true,force:true}).catch(()=>{});
