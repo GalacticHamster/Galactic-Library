@@ -48,7 +48,7 @@ login, and confirm the account when requested. Console imports also verify the
 signed-in source account before saving.
 Every saved account remains in the combined Library.
 
-To import Manning ebooks, open the signed-in Manning dashboard from **Providers**, wait for **Your products** to load, and select **Import Manning ebooks**. Galactic Library imports books with EPUB or PDF download controls, including ebooks redeemed through a Humble bundle. Each import keeps previously saved titles. Ebook records use Manning as their source.
+To import Manning ebooks, open the signed-in Manning dashboard from **Providers**, wait for **Your products** to load, and select **Import Manning ebooks**. Select the Galactic Library profile for the Manning account you are using. Galactic Library records an ebook as Owned when its dashboard row has a single recognizable Manning book link and a **Download EPUB** or **Download PDF** control. This includes purchased and redeemed ebooks with those controls. How temporary access appears on this dashboard still needs verification. Each import keeps previously saved titles and reflects the rows available on the dashboard at the time.
 
 Supported providers are Steam, GOG, Epic Games, Amazon Games, Audible, Kindle,
 Amazon Video, Fandango at Home, Kobo, Manning, Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
@@ -130,6 +130,7 @@ coverage preferences. **Restore backup** validates and previews replacement; it
 replaces rather than merges the local library. Private API keys, connection
 consent and device-only settings are excluded. Use disposable profiles for tests.
 Provider credentials and redemption-key values are not part of library backups.
+Keep a pre-upgrade backup if you might return to an older version. An older Galactic Library version may reject a backup containing a provider it does not recognize, such as Manning.
 Firefox uses extension-origin IndexedDB for privileged private state; Chrome
 uses protected extension storage. See [Firefox setup](docs/user-guide/firefox.md).
 

@@ -27,7 +27,10 @@ export const manningImportTests = [
       row('Subscription-only', ['subscription'], ['liveBook']),
       row('Sample only', ['sample'], ['download sample PDF']),
       row('Audio only', ['audio'], ['download MP3']),
-      row('Ambiguous link', ['one', 'two'], ['download PDF'])
+      row('Ambiguous link', ['one', 'two'], ['download PDF']),
+      row('', ['empty-title'], ['download PDF']),
+      row('Malformed book link', ['bogus/path'], ['download PDF']),
+      { querySelector: () => null }
     ];
     const items = globalThis.GalacticManning.readEbooks({ querySelectorAll: () => rows });
     assert.deepEqual(items.map(item => [item.title, item.metadata.formats]), [[grokking, ['epub', 'pdf']], [aiProduct, ['pdf']]]);
@@ -39,10 +42,16 @@ export const manningImportTests = [
       }, undefined, scan.scanToken, 1);
     }
     await sync(items);
+    const first = Object.values((await writer.getDatabase()).providerItems).find(item => item.title === grokking);
+    const corrected = await writer.saveOwnershipCorrections([{
+      recordRef: first.recordRef, provider: first.provider, profileId: first.profileId, expectedReviewRef: null
+    }], { ownership: 'owned' });
     const database = await sync(items.slice(0, 1));
     assert.equal(Object.values(database.providerItems).length, 2);
     assert.equal(database.providers.manning.fullSyncAt ?? null, null);
     assert.deepEqual(database.providerHistory, {});
+    assert.notDeepEqual(corrected.ownershipReviews, {});
+    assert.deepEqual(database.ownershipReviews, corrected.ownershipReviews);
     const [match, variant] = matchItems(database.providerItems, [
       { title: grokking, mediaType: 'book', excludeProviders: ['humble'] },
       { title: aiProduct + ': Delivering business value', mediaType: 'book', excludeProviders: ['humble'] }

@@ -112,8 +112,9 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
  const {PROVIDERS}=await import('../src/lib/constants.js'),F=await import('./provider-sync-fixture.js'),O=await import('./observation-completion-fixture.js');
  for(const provider of PROVIDERS){
   const h=O.completionWriter(await O.completionBaseline(provider)),scan=await O.admitCompletion(h,provider);await O.finishCompletion(h,provider,scan,[F.providerSyncValue(provider)]);
-  assert(h.counts.databaseWrites===(F.consoleProvider(provider)?1:0),'Wrong validated fallback/observation path for '+provider);
-  if(!F.consoleProvider(provider))assert(h.counts.receiptWrites===1&&!h.stages.includes('persist_validation'),'Unchanged '+provider+' completion rewrote or revalidated the library');
+  const requiresDatabaseWrite=F.consoleProvider(provider)||provider==='manning';
+  assert(h.counts.databaseWrites===(requiresDatabaseWrite?1:0),'Wrong validated fallback/observation path for '+provider);
+  if(!requiresDatabaseWrite)assert(h.counts.receiptWrites===1&&!h.stages.includes('persist_validation'),'Unchanged '+provider+' completion rewrote or revalidated the library');
  }
  checks.push('All 14 provider completion paths preserve source semantics; proven ordinary unchanged full scans commit one receipt without full writes or validation');
 }

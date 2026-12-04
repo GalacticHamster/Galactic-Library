@@ -39,7 +39,12 @@
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://www.manning.com/dashboard", "https://www.manning.com/dashboard/", "https://www.manning.com/dashboard/index*"],
+      "matches": [
+        "https://www.manning.com/dashboard", "https://www.manning.com/dashboard?*",
+        "https://www.manning.com/dashboard/", "https://www.manning.com/dashboard/?*",
+        "https://www.manning.com/dashboard/index", "https://www.manning.com/dashboard/index?*",
+        "https://www.manning.com/dashboard/index/", "https://www.manning.com/dashboard/index/?*"
+      ],
       "js": ["shared/theme.js", "src/providers/floating-panel.js", "src/providers/manning.js", "src/providers/manning-content.js"],
       "run_at": "document_idle",
       "css": ["shared/theme.css"]
