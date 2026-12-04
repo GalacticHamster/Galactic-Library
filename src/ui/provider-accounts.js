@@ -10,15 +10,16 @@ export const PROVIDER_SITES=[
  ['amazon-video','Amazon Video','https://www.amazon.com/gp/video/mystuff/library/all'],
  ['fandango-at-home','Fandango at Home','https://athome.fandango.com/content/browse/mylibrary'],
  ['kobo','Kobo','https://www.kobo.com/us/en/library/books'],
+ ['manning','Manning','https://www.manning.com/dashboard/index'],
  ['fanatical','Fanatical','https://www.fanatical.com/en/orders'],
  ['humble','Humble Bundle','https://www.humblebundle.com/home/purchases'],
  ['xbox','Xbox','https://play.xbox.com/library?tab=fullLibrary&view=grid&catalog=owned'],
  ['playstation','PlayStation','https://library.playstation.com/recently-purchased'],
  ['nintendo','Nintendo','https://accounts.nintendo.com/portal/vgcs']
 ].map(([provider,name,url])=>({provider,name,url,
- quickLabel:provider==='epic'?null:'Quick update',
- fullLabel:provider==='epic'?'Sync Epic library':'Full rescan',
- scope:provider==='xbox'?'The complete Owned catalog loaded by Xbox Web Library; not the complete console or lifetime purchase history. Earlier saved items are retained.':provider==='playstation'?'The active PS4/PS5 Purchased web library; older consoles and lifetime order history are not included. Earlier saved items are retained.':provider==='nintendo'?'The loaded, non-hidden Switch Virtual Game Cards list, not all Nintendo purchase history. Earlier saved cards are retained.':provider==='amazon-games'?'Games delivered to Amazon Games. Quick update checks the past three months; Full rescan checks all available calendar years. Code claims and deliveries to other stores are excluded.':''
+ quickLabel:['epic','manning'].includes(provider)?null:'Quick update',
+ fullLabel:({epic:'Sync Epic library',manning:'Import Manning ebooks'})[provider]??'Full rescan',
+ scope:provider==='manning'?'Reads ebooks currently listed with a download in Your products. Earlier imports are retained.':provider==='xbox'?'The complete Owned catalog loaded by Xbox Web Library; not the complete console or lifetime purchase history. Earlier saved items are retained.':provider==='playstation'?'The active PS4/PS5 Purchased web library; older consoles and lifetime order history are not included. Earlier saved items are retained.':provider==='nintendo'?'The loaded, non-hidden Switch Virtual Game Cards list, not all Nintendo purchase history. Earlier saved cards are retained.':provider==='amazon-games'?'Games delivered to Amazon Games. Quick update checks the past three months; Full rescan checks all available calendar years. Code claims and deliveries to other stores are excluded.':''
 }));
 export const providerSite=provider=>PROVIDER_SITES.find(site=>site.provider===provider);
 export const providerActionLabel=(provider,mode)=>mode==='quick'?providerSite(provider)?.quickLabel:providerSite(provider)?.fullLabel;
@@ -31,6 +32,7 @@ export function updateEligibility(profile,state={},now=Date.now()){
  const fullReason=!profile.active?'Select this account for updates first.':profile.syncHealth?.status==='running'?'Check the provider tab for the current update.':'';
  let quickReason=fullReason;
  if(!quickReason&&profile.provider==='epic')quickReason='Use Sync Epic library to check the supported listing.';
+ if(!quickReason&&profile.provider==='manning')quickReason='Use Import Manning ebooks on the dashboard.';
  // Baseline and freshness select acquisition mode on the provider page; they
  // do not prevent starting an update. Account and running-scan guards still apply.
  return {quick:!quickReason,full:!fullReason,quickReason,fullReason};

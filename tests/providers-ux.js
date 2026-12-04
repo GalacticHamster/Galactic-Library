@@ -49,13 +49,14 @@ providersUxTests.push(
 );
 
 providersUxTests.push(['Provider presentation names supported operations without changing eligibility',()=>{
- assert.equal(PROVIDER_SITES.length,14);
+ assert.equal(PROVIDER_SITES.length,15);
  for(const site of PROVIDER_SITES){
    assert(!site.name.includes(' \u2014 '));
    assert.equal(providerActionLabel(site.provider,'full'),site.fullLabel);
-   assert.equal(Boolean(site.quickLabel),site.provider!=='epic');
+   assert.equal(Boolean(site.quickLabel),!['epic','manning'].includes(site.provider));
  }
  assert.equal(providerActionLabel('epic','full'),'Sync Epic library');
+ assert.equal(providerActionLabel('manning','full'),'Import Manning ebooks');
  assert.equal(providerActionLabel('nintendo','full'),'Full rescan');
  assert.match(PROVIDER_SITES.find(s=>s.provider==='xbox').scope,/not.*lifetime/u);
  assert.match(PROVIDER_SITES.find(s=>s.provider==='playstation').scope,/PS4\/PS5/u);

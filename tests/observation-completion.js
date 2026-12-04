@@ -20,10 +20,10 @@ export const observationCompletionTests=[
  ...scanConcurrencyTests,
  ...PROVIDERS.map(provider=>['observation completion: '+provider+' full result equals validated full-save oracle',async()=>{
   const base=await completionBaseline(provider),{h}=await oracle(provider,'full',base,[value(provider)]);
-  if(!consoleProvider(provider)){assert.equal(h.counts.databaseWrites,0);assert.equal(h.counts.receiptWrites,1);assert(!h.stages.includes('persist_validation'));}
+  if(!consoleProvider(provider)&&provider!=='manning'){assert.equal(h.counts.databaseWrites,0);assert.equal(h.counts.receiptWrites,1);assert(!h.stages.includes('persist_validation'));}
   else assert.equal(h.counts.databaseWrites,1); // Existing additive full health has incremental mode: preserve it via fallback.
  }]),
- ...PROVIDERS.filter(p=>!['epic','nintendo'].includes(p)).map(provider=>['observation completion: '+provider+' subset dates and metadata equal quick oracle',async()=>{
+ ...PROVIDERS.filter(p=>!['epic','nintendo','manning'].includes(p)).map(provider=>['observation completion: '+provider+' subset dates and metadata equal quick oracle',async()=>{
   const a=value(provider),b={...a,providerItemId:provider==='xbox'?'9N0000000002':'second',title:'Other source record',metadata:{...a.metadata,...(provider==='xbox'?{productId:'9N0000000002'}:{})}},base=await completionBaseline(provider,[a,b]);
   const {h}=await oracle(provider,'incremental',base,[a],{quickSyncAt:'2026-10-18T09:00:00.000Z'});assert.equal(h.counts.databaseWrites,0);
  }]),

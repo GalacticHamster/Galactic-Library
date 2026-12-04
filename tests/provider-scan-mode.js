@@ -6,7 +6,7 @@ import {createStorageWriter} from '../src/background/storage-writer.js';
 import {createEmptyDatabase} from '../src/lib/models.js';
 import {withWorker} from './storage.js';
 import {providerSyncLibrary as library,providerSyncValue as value,providerSyncSnapshot as snapshot,consoleProvider,fingerprint} from './provider-sync-fixture.js';
-const fullOnly=p=>p==='epic';
+const fullOnly=p=>['epic','manning'].includes(p);
 const known=p=>p==='humble'?{knownPurchaseIds:['purchase-1']}:p==='fanatical'?{knownOrderFingerprints:['b'.repeat(64)]}:{};
 function memory(db=createEmptyDatabase()){
  const stored={galacticLibraryDatabase:structuredClone(db)};
@@ -14,7 +14,7 @@ function memory(db=createEmptyDatabase()){
 }
 const begin=(w,p,label='Personal',mode='incremental',switching=false)=>w.beginProviderScan(p,label,mode,switching,1,null,false,consoleProvider(p)?fingerprint:null);
 const commit=(w,p,s,items,mode)=>w.commitProviderScan(p,items,{syncMode:mode,...(mode==='full'?{fullSyncAt:new Date().toISOString()}:{quickSyncAt:new Date().toISOString()}),...(['humble','fanatical'].includes(p)?{syncState:known(p)}:{})},mode==='full'||consoleProvider(p)?snapshot(p,items):undefined,s.scanToken,1,false,consoleProvider(p)?fingerprint:null);
-export const providerScanModeTests=PROVIDERS.flatMap(p=>[
+export const providerScanModeTests=PROVIDERS.filter(p=>p!=='manning').flatMap(p=>[
  ['quick orchestration '+p+': first import uses the normal complete commit, then updates the established baseline',async()=>{
   const {writer}=memory(),s=await begin(writer,p);assert(s.forceFull);const items=[value(p)];let db=await commit(writer,p,s,items,'full');
   assert(db.providerProfiles[s.profileId].state.fullSyncAt);assert.equal(Object.values(db.providerItems).length,1);
