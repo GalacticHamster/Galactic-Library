@@ -48,7 +48,9 @@ login, and confirm the account when requested. Console imports also verify the
 signed-in source account before saving.
 Every saved account remains in the combined Library.
 
-To import Manning ebooks, open the signed-in Manning dashboard from **Providers**, wait for **Your products** to load, and select **Import Manning ebooks**. Select the Galactic Library profile for the Manning account you are using. Galactic Library records an ebook as Owned when its dashboard row has a single recognizable Manning book link and a **Download EPUB** or **Download PDF** control. This includes purchased and redeemed ebooks with those controls. How temporary access appears on this dashboard still needs verification. Each import keeps previously saved titles and reflects the rows available on the dashboard at the time.
+To import purchased and redeemed Manning ebooks, open the signed-in Manning dashboard from **Providers**, wait for **Your products** to load, and select **Import Manning ebooks**. Select the Galactic Library profile for the Manning account you are using. Galactic Library records an ebook as Owned when a dashboard license row shows a readable title, an unambiguous Manning book link, and a **Download EPUB** or **Download PDF** control. Each import adds or updates observed titles and keeps titles absent from later dashboard reads.
+
+Online subscription catalog access falls outside the intended ownership criteria. Dashboard behavior for active subscription accounts still needs independent verification. The import criteria may change if temporary-access records are found to meet the current criteria.
 
 Supported providers are Steam, GOG, Epic Games, Amazon Games, Audible, Kindle,
 Amazon Video, Fandango at Home, Kobo, Manning, Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
