@@ -26,7 +26,8 @@ export const providerActionLabel=(provider,mode)=>mode==='quick'?providerSite(pr
 
 export function providerAccounts(database){
  const profiles=enumerateProviderProfiles(database);
- return PROVIDER_SITES.map(site=>({...site,accounts:profiles.filter(p=>p.provider===site.provider)}));
+ return PROVIDER_SITES.map(site=>({...site,accounts:profiles.filter(p=>p.provider===site.provider)}))
+  .sort((left,right)=>left.name.localeCompare(right.name));
 }
 export function updateEligibility(profile,state={},now=Date.now()){
  const fullReason=!profile.active?'Select this account for updates first.':profile.syncHealth?.status==='running'?'Check the provider tab for the current update.':'';
