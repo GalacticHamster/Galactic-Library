@@ -6,6 +6,8 @@ export const RESTORE_LOCAL_HELP='Existing API keys, companion pairing and browse
 export const CLEAR_LIBRARY_HELP='Clear saved libraries, account labels, reviews, API keys, companion links and local update settings in this browser. Appearance and automatic-sharing preferences stay unchanged. Turn automatic sharing off first if you do not want installed companions to restore their saved purchases. Purchases at your stores are unaffected. A library backup does not include API keys, companion links or browser-only settings.';
 export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CLEAR_LIBRARY_HELP+' Export a library backup first if you need to recover your library records.';
 
+const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+
 // Page-local state; full validation and authoritative stale confirmation remain.
 export function bindBackupRestore({input,status,parse,read,restore,refresh,exportCurrent,canLeave=()=>true,prompt=createConfirmation,paint,criticalControls=[]}){
   let generation=0,pending=null,saving=false,processingFile=null,processing=null,criticalBaseline=null;
@@ -23,6 +25,7 @@ export function bindBackupRestore({input,status,parse,read,restore,refresh,expor
     processing=operation.run(async context=>{
       let backup,committed=false,phase='read';
       try{
+        if (file.size > MAX_BACKUP_BYTES) throw Error('Choose a Galactic Library backup of 200 MiB or less.');
         const text=await file.text();if(!current())return {cancelled:true};
         phase='validation';await context.phase('Validating backup...');if(!current())return {cancelled:true};
         backup=parse(JSON.parse(text));
