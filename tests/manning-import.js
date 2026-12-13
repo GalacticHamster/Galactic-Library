@@ -63,7 +63,7 @@ export const manningImportTests = [
     assert.equal(variant.owned, false);
     assert.equal(variant.possibleMatches[0].provider, 'manning');
   }],
-  ['Manning requires a confirmed dashboard scan to save downloadable ebooks', () => withWorker(async ({ dispatch }) => {
+  ['Manning requires a confirmed dashboard scan to save downloadable ebooks', () => withWorker(async ({ dispatch, dispatchExternal, pageA }) => {
     const provider = 'manning';
     const sender = { id: chrome.runtime.id, url: 'https://www.manning.com/dashboard/index?continue', tab: { id: 1 } };
     const items = globalThis.GalacticManning.readEbooks({ querySelectorAll: () => [row(grokking, ['grokking-ai-applications'], ['download PDF'])] });
@@ -79,5 +79,13 @@ export const manningImportTests = [
     const imported = await dispatch(request, sender);
     assert.equal(imported.ok, true, imported.error);
     assert.equal(imported.bookCount, 1);
+    const hb = 'b'.repeat(32);
+    await pageA.addAllowedExternalClientId(hb);
+    const reply = await dispatchExternal({ type:'MATCH_ITEMS', apiVersion:1,
+      items:[{ requestId:'manning-ebook', title:grokking, mediaType:'book', excludeProviders:['humble'] }]
+    }, {id:hb});
+    assert.equal(reply.ok, true, reply.error);
+    assert.equal(reply.results[0].owned, true);
+    assert.equal(reply.results[0].matches[0].provider, 'manning');
   })]
 ];

@@ -129,6 +129,8 @@ export async function withWorker(run, {accessGate = Promise.resolve(), accessErr
   const memory = memoryStorage();
   const listeners = [];
   const externalListeners = [];
+  const installedListeners = [];
+  let optionsOpened = 0;
   const accessLevels = [];
   const storageListeners=[];
   const notifyStorageChange=(changes,area='local')=>storageListeners.forEach(listener=>listener(changes,area));
@@ -144,7 +146,8 @@ export async function withWorker(run, {accessGate = Promise.resolve(), accessErr
     getURL: (path) => root + path,
     onMessage: { addListener: (listener) => listeners.push(listener) },
     onMessageExternal: { addListener: listener => externalListeners.push(listener) },
-    onInstalled: { addListener: () => {} }
+    onInstalled: { addListener: listener => installedListeners.push(listener) },
+    openOptionsPage: async () => { optionsOpened++; }
   };
   const dispatchTo = handlers => (request, sender) => new Promise((resolve, reject) => {
     let handled = false;
@@ -176,7 +179,7 @@ export async function withWorker(run, {accessGate = Promise.resolve(), accessErr
       if (!response.ok) throw new Error(response.error);
       return response;
     });
-    await run({ memory, dispatch, dispatchExternal, pageA: page('a'), pageB: page('b'), importItems, accessLevels,notifyStorageChange });
+    await run({ fireInstalled: reason => installedListeners.forEach(listener => listener({reason})), get optionsOpened() { return optionsOpened; }, memory, dispatch, dispatchExternal, pageA: page('a'), pageB: page('b'), importItems, accessLevels,notifyStorageChange });
     assert.ok(memory.writeHighWater<=1,'Storage mutations overlapped instead of sharing the writer.');
     if(!concurrentQueries)assert.ok(memory.highWater <= 1, 'Storage operations overlapped instead of sharing the writer.');
   } finally {
@@ -190,6 +193,13 @@ function game(id, title = `Game ${id}`) {
 }
 
 export const storageTests = [
+  ['Only first install opens Options', () => withWorker(async worker => {
+    worker.fireInstalled('update');
+    worker.fireInstalled('chrome_update');
+    assert.equal(worker.optionsOpened, 0);
+    worker.fireInstalled('install');
+    assert.equal(worker.optionsOpened, 1);
+  })],
   ['Audible feasibility reads return saved ASINs without scan leases or library mutations',()=>withWorker(async({memory,pageA,dispatch})=>{
     await pageA.mergeProviderItems('audible',[{providerItemId:'B000000001',title:'Synthetic audiobook',mediaType:'audiobook',ownership:'unknown',metadata:{asin:'B000000001'}}],{profileLabel:'Personal'});
     const before=await pageA.getDatabase(),stored=structuredClone(memory.values),sender={id:chrome.runtime.id,url:'https://www.audible.com/account/purchase-history?gl-audible-ownership-check=1',tab:{id:45}};
