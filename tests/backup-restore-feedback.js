@@ -12,6 +12,14 @@ function fixture(overrides={}){
  return {input,clear,status,controller,events,change,answer:value=>answer(value),get writes(){return writes;},choose(text=async()=>'{"valid":true}'){input.files=[{text}];return change();}};
 }
 export const backupRestoreFeedbackTests=[
+ ['Oversized backup is rejected before the browser reads its contents', async () => {
+  const f = fixture();
+  f.input.files = [{size: 200 * 1024 * 1024 + 1, text: () => assert.fail('Unexpected backup read')}];
+  await f.change();
+  assert.match(f.status.textContent, /200 MiB or less/);
+  assert.equal(f.input.disabled, false);
+  assert.equal(f.writes, 0);
+ }],
  ['Restore reads/parses only after acknowledgement, never commits selection and guards duplicate events',async()=>{
   let release;const f=fixture(),run=f.choose(()=>new Promise(resolve=>release=resolve));assert.equal(f.status.textContent,'Reading backup...');assert.equal(f.input.disabled,true);assert.equal(f.clear.disabled,true);
   assert.equal(f.change(),run);await tick();assert.equal(f.writes,0);release('{"valid":true}');await tick();assert.match(f.status.textContent,/Confirm/);assert.equal(f.writes,0);
