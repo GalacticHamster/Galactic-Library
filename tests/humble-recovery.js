@@ -35,6 +35,28 @@ export async function humbleWorker(run){
   });
 }
 export const humbleRecoveryTests=[
+  ['Humble times out stalled response bodies and limits retries', async () => {
+    const deadlines = [], waits = [];
+    const context = vm.createContext({
+      AbortSignal: { timeout(ms) { deadlines.push(ms); return AbortSignal.timeout(5); } },
+      setTimeout(fn, ms) { waits.push(ms); fn(); },
+      async fetch(path, {signal}) {
+        return {ok:true, json:()=>new Promise((resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason), {once:true});
+        })};
+      }
+    });
+    vm.runInContext(readFileSync(new URL('../src/providers/humble.js', import.meta.url), 'utf8'), context);
+    // AbortSignal timers do not keep Node alive.
+    const keepAlive = setTimeout(() => {}, 1000);
+    try {
+      await assert.rejects(context.GalacticHumble.fetchHumblePurchases(), {name:'TimeoutError'});
+    } finally {
+      clearTimeout(keepAlive);
+    }
+    assert.deepEqual(deadlines, [20000, 20000, 20000]);
+    assert.deepEqual(waits, [500, 1000]);
+  }],
   ['Humble rate limiting bounds retries, honors Retry-After and preserves earlier acquisitions', async () => {
     const waits = [], calls = [];
     const context = vm.createContext({
