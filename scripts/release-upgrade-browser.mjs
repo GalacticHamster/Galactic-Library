@@ -17,6 +17,8 @@ import {chromePipe,firefoxMarionette,freePort} from '../tests/native-protocol.mj
 
 const firefox=process.argv.includes('--firefox'),ext=process.argv.find(a=>a.startsWith('--ext='))?.slice(6);
 assert(['hb','gl'].includes(ext),'Choose --ext=hb or --ext=gl');
+const moveInstallation = process.argv.includes('--new-installation');
+if (moveInstallation) assert(ext === 'gl' && !firefox, 'New-installation coverage is for GL Chrome');
 const supplied=process.env.UPGRADE_FROM_PACKAGE;
 if(ext==='hb')assert(supplied&&process.env.UPGRADE_TO_PACKAGE,'Set UPGRADE_FROM_PACKAGE and UPGRADE_TO_PACKAGE to exact HB archives');
 const from=supplied?resolve(supplied):fileURLToPath(new URL(`../dist/1.0.5-rc1/GalacticLibrary-1.0.5${firefox?'-firefox':''}.zip`,import.meta.url));
@@ -49,9 +51,9 @@ try{
     child=spawn(process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',['--headless=new','--no-first-run','--no-default-browser-check','--disable-background-networking',`--user-data-dir=${profile}`,'--remote-debugging-pipe','--enable-unsafe-extension-debugging','about:blank'],{windowsHide:true,stdio:['ignore','pipe','pipe','pipe','pipe']});exited=new Promise(done=>child.once('exit',done));
     driver=chromePipe(child,{timeoutMs:60000});
   }
-  async function install(archive){
+  async function install(archive, unpackedPath = stage){
     if(firefox){await driver.send('WebDriver:Navigate',{url:'about:blank'});await driver.send('Addon:Install',{path:archive,temporary:true});await driver.send('Marionette:SetContext',{value:'chrome'});const r=await driver.send('WebDriver:ExecuteScript',{script:'return WebExtensionPolicy.getByID(arguments[0]).getURL(arguments[1]);',args:[extensionId,page],newSandbox:true});url=r.value??r;await driver.send('Marionette:SetContext',{value:'content'});await driver.send('WebDriver:Navigate',{url});}
-    else{const installed=await driver.send('Extensions.loadUnpacked',{path:stage});if(extensionId)assert.equal(installed.id,extensionId,'the upgrade keeps the extension identity');extensionId=installed.id;url=`chrome-extension://${extensionId}/${page}`;const target=await driver.send('Target.createTarget',{url});session=(await driver.send('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;}
+    else{const installed=await driver.send('Extensions.loadUnpacked',{path:unpackedPath});if(extensionId)assert.equal(installed.id,extensionId,'the upgrade keeps the extension identity');extensionId=installed.id;url=`chrome-extension://${extensionId}/${page}`;const target=await driver.send('Target.createTarget',{url});session=(await driver.send('Target.attachToTarget',{targetId:target.targetId,flatten:true})).sessionId;}
   }
   async function evaluate(script){
     if(firefox){const response=await driver.send('WebDriver:ExecuteAsyncScript',{script:'(async()=>{'+script+'})().then(arguments[arguments.length-1],e=>arguments[arguments.length-1]({error:e.message}));',args:[],newSandbox:false});const value=response.value??response;if(value&&typeof value==='object'&&Object.keys(value).length===1&&value.error)throw Error(value.error);return value;}
@@ -85,6 +87,31 @@ try{
   const hbInstalledContent="return await (await fetch(chrome.runtime.getURL('content.js'))).text();";
   const previousContent=ext==='hb'?await evaluate(hbInstalledContent):null;
   pass(`baseline ${oldVersion} created synthetic history with its own writers: ${JSON.stringify(baseline)}`);
+
+  if (moveInstallation) {
+    const originalId = extensionId;
+    const destination = join(temporary, 'separate-installation');
+    await mkdir(destination);
+    expand(to, destination);
+    extensionId = undefined;
+    await install(null, destination);
+    await ready();
+    assert.notEqual(extensionId, originalId);
+    const empty = await evaluate(GL_READ);
+    assert.notDeepEqual(empty, baseline, 'A separate extension ID has separate storage');
+    const restored = await evaluate(`const S=await import('./src/lib/storage.js');
+      await S.restoreDatabase(S.parseBackup(${JSON.stringify(previousBackup)}));
+      return await (async()=>{${GL_READ}})();`);
+    const {connection: restoredConnection, ...restoredLibrary} = restored;
+    const {connection: baselineConnection, ...baselineLibrary} = baseline;
+    assert.deepEqual(restoredLibrary, baselineLibrary);
+    assert.ok(baselineConnection);
+    assert.notDeepEqual(restoredConnection, baselineConnection, 'A backup alone does not authorize the other installation');
+    assert.equal(await digest(from), hashes.from);
+    assert.equal(await digest(to), hashes.to);
+    pass('backup restores purchase evidence and account identities across two distinct installed extension IDs');
+    return;
+  }
 
   if(!firefox){await rm(stage,{recursive:true,force:true});await mkdir(stage);expand(to,stage);}
   await install(firefox?to:null);await ready();
