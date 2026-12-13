@@ -374,7 +374,8 @@
       headers: { 'content-type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body,
       credentials: 'include',
-      cache: 'no-store'
+      cache: 'no-store',
+      signal: global.AbortSignal?.timeout(20_000)
     });
     if (!response.ok) throw Object.assign(new Error(`Amazon returned ${response.status} while loading your Kindle library. Confirm that you are signed in.`),{fatal:[401,403].includes(response.status)});
     const payload = await response.json().catch(() => null);
