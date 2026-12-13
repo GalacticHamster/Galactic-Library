@@ -97,8 +97,8 @@ try{
     await install(null, destination);
     await ready();
     assert.notEqual(extensionId, originalId);
-    const empty = await evaluate(GL_READ);
-    assert.notDeepEqual(empty, baseline, 'A separate extension ID has separate storage');
+    const emptyCount = await evaluate("const S=await import('./src/lib/storage.js');return Object.keys((await S.getDatabase()).providerItems).length;");
+    assert.equal(emptyCount, 0, 'A separate extension ID has separate storage');
     const restored = await evaluate(`const S=await import('./src/lib/storage.js');
       await S.restoreDatabase(S.parseBackup(${JSON.stringify(previousBackup)}));
       return await (async()=>{${GL_READ}})();`);
