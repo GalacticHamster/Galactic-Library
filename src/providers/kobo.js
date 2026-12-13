@@ -217,7 +217,7 @@
 
   async function fetchLibraryDocument(url,timing,recover=false) {
     let end=timing?.begin('fetch_headers'),response;
-    try{response=await fetch(url, { credentials: 'include', cache: 'no-store' });}catch{throw acquisitionError('transport','Kobo could not load a library page. Retry Full rescan.');}finally{end?.();}
+    try{response=await fetch(url, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw acquisitionError('transport','Kobo could not load a library page. Retry Full rescan.');}finally{end?.();}
     if (!response.ok) {const error=acquisitionError('http',`Kobo returned ${response.status} while loading your library.`);error.status=response.status;throw error;}
     end=timing?.begin('response_body');let body;
     try{body=await response.text();}catch{throw acquisitionError('transport','Kobo could not finish loading a library page. Retry Full rescan.');}finally{end?.();}

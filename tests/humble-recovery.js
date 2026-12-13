@@ -35,6 +35,27 @@ export async function humbleWorker(run){
   });
 }
 export const humbleRecoveryTests=[
+  ['Humble rate limiting bounds retries, honors Retry-After and preserves earlier acquisitions', async () => {
+    const waits = [], calls = [];
+    const context = vm.createContext({
+      AbortSignal, setTimeout(fn, ms) { waits.push(ms); fn(); },
+      async fetch(path, {signal}) {
+        assert(signal instanceof AbortSignal);
+        calls.push(path);
+        if (calls.length === 1) return {ok:true, json:async()=>[1,2,3].map(humbleOrder)};
+        if (calls.length === 2) return {ok:true, text:async()=>JSON.stringify(humbleDetail(1))};
+        return {ok:false, status:429, headers:{get:()=> '2'}};
+      }
+    });
+    for (const name of ['provider-snapshot','humble'])
+      vm.runInContext(readFileSync(new URL(`../src/providers/${name}.js`, import.meta.url), 'utf8'), context);
+    const result = await context.GalacticHumble.fetchHumblePurchases();
+    assert.equal(calls.length, 5);
+    assert.deepEqual(waits, [175, 2000, 2000]);
+    assert.deepEqual(Array.from(result.failures), ['order-2', 'order-3']);
+    assert.deepEqual(Array.from(result.knownPurchaseIds), ['order-1']);
+    assert.equal(result.snapshot.complete, false);
+  }],
   ['Humble first 499/500 saves useful ownership and Quick retries only one after reload',()=>humbleWorker(async h=>{
     h.setOrders(Array.from({length:500},(_,i)=>humbleOrder(i+1)));h.setFailures(['order-500']);
     const a=await h.acquire(),saved=await h.commit(a);assert(saved.response.ok,saved.response.error);

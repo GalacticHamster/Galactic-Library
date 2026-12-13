@@ -46,7 +46,7 @@
       sortBy: 'date_purchased'
     });
     let response;
-    try{response=await fetch(`/account/getFilteredProducts?${parameters}`, { credentials: 'include', cache: 'no-store' });}
+    try{response=await fetch(`/account/getFilteredProducts?${parameters}`, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}
     catch{throw new Error('GL could not connect to GOG. Check your connection and retry.');}
     if (!response.ok) {
       const auth=response.status===401||response.status===403;

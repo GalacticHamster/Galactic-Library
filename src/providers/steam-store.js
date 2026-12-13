@@ -76,7 +76,7 @@
       data_request: { include_basic_info: true }
     };
     let response;
-    try{response=await fetch(`https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`, { cache: 'no-store' });}
+    try{response=await fetch(`https://api.steampowered.com/IStoreBrowseService/GetItems/v1/?input_json=${encodeURIComponent(JSON.stringify(input))}`, { cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}
     catch{throw failure('network');}
     if (!response.ok) throw failure([401,403].includes(response.status)?'authentication':'http',response.status);
     let body;try{body=await response.json();}catch{throw failure('malformed',response.status);}
@@ -102,7 +102,7 @@
   async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics},sample){
     let account,ownedStatus;
     try{
-      let ownedResponse;try{ownedResponse=await fetch('/dynamicstore/userdata/', { credentials: 'same-origin', cache: 'no-store' });}catch{throw failure('network');}
+      let ownedResponse;try{ownedResponse=await fetch('/dynamicstore/userdata/', { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw failure('network');}
       ownedStatus=ownedResponse.status;
       if(!ownedResponse.ok)throw failure([401,403].includes(ownedStatus)?'authentication':'http',ownedStatus);
       try{account=await ownedResponse.json();}catch{throw failure('malformed',ownedStatus);}

@@ -29,28 +29,45 @@
     return String(serialized ?? '').replace(/("(?:redeemed_)?key(?:_val|_value)?"\s*:\s*)"((?:[^"\\]|\\.)*)"/giu, (match, prefix, encodedValue) => `${prefix}${encodedValue.length ? `"${REDACTED_REDEMPTION_VALUE}"` : '""'}`);
   }
 
-  async function fetchJson(path) {
-    const response = await fetch(path, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    });
-    if (response.status === 401 || response.status === 403) throw Object.assign(new Error('Your Humble login has expired. Sign in and try again.'),{code:'HUMBLE_AUTH_REQUIRED'});
-    if (!response.ok) throw new Error(`Humble returned ${response.status}.`);
-    return response.json();
+  async function readHumble(path, decode) {
+    for (let attempt = 0; ; attempt++) {
+      const signal = global.AbortSignal?.timeout(20_000);
+      let response;
+      try {
+        response = await fetch(path, {
+          credentials: 'same-origin',
+          cache: 'no-store',
+          headers: { Accept: 'application/json' },
+          signal
+        });
+        if (response.ok) return await decode(response);
+      } catch (error) {
+        if (attempt >= 2 || !signal?.aborted) throw error;
+        await wait(500 * 2 ** attempt);
+        continue;
+      }
+      const status = response.status;
+      if (status === 401 || status === 403) {
+        throw Object.assign(new Error('Your Humble login has expired. Sign in and try again.'), { code: 'HUMBLE_AUTH_REQUIRED' });
+      }
+      const retryAfter = response.headers?.get('Retry-After')?.trim();
+      const advertised = !retryAfter ? 0 : /^\d+$/u.test(retryAfter)
+        ? Number(retryAfter) * 1000 : Math.max(0, Date.parse(retryAfter) - Date.now()) || 0;
+      if ((status === 408 || status === 429 || status >= 500 && status <= 599) && attempt < 2 && advertised <= 20_000) {
+        await wait(Math.max(advertised, (status === 429 ? 1000 : 500) * 2 ** attempt));
+        continue;
+      }
+      if (status === 429 || advertised > 20_000 && status === 503) {
+        throw Object.assign(new Error('Humble asked to slow down. Wait before retrying.'), { code: 'HUMBLE_RATE_LIMITED' });
+      }
+      throw new Error(`Humble returned ${status}.`);
+    }
   }
 
   async function fetchOrderDetail(purchaseId) {
-    const response = await fetch(`/api/v1/order/${encodeURIComponent(purchaseId)}?all_tpkds=true`, {
-      credentials: 'same-origin',
-      cache: 'no-store',
-      headers: { Accept: 'application/json' }
-    });
-    if (response.status === 401 || response.status === 403) throw Object.assign(new Error('Your Humble login has expired. Sign in and try again.'),{code:'HUMBLE_AUTH_REQUIRED'});
-    if (!response.ok) throw new Error(`Humble returned ${response.status} while loading a purchase.`);
-    // Do not call response.json(): a Humble detail can contain a third-party
-    // redemption value. Redaction must happen before JSON parsing.
-    const detail = JSON.parse(redactRedemptionValues(await response.text()));
+    // Redact before parsing because order details can include redemption values.
+    const detail = await readHumble(`/api/v1/order/${encodeURIComponent(purchaseId)}?all_tpkds=true`,
+      async (response) => JSON.parse(redactRedemptionValues(await response.text())));
     if(Object.hasOwn(detail??{},'gamekey')&&detail.gamekey!==purchaseId)throw new Error('Humble returned a different purchase identity.');
     if (!detail || typeof detail !== 'object' || Array.isArray(detail) || !Array.isArray(detail.subproducts ?? detail.products)) throw new Error('Humble returned a malformed purchase detail.');
     if ((detail.subproducts ?? detail.products).some((product) => !product || typeof product !== 'object' || Array.isArray(product)
@@ -177,7 +194,7 @@
 
   async function fetchHumblePurchases(reportProgress = () => {}, knownPurchaseIds = null, refreshPurchaseIds = []) {
     reportProgress({ purchasesRead: 0, purchasesTotal: 0, items: 0 });
-    const response = await fetchJson('/api/v1/user/order?all=true');
+    const response = await readHumble('/api/v1/user/order?all=true', (response) => response.json());
     const orders = Array.isArray(response) ? response : response?.data ?? response?.orders;
     if (!Array.isArray(orders)) throw new Error('Humble returned an unexpected purchase list. Please report this page format.');
     const keyedOrders = orders.map((order) => ({ order, purchaseId: orderKey(order) })).filter(({ purchaseId }) => purchaseId);
@@ -202,6 +219,14 @@
         if(error?.code==='HUMBLE_AUTH_REQUIRED')throw error;
         completedPurchaseIds.delete(purchaseId);
         failures.push(purchaseId);
+        if (error?.code === 'HUMBLE_RATE_LIMITED') {
+          for (const remaining of selectedOrders.slice(index + 1)) {
+            completedPurchaseIds.delete(remaining.purchaseId);
+            failures.push(remaining.purchaseId);
+          }
+          if (!successfulPurchaseIds.length) throw error;
+          break;
+        }
       }
       reportProgress({ purchasesRead: index + 1, purchasesTotal: selectedOrders.length, items: itemsById.size, skippedKnown: keyedOrders.length - selectedOrders.length });
       if (index + 1 < selectedOrders.length) await wait(BETWEEN_PURCHASES_MS);

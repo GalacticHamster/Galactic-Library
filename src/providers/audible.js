@@ -247,7 +247,7 @@
     url.searchParams.set('page', String(page));
     url.searchParams.set('sortBy', 'PURCHASE_DATE.dsc');
     let response;
-    try{response=await fetch(url, { credentials: 'include', cache: 'no-store' });}
+    try{response=await fetch(url, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}
     catch{fail('transport-error','Audible could not load a library page. Earlier saved records were kept. Retry Full rescan.');}
     if (!response.ok) {const error=new Error(`Audible returned ${response.status} while loading your library. Confirm that you are signed in to Audible.`);error.audibleReason='http-error';error.status=response.status;throw error;}
     let filtered=false;

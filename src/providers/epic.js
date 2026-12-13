@@ -116,7 +116,7 @@
     try{response = await fetch('/graphql', {
       method: 'POST',
       credentials: 'include',
-      cache: 'no-store',
+      cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000),
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ operationName: 'getUserLibrary', query: USER_LIBRARY_QUERY, variables: { cursor, locale: 'en-US' } })
     });}catch{throw failure('network');}
