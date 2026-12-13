@@ -207,10 +207,12 @@
     const failures = [];
     const completedPurchaseIds = new Set(incremental ? sync.knownPurchaseIds : []);
     const successfulPurchaseIds=[];
+    let purchasesRead = 0;
     for (let index = 0; index < selectedOrders.length; index += 1) {
       const { order, purchaseId } = selectedOrders[index];
       reportProgress({ purchasesRead: index, purchasesTotal: selectedOrders.length, items: itemsById.size, skippedKnown: keyedOrders.length - selectedOrders.length });
       try {
+        purchasesRead++;
         const detail = await fetchOrderDetail(purchaseId);
         for (const item of humbleItemsFromOrder(detail, order, purchaseId)) itemsById.set(item.providerItemId, item);
         completedPurchaseIds.add(purchaseId);
@@ -235,14 +237,14 @@
     if (!itemsById.size && !incremental && keyedOrders.length && !failures.length) throw new Error('Humble purchases contained no supported game, audiobook, or book entitlements.');
     return {
       items: [...itemsById.values()],
-      purchasesRead: selectedOrders.length,
+      purchasesRead,
       skippedKnown: keyedOrders.length - selectedOrders.length,
       failures,
       successfulPurchaseIds,
       knownPurchaseIds: [...completedPurchaseIds],
       snapshot: incremental ? undefined : failures.length ? {
         version:1,provider:'humble',complete:false,itemCount:itemsById.size,successfulPurchaseIds,failedPurchaseIds:failures,
-        scopes:[{id:'purchases',complete:false,limitReached:false,end:'partial-acquisition',readCount:successfulPurchaseIds.length,expectedCount:sync.purchaseIds.length,pagesRead:Math.max(1,selectedOrders.length)}]
+        scopes:[{id:'purchases',complete:false,limitReached:false,end:'partial-acquisition',readCount:successfulPurchaseIds.length,expectedCount:sync.purchaseIds.length,pagesRead:Math.max(1,purchasesRead)}]
       } : global.GalacticProviderSnapshot.completeProviderSnapshot('humble', [...itemsById.values()], [global.GalacticProviderSnapshot.completedScope('purchases', completedPurchaseIds.size, sync.purchaseIds.length, 'index-complete', Math.max(1, selectedOrders.length))])
     };
   }

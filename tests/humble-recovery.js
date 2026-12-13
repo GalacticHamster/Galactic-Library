@@ -51,6 +51,7 @@ export const humbleRecoveryTests=[
       vm.runInContext(readFileSync(new URL(`../src/providers/${name}.js`, import.meta.url), 'utf8'), context);
     const result = await context.GalacticHumble.fetchHumblePurchases();
     assert.equal(calls.length, 5);
+    assert.equal(result.purchasesRead, 2);
     assert.deepEqual(waits, [175, 2000, 2000]);
     assert.deepEqual(Array.from(result.failures), ['order-2', 'order-3']);
     assert.deepEqual(Array.from(result.knownPurchaseIds), ['order-1']);
