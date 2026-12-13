@@ -1,5 +1,12 @@
 # Release notes
 
+## 1.0.7
+
+- Import downloadable Manning ebooks from your signed-in Manning dashboard. Imported records provide ebook ownership evidence without assuming ownership of print or liveBook-only access.
+- Provider reads have request deadlines. Humble retries transient responses with bounded backoff and stops scheduling orders when rate limiting persists. Verified purchases remain eligible to save and unresolved purchases remain eligible to retry.
+- Options opens automatically on first install. Updates leave your current tabs alone.
+- Backup restore checks file size before reading and accepts backups up to 200 MiB.
+
 ## 1.0.6
 
 - Fanatical purchase scans save the verified products of a purchase that also contains a part the scan cannot read, such as an unrecognized product type, a bundle missing from the order details or a malformed promotional item. Each saved product needs its own product ID and a bundle or pick-and-mix selection confirmed by the order list. The purchase stays in the retry list and is never recorded as checked; a later scan that reads every part replaces the provisional purchase counts with exact ones instead of adding copies. Promotional gifts are never imported as owned, and nothing is matched by title alone.

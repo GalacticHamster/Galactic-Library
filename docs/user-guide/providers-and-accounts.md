@@ -573,3 +573,10 @@ Supported ordinary Steam purchases can report that a key was unrevealed when che
 Quick imports check new purchases; Full rescans refresh older key observations. With compatible extensions, enabled automatic sharing transfers the dated observations under the verified saved Fanatical account relationship. Review reminders in GL or load the GL reminder list in FAN. Dismissal affects the reminder, not the purchase or provider key.
 
 FAN also displays and reviews its own purchase-specific key reminders without GL. Compatible account-confirmed purchase sync shares review actions in both directions; the newest saved review wins, including explicit restoration. A GL item-level review applies to its recorded purchase observations; FAN can review individual purchases. A refreshed check date alone does not undo dismissal. Older companions omit unsupported reviews and their lists may differ. FAN creates no desktop notifications; GL remains the sole optional notifier.
+
+
+## Moving from the Chrome Web Store to an unpacked installation
+
+Export a full Galactic Library backup from the store installation before switching. Load the unpacked extension from its extracted folder in Chrome and open its Options page. Restore the backup there and confirm your library and saved accounts before removing your old installation.
+
+Chrome can assign the unpacked installation a different extension ID. Allow the new ID in companion settings as needed, authorize the installed companion IDs in Galactic Library and reconnect purchase sharing for the intended accounts. The backup carries library records and corrections. Re-enter browser-local preferences, API keys and companion settings in the new installation as needed.
