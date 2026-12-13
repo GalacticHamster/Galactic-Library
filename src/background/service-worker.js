@@ -147,7 +147,7 @@ chrome.runtime.onStartup?.addListener(()=>reconcileReminders());
 if(chrome.permissions)reconcileReminders();
 chrome.runtime.onInstalled.addListener((details) => {
   workerLifecycle.platformEvent('onInstalled',details?.reason);
-  chrome.runtime.openOptionsPage().catch(() => {});
+  if (details?.reason === 'install') chrome.runtime.openOptionsPage().catch(() => {});
 });
 
 function isProviderImportPage(provider, url) {
