@@ -52,24 +52,29 @@
     return 'movie';
   }
 
-  function ownershipFromValue(value) {
+  function ownershipFromValue(value, { collectionOwned = false } = {}) {
     const text = compactText(value).toLocaleLowerCase();
     if (/\b(rental|rented|rent until|expires)\b/u.test(text)) return 'rental';
     if (/\b(?:not|never|no longer|previously)\s+(?:owned|purchased|bought)\b/u.test(text)) return 'unknown';
     if (/(?<!-)\b(?:you own|owned|purchased|bought)\b/u.test(text)) return 'owned';
-    return 'unknown';
+    // Fandango at Home's signed-in My Movies / My TV Shows library collections hold
+    // purchased/redeemed/locker items (free ad-supported titles live separately and
+    // there is no monthly subscription tier). Require explicit verified collection
+    // context before treating unlabelled cards as owned; ambiguous cards stay unknown.
+    return collectionOwned ? 'owned' : 'unknown';
   }
 
-  function fandangoItemFromCardData(card) {
+  function fandangoItemFromCardData(card, options = {}) {
     const title = compactText(card?.title);
     const detailUrl = absoluteUrl(card?.detailUrl);
     const providerItemId = contentIdFromValue(card?.providerItemId) || contentIdFromValue(detailUrl);
     if (!providerItemId || !title) return null;
+    const collectionOwned = options.collectionOwned === true || card?.collectionOwned === true;
     return {
       providerItemId,
       title,
       mediaType: mediaTypeFromValue(card?.typeText),
-      ownership: ownershipFromValue(card?.ownershipText),
+      ownership: ownershipFromValue(card?.ownershipText, { collectionOwned }),
       metadata: {
         source: 'fandango-at-home-library',
         detailUrl,
@@ -148,7 +153,7 @@
       const cardData = cardDataFromDetailLink(link);
       const positionedType = forcedMediaType || mediaTypeFromLibraryPosition(card, document);
       if (positionedType) cardData.typeText = positionedType;
-      const item = fandangoItemFromCardData(cardData);
+      const item = fandangoItemFromCardData(cardData, { collectionOwned: Boolean(forcedMediaType || mediaTypeFromLibraryPosition(card, document)) });
       if (item) itemsById.set(item.providerItemId, item);
     }
     return [...itemsById.values()];
@@ -328,7 +333,7 @@
             }else{diagnostics.rejectionReasons.invalidCard++;if(!unreadable.has(link)){failedItems++;unreadable.add(link);}}
             continue;
           }
-          const item=fandangoItemFromCardData({...data,typeText:mediaType}),id=item?.providerItemId;
+          const item=fandangoItemFromCardData({...data,typeText:mediaType},{collectionOwned:true}),id=item?.providerItemId;
           if(!id){if(!unreadable.has(link)){failedItems++;unreadable.add(link);}continue;}
           pendingTitles.delete(id);
           diagnostics.parsedObservations++;

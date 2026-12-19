@@ -105,6 +105,8 @@ import { companionTitleOwnershipTests } from './companion-title-ownership.js';
 import { commonMatchingPolicyTests } from './common-matching-policy.js';
 import { workspacePreferenceTests } from './workspace-preferences.js';
 import {ownershipPolicyTests} from './ownership-policy.js';
+import { readFileSync } from 'node:fs';
+const glManifestVersion = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8')).version;
 
 await import('../src/providers/metadata.js');
 await import('../src/providers/steam-store.js');
@@ -643,7 +645,7 @@ const tests = [
     const database = { providerItems: { [steam.id]: steam }, providers: { steam: { connected: true, itemCount: 1 } } };
     assert.equal(isExtensionId('abcdefghijklmnopabcdefghijklmnop'), true);
     assert.deepEqual(normaliseExternalClientIds(['abcdefghijklmnopabcdefghijklmnop', 'bad', 'ponmlkjihgfedcbaponmlkjihgfedcba', 'abcdefghijklmnopabcdefghijklmnop']), ['abcdefghijklmnopabcdefghijklmnop', 'ponmlkjihgfedcbaponmlkjihgfedcba']);
-    assert.deepEqual(handleExternalApiRequest(database, { type: 'PING' }), { ok: true, apiVersion: 1, appVersion: '1.0.7' });
+    assert.deepEqual(handleExternalApiRequest(database, { type: 'PING' }), { ok: true, apiVersion: 1, appVersion: glManifestVersion });
     const response = handleExternalApiRequest(database, { type: 'MATCH_ITEMS', apiVersion: 1, items: [{ requestId: 'deathloop', mediaType: 'game', title: 'Deathloop' }] });
     assert.equal(response.ok, true);
     assert.equal(response.results[0].owned, true);
