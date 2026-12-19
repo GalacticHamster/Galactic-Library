@@ -118,11 +118,13 @@ try{
   const newVersion=await evaluate('return chrome.runtime.getManifest().version;');
   if(ext==='gl'){
     const {readRuntimeZip}=await import('./release.mjs');
+    const baselineFiles=readRuntimeZip(await readFile(from));
     const candidateFiles=readRuntimeZip(await readFile(to));
-    const probePath=candidateFiles.has('src/providers/manning.js')?'src/providers/manning.js':'src/providers/fanatical-scan.js';
+    const changedPath=[...candidateFiles.keys()].find(path=>path.endsWith('.js')&&baselineFiles.get(path)?.toString('utf8')!==candidateFiles.get(path).toString('utf8'));
+    const probePath=changedPath??(candidateFiles.has('src/providers/manning.js')?'src/providers/manning.js':'src/providers/fanatical-scan.js');
     const expected=candidateFiles.get(probePath).toString('utf8');
     assert.equal(await evaluate(`return await (await fetch(chrome.runtime.getURL(${JSON.stringify(probePath)}))).text();`),expected);
-    if(newVersion===oldVersion)assert.notEqual(readRuntimeZip(await readFile(from)).get(probePath)?.toString('utf8'),expected,'same-version GL testing requires changed provider code');
+    if(newVersion===oldVersion)assert.notEqual(baselineFiles.get(probePath)?.toString('utf8'),expected,'same-version GL testing requires changed runtime code');
   } else {
     const expected=join(temporary,'candidate-content');
     await mkdir(expected);

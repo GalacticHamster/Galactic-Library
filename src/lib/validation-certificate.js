@@ -13,7 +13,9 @@ export function strictDatabaseSerialization(value){
     if(typeof entry==='number'&&Number.isFinite(entry))return;
     if(!entry||typeof entry!=='object')throw Error('Unsupported database value.');
     const prototype=Object.getPrototypeOf(entry);
-    if(prototype!==(Array.isArray(entry)?Array.prototype:Object.prototype)&&!(prototype===null&&!Array.isArray(entry)))throw Error('Unsupported database object.');
+    const isPlainArray=Array.isArray(entry)&&(prototype===Array.prototype||prototype!==null&&Object.hasOwn(prototype,'push')&&Object.getPrototypeOf(prototype)!==null&&Object.getPrototypeOf(Object.getPrototypeOf(prototype))===null);
+    const isPlainObject=!Array.isArray(entry)&&(prototype===Object.prototype||prototype===null||Object.getPrototypeOf(prototype)===null&&Object.hasOwn(prototype,'hasOwnProperty')&&Object.prototype.toString.call(entry)==='[object Object]');
+    if(!isPlainArray&&!isPlainObject)throw Error('Unsupported database object.');
     if(Object.hasOwn(entry,'toJSON'))throw Error('Unsupported database transformation.');
   };
   const isIntegerIndex=k=>String(Number(k)>>>0)===k&&k!=='4294967295';
@@ -93,8 +95,8 @@ export function createPersistentCertificateArea(indexedDB){
     const request=indexedDB.open('galactic-library-certificates',1);
     request.onupgradeneeded=()=>request.result.createObjectStore('values');
     request.onerror=()=>{opening=null;reject(Error('Could not open validation certificate storage.'));};
-    request.onblocked=()=>reject(Error('Validation certificate storage is blocked.'));
-    request.onsuccess=()=>{const database=request.result;database.onversionchange=()=>{database.close();opening=null;};resolve(database);};
+    request.onblocked=()=>{opening=null;reject(Error('Validation certificate storage is blocked.'));};
+    request.onsuccess=()=>{const database=request.result;database.onversionchange=()=>{database.close();opening=null;};database.onclose=()=>{opening=null;};resolve(database);};
   });
   async function transact(mode,work){
     const database=await open();
