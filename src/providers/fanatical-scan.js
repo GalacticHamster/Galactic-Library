@@ -1,4 +1,4 @@
-// Pinned acquisition fanatical-v1-33817701c47cf9bd; contract 1; SHA-256 7bd383db20ff44f1368a48ab52dba52e6684a0f684ee8e1b98fae28159affe90
+// Pinned acquisition fanatical-v1-7b885e18f335a7c6; contract 1; SHA-256 04e8383604d6744a62640c905cbd80c71a144e6f33142d7315c645efc16be587
 export async function readFanaticalOrdersInPage(options={}){
 /* Self-contained: Chrome serializes this exact function into the Fanatical page. */
 async function importFanaticalOrdersInPage({ fullScan = false, knownOrderFingerprints = [], scanHistoryMissing = false, progressId = '', operation = 'import', orderSummaries = [], orderDetails = [], returnFailure = false, allowPartial = false, accountOrderFingerprints = [], progressFormat = 'fan', detailLimit = 0, retryLaterOrderFingerprints = [], orderNavigationRefs } = {}) {
@@ -258,6 +258,9 @@ async function importFanaticalOrdersInPage({ fullScan = false, knownOrderFingerp
         bundle: { sourceItemId: safeIdInPage(parent?._id), title: safeTextInPage(parent?.name), ...(safeTextInPage(parent?.slug, 300) ? { slug: safeTextInPage(parent.slug, 300) } : {}) },
         purchaseDate: safeDateInPage(order?.date),
         quantity: 1,
+        // A directly bought product (its own parent) names the pick-and-mix offer it was chosen in, or
+        // '' when it was bought on its own; read from the order detail, never from a summary.
+        ...(safeIdInPage(parent?._id) === sourceItemId ? { pickAndMix: typeof leaf?.pickAndMix === 'string' ? safeTextInPage(leaf.pickAndMix, 120) : '' } : {}),
         ...(safeTextInPage(leaf?.delivery) ? { delivery: safeTextInPage(leaf.delivery) } : {}),
         ...(leaf?.streaming ? { streaming: true } : {}),
         ...(hasDownloads || formats.length > 0 ? { formats } : {})

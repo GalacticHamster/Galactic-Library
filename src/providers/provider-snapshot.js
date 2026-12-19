@@ -30,7 +30,7 @@
     if(provider==='fandango-at-home'&&snapshot?.complete===false){
       if(snapshot.version!==1||snapshot.provider!==provider||!Array.isArray(items)||!items.length||items.length>50000||snapshot.itemCount!==items.length
         ||new Set(items.map(item=>item?.providerItemId)).size!==items.length
-        ||items.some(item=>typeof item?.providerItemId!=='string'||!/^[a-z0-9_-]{1,500}$/iu.test(item.providerItemId)||typeof item.title!=='string'||!item.title.trim()||item.title.length>500||!['movie','tv'].includes(item.mediaType)||!['owned','rental'].includes(item.ownership)||item.metadata?.source!=='fandango-at-home-library')
+        ||items.some(item=>typeof item?.providerItemId!=='string'||!/^[a-z0-9_-]{1,500}$/iu.test(item.providerItemId)||typeof item.title!=='string'||!item.title.trim()||item.title.length>500||!['movie','tv'].includes(item.mediaType)||!['owned','rental','unknown'].includes(item.ownership)||item.metadata?.source!=='fandango-at-home-library')
         ||!Array.isArray(snapshot.scopes)||snapshot.scopes.length!==2||!snapshot.scopes.some(scope=>scope?.incomplete===true))fail('Invalid Fandango partial acquisition.');
       const names=new Set();
       for(const scope of snapshot.scopes){

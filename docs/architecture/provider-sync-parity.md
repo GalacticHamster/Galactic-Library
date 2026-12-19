@@ -77,8 +77,8 @@ recoverable through the same cancel/replacement controls.
 
 ## Common paths and account guarantees
 
-All 14 registered providers in [constants.js](../../src/lib/constants.js) are
-inventoried below. Each store action uses its `src/providers/*-content.js`
+All 15 registered providers in [constants.js](../../src/lib/constants.js) are
+inventoried below (Manning was added after the initial 14-provider audit; Humble direct `/api/v1` acquisition is retired in favor of the Humble Library companion hand-off). Each store action uses its `src/providers/*-content.js`
 panel, [floating-panel.js](../../src/providers/floating-panel.js), the worker's
 `GET_PROVIDER_SYNC_STATE` / `COMMIT_PROVIDER_SCAN`, and the queued
 [storage writer](../../src/background/storage-writer.js). Fandango additionally

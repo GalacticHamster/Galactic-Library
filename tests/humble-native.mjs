@@ -35,7 +35,7 @@ import {createStorageClient,createBackup,parseBackup} from './src/lib/storage.js
 import {handleExternalApiRequest} from './src/lib/external-api.js';
 try{const c=createStorageClient(r=>chrome.runtime.sendMessage(r));const db=await c.getDatabase(),items=Object.values(db.providerItems),state=db.providers.humble;
  const match=items.length?handleExternalApiRequest(db,{type:'MATCH_ITEMS',apiVersion:1,items:[{title:items[0].title,mediaType:'book'}]}).results[0].owned:false;
- const backup=parseBackup(createBackup(db));document.documentElement.dataset.result=JSON.stringify({count:items.length,owned:items.filter(i=>i.ownership==='owned').length,history:Object.keys(db.providerHistory).length,fullAt:state.fullSyncAt??null,acquisitionAt:state.syncState?.acquisitionCheckedAt??null,known:state.syncState?.knownPurchaseIds??[],failed:state.syncState?.failedPurchaseIds??[],health:state.syncHealth?.status,comparisonOwned:match,roundTrip:Object.keys(backup.providerItems).length===items.length});
+ const backup=parseBackup(createBackup(db));document.documentElement.dataset.result=JSON.stringify({count:items.length,owned:items.filter(i=>i.ownership==='owned').length,history:Object.keys(db.providerHistory).length,fullAt:state?.fullSyncAt??null,acquisitionAt:state?.syncState?.acquisitionCheckedAt??null,known:state?.syncState?.knownPurchaseIds??[],failed:state?.syncState?.failedPurchaseIds??[],health:state?.syncHealth?.status??null,comparisonOwned:match,roundTrip:Object.keys(backup.providerItems).length===items.length});
 }catch(e){document.documentElement.dataset.result=JSON.stringify({error:e.message});}`));
 const temporary=await mkdtemp(join(tmpdir(),'gl-humble-native-'));let child,driver,session,exited;
 try{
@@ -63,35 +63,26 @@ try{
   const ready=()=>wait('return !!document.querySelector("#galactic-library-humble-importer")?.shadowRoot?.querySelector("[data-profile-label]");','Humble panel unavailable');
   async function page(){await navigate(origin+'/home/purchases');await ready();}
   async function sync(mode='full'){
-    await evaluate(`const s=${root},out=document.documentElement.dataset;delete out.testImportLifecycle;
-      (${observeImportLifecycle.toString()})({button:s.querySelector('[data-mode="${mode}"]'),status:s.querySelector('.status'),classify:message=>message.trim()?'completed':null})
-        .then(result=>{out.testImportLifecycle=JSON.stringify(result);});return true;`);
-    const result=JSON.parse(await wait('return document.documentElement.dataset.testImportLifecycle;','Import did not finish'));
-    assert(result.started && result.state==='completed',JSON.stringify(result));
-    return result.message;
+    await evaluate(`const s=${root},st=s.querySelector('.status');st.textContent='';s.querySelector('[data-mode="${mode}"]').click();return true;`);
+    return wait(`const t=document.querySelector('#galactic-library-humble-importer')?.shadowRoot?.querySelector('.status')?.textContent??'';return t.trim()?t:'';`,'Retired Humble notice did not appear');
   }
   async function report(){await navigate(reportUrl);return JSON.parse(await wait('return document.documentElement?.dataset.result;','No saved report'));}
   const checks=[];
   await page();const reportUrl=await evaluate('return document.documentElement.dataset.testReportUrl;');
   await evaluate(`const s=${root};s.querySelector('[data-profile-label]').value='Synthetic';s.querySelector('[data-profile-label]').dispatchEvent(new Event('input'));s.querySelector('[data-profile-confirm]').checked=true;return true;`);
-  let message=await sync();assert(/Saved 499 Humble purchases/.test(message),message);assert(!/import failed|repeat.*full/i.test(message),message);
-  let d=await report();assert(!d.error,d.error);assert.equal(d.count,499);assert.equal(d.owned,499);assert.equal(d.fullAt,null);assert(d.acquisitionAt);assert.equal(d.failed.length,1);assert(d.comparisonOwned&&d.roundTrip);assert.equal(d.history,0);
-  checks.push('first 499/500 persists 499 owned, comparison-visible purchases with useful partial status');
-  await page();failures=[];let before=detailRequests;message=await sync('incremental');assert(!/failed/i.test(message),message);assert.equal(detailRequests-before,1);
-  d=await report();assert.equal(d.count,500);assert.equal(d.failed.length,0);assert.equal(d.fullAt,null);
-  checks.push('actual page reload retains partial checkpoint and Quick requests only the unresolved order');
-  await page();before=detailRequests;assert(!/failed/i.test(await sync('incremental')));assert.equal(detailRequests,before);
-  checks.push('unchanged Quick makes zero detail requests');
-  assert(!/failed/i.test(await sync()));d=await report();assert.equal(d.count,500);assert(d.fullAt);const at=d.fullAt;
-  checks.push('clean Full still stores all 500 and establishes reconciliation');
-  await page();orders=Array.from({length:450},(_,i)=>humbleOrder(i+1));orders.push(humbleOrder(500));failures=['order-500'];assert(!/import failed/i.test(await sync()));d=await report();assert.equal(d.count,500);assert.equal(d.history,0);assert.equal(d.fullAt,at);
-  checks.push('established partial omission preserves all old ownership and prior complete timestamp');
-  await page();failures=[];orders=orders.slice(0,450);assert(!/failed/i.test(await sync()));d=await report();assert.equal(d.count,450);assert.equal(d.history,50);
-  checks.push('later clean Full alone moves omitted purchases into history');
-  await page();status=401;assert(/login has expired/.test(await sync()));status=200;d=await report();assert.equal(d.count,450);assert.equal(d.history,50);
-  checks.push('explicit authentication failure keeps saved records and remains actionable');
-  await page();orders=[];assert(!/failed/i.test(await sync()));d=await report();assert.equal(d.count,0);assert.equal(d.history,500);
-  checks.push('valid empty purchase list completes through existing full reconciliation');
+  let message=await sync();assert(/retired.*\/api\/v1/i.test(message),message);assert(/Humble Library/i.test(message),message);
+  assert.equal(listRequests,0,'GL must not call retired /api/v1/user/order');assert.equal(detailRequests,0,'GL must not call retired /api/v1/order/*');
+  let d=await report();assert(!d.error,d.error);assert.equal(d.count,0);assert.equal(d.history,0);
+  checks.push('full click pauses direct import without calling retired /api/v1 endpoints');
+  await page();message=await sync('incremental');assert(/retired.*\/api\/v1/i.test(message),message);
+  assert.equal(listRequests,0);assert.equal(detailRequests,0);
+  checks.push('quick click pauses direct import without calling retired /api/v1 endpoints');
+  await navigate(reportUrl);
+  await evaluate(`const {createStorageClient}=await import('./src/lib/storage.js');const c=createStorageClient(r=>chrome.runtime.sendMessage(r));await c.mergeProviderItems('humble',[{providerItemId:'legacy-1:product:book',title:'Existing Humble Book',mediaType:'book',ownership:'owned',metadata:{source:'humble-purchase-library',purchaseId:'legacy-1'}}]);return true;`);
+  await page();message=await sync();assert(/preserved/i.test(message),message);
+  assert.equal(listRequests,0);assert.equal(detailRequests,0);
+  d=await report();assert(!d.error,d.error);assert.equal(d.count,1);assert.equal(d.owned,1);assert(d.comparisonOwned&&d.roundTrip);
+  checks.push('existing saved Humble ownership records remain intact and comparison-visible');
   for(const check of checks)console.log('PASS installed '+(firefox?'Firefox':'Chrome')+' Humble: '+check);
   console.log(checks.length+' installed Humble checks passed.');
 

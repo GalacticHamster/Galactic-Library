@@ -6,7 +6,7 @@ const quickRace=process.argv.includes('--quick-race'),baseline=process.argv.incl
 if(quickRace)files.set('src/providers/fandango-at-home.js',Buffer.from(files.get('src/providers/fandango-at-home.js').toString().replace('const SCROLL_PAUSE_MS = 900;','const SCROLL_PAUSE_MS = 25;')));
 let delayedTiles=false;
 let movieIds=[1,2],tvIds=[10],badSection='',malformed=false,later=false,auth=false,missingSection='';const requests=[];
-const card=(id,type,bad=false)=>'<article class="library-item" data-type="'+type+'"><a href="/content/browse/details/Synthetic/'+id+'"><img alt="'+(bad?'':'Synthetic '+type+' '+id)+'"></a></article>';
+const card=(id,type,bad=false)=>'<article class="library-item" data-type="'+type+'"><a href="/content/browse/details/Synthetic/'+id+'"><img alt="'+(bad?'':'Synthetic '+type+' '+id)+'"></a><span>Owned</span></article>';
 const server=createServer((req,res)=>{const path=new URL(req.url,'http://localhost').pathname;requests.push(path);res.setHeader('Content-Type','text/html; charset=utf-8');
 const section=path.endsWith('/movies')?'movie':path.endsWith('/tv')?'tv':null;
 let html=section?'<main><h2>My '+(section==='movie'?'Movies':'TV Shows')+' ('+(section==='movie'?movieIds:tvIds).length+')</h2>'+(section==='movie'?movieIds:tvIds).map((id,i)=>card(id,section,malformed&&section==='movie'&&i===1)).join('')+'</main>':'<main><section><h2>My Movies ('+movieIds.length+')</h2><a href="/content/browse/movies">View All</a></section><section><h2>My TV Shows ('+tvIds.length+')</h2><a href="/content/browse/tv">View All</a></section></main>';

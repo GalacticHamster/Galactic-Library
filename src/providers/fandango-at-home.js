@@ -55,7 +55,9 @@
   function ownershipFromValue(value) {
     const text = compactText(value).toLocaleLowerCase();
     if (/\b(rental|rented|rent until|expires)\b/u.test(text)) return 'rental';
-    return 'owned';
+    if (/\b(?:not|never|no longer|previously)\s+(?:owned|purchased|bought)\b/u.test(text)) return 'unknown';
+    if (/(?<!-)\b(?:you own|owned|purchased|bought)\b/u.test(text)) return 'owned';
+    return 'unknown';
   }
 
   function fandangoItemFromCardData(card) {

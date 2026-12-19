@@ -1,6 +1,8 @@
-/* Humble importer. It reads purchases only after the user explicitly starts
- * a sync from Humble's signed-in Purchases page. Redemption values are
- * removed from the response text before it is parsed or handled further. */
+/* Legacy Humble purchase importer. Humble retired the /api/v1/user/order and
+ * /api/v1/order/<key> endpoints in November 2026, so humble-content.js no longer
+ * issues live /api/v1 requests. Pure parsing, redaction, and injectable fetch
+ * helpers remain here for regression coverage and legacy compatibility.
+ * Redemption values are removed from response text before parsing. */
 (function attachHumbleImporter(global) {
   'use strict';
 
