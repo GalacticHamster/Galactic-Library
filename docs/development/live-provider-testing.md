@@ -14,8 +14,8 @@ it does not migrate or delete pre-existing duplicate records.
 Run from the GL checkout, with the sibling HB and Fanatical checkouts available:
 
 ```powershell
-node tests/live-provider-browser.mjs --live --only=humble,fanatical --output=D:\projects\GL-extensions\logs\live-public.jsonl
-node tests/live-provider-browser.mjs --live --output=D:\projects\GL-extensions\logs\live-all-providers.jsonl
+node tests/live-provider-browser.mjs --live --only=humble,fanatical --output=audit-artifacts/live-logs/live-public.jsonl
+node tests/live-provider-browser.mjs --live --output=audit-artifacts/live-logs/live-all-providers.jsonl
 ```
 
 Use a new output filename for each run. Firefox must be installed, or supplied
@@ -35,7 +35,7 @@ reports and images belong outside tracked source.
 For signed-out Steam and GOG failure checks, use a separate fresh run:
 
 ```powershell
-node tests/live-provider-browser.mjs --live --fault-public --only=steam,gog --output=D:\projects\GL-extensions\logs\live-signed-out.jsonl
+node tests/live-provider-browser.mjs --live --fault-public --only=steam,gog --output=audit-artifacts/live-logs/live-signed-out.jsonl
 ```
 
 This clicks GL's normal import action in the empty test library. It uses the
@@ -48,7 +48,7 @@ saved. A navigation-only run also verifies that visiting sites saved no items.
 ## Interactive authenticated testing
 
 ```powershell
-node tests/live-provider-browser.mjs --live --interactive --hold --only=humble,fanatical,nintendo --output=D:\projects\GL-extensions\logs\live-login.jsonl
+node tests/live-provider-browser.mjs --live --interactive --hold --only=humble,fanatical,nintendo --output=audit-artifacts/live-logs/live-login.jsonl
 ```
 
 Ask the user to sign in only in the separate test window. Never copy sessions

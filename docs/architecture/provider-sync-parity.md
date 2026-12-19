@@ -11,7 +11,7 @@ existing semantics were not changed. Empty/incomplete/failed/cancelled checks ke
 their established status behavior. Fanatical origins and Kobo clocks are scoped,
 not indiscriminately refreshed.
 
-The extended 156-case full-save oracle probe covers all 14 providers/26 modes,
+The extended 156-case full-save oracle probe covers the initial 14 providers/26 modes (historical baseline before Manning and retired Humble direct import),
 with 23 receipt cases and exact effective results. It retains the two existing
 PlayStation empty-list rejections without explicit zero totals. The original
 88-case baseline probe also remains useful; its writer has optimization disabled
@@ -35,8 +35,7 @@ observations out of completion writes remains a separate freshness-model design.
 The [unchanged full-scan completion investigation](unchanged-full-scan-completion.md)
 compares versioned observation overlays with provider segments and a hybrid using
 disposable native experiments. It recommends a reader-first, bounded overlay design
-for a subsequent approved task; current full completion remains unchanged, and
-overall synchronization parity is not marked complete.
+for a subsequent implementation task; historical sections below reflect the baseline before observation overlays were enabled, and overall synchronization parity remains open.
 
 ## Implemented admission contract
 
@@ -118,7 +117,8 @@ its adjacent `*-content.js` provides the listed entry point.
 | [Kobo](../../src/providers/kobo.js), Q/F | Q reads newest My Books pages to known boundary but refreshes every observed card; F adds exposed archives/audiobook sections. Pagination/count validation remains. | F omission -> history; sparse metadata cannot erase richer evidence. | Existing unchanged sparse cards retain their previous representation and dates -> receipt even with nonempty Q input. F advances observedAt while retaining unchanged updatedAt. |
 | [Humble](../../src/providers/humble.js), Retired direct import | Direct `/api/v1` acquisition paused because Humble retired its legacy purchase API. Pure parsing, redaction and injectable-fetch helpers remain for compatibility tests; new purchases enter via the Humble Library companion hand-off. | Existing Humble records, history and corrections are preserved; no live `/api/v1` requests are issued by GL. | Companion hand-off manages acquisition and sync health. |
 | [Fanatical](../../src/providers/fanatical-content.js), Q/F | Signed-in page projects validated completed-order history; Q skips known fingerprints. F requires completed coverage; array-only index is explicitly limited. | F replacement/history remains; native purchase occurrences merge with retained origins. | Empty with same fingerprints -> receipt. New cursor, origin evidence or observation changes writes. |
-| [Nintendo](../../src/providers/nintendo-capture.js), Import loaded cards | Complete loaded **non-hidden Virtual Game Cards** list, counts, account/owner/user and supported scopes; import is full-mode but **additive**. | Omitted/hidden/other-platform records retained; this is not full purchase history. | No Q exposed. Eligible F writes once at completion. Reobservation covers only returned cards, not all saved account records. |
+| [Manning](../../src/providers/manning.js), Import Manning ebooks | Single-action dashboard import reading downloadable EPUB/PDF ebook entries; full-mode request committed additively without advancing `fullSyncAt`. No Q exposed. | Earlier saved ebooks retained; no pagination or absence-based retirement. | Single full action only. |
+| [Nintendo](../../src/providers/nintendo-capture.js), Q/F | Complete loaded **non-hidden Virtual Game Cards** list, counts, account/owner/user and supported scopes; both actions are **additive**. | Omitted/hidden/other-platform records retained; this is not full purchase history. | Quick validates every loaded card and avoids rewriting unchanged records; Full refreshes all loaded cards. |
 | [PlayStation](../../src/providers/playstation-capture.js), Q/F | Both traverse supported active PS4/PS5 Purchased listing; account verification and terminal pagination. Both commits are **additive**. | Earlier saved items retained; older consoles, inactive/other listings are not proved absent. | Q starts lease-only, but writes returned observations and snapshot evidence. Complete listing is not complete lifetime ownership. |
 | [Xbox](../../src/providers/xbox-capture.js), Q/F | Complete account-scoped web-visible Owned catalog from validated site cache; both actions are **additive**. | Retain prior records outside web-visible supported catalog. No inference of revocation from omission. | Q starts lease-only, but writes returned observations and supported-snapshot evidence. Console/full purchase history remains out of scope. |
 
@@ -245,8 +245,8 @@ Options would each change observable behavior.
 
 ## Shared invariants and remaining completion proposal
 
-The user's stop condition is: **"Preserving per-record observation semantics
-requires a substantial data-model change."** This audit reaches that gate.
+This historical baseline reached the following gate: **"Preserving per-record observation semantics
+requires a substantial data-model change."**
 Extending status-only receipts to become authoritative observation manifests
 requires a cross-reader model contract, not a safe predicate-only optimization.
 No new backend or database schema is proven necessary, but avoiding a schema
@@ -325,12 +325,12 @@ exceptions separately from redundant validations. Include native Chrome worker
 replacement and Firefox private-storage recovery, as well as the synthetic
 matrix. Existing Steam v3 and UI one-shot profiling remain regression controls.
 
-## Current provider parity matrix
+## Historical post-start provider parity matrix (14-provider baseline)
 
-The offline probe now checks 88 cases and both retained-observation counterexamples
-with the implementation. The 80 focused admission regressions exercise all 14
-providers and all 26 modes, with lifecycle, stale-base and certificate controls.
-Counts exclude initial seeding and required proof-miss read validation.
+The offline probe below records the historical 14-provider, 26-mode baseline
+(prior to adding Manning and retiring direct Humble `/api/v1` acquisition;
+see the inventory table above for current provider capabilities).
+Counts exclude initial seeding and reporting reads.
 
 | Provider | F start writes/validations | F completion writes/validations | Q empty | Q overlap |
 | --- | --- | --- | --- | --- |
@@ -355,7 +355,7 @@ write. Total full writes/validations fall from **2/2 to 1/1**. Quick paths retai
 the historical matrix semantics. Epic/Nintendo have no incremental UI; console
 empty checks cannot substitute for complete source contracts.
 
-## Packaged before/after measurements
+## Historical packaged before/after measurements (baseline `e1597be`)
 
 Packaged Chrome, disposable mixed-provider synthetic libraries, baseline
 `e1597be` versus this implementation. Each row is one warm and one genuinely

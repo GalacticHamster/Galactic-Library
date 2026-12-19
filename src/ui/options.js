@@ -78,7 +78,7 @@ async function reviewCompanionSource(clientId){
     const result=await Promise.race([chrome.runtime.sendMessage(clientId,{type:'OPEN_REVIEW',apiVersion:1}),new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Source review timed out.')),5000);})]);
     if(result?.ok&&result.apiVersion===1)return;
   }catch{/* Older or unpaired companions retain a toolbar fallback. */}finally{clearTimeout(timer);}
-  throw Error('Open Humble Comic Library from its Firefox toolbar menu. Check the pairing and update HB to enable source review.');
+  throw Error('Open Humble Library from its Firefox toolbar menu. Check the pairing and update HB to enable source review.');
 }
 
 const providers = document.querySelector('#providers');

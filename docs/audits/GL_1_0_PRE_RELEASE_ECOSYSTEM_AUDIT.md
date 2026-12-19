@@ -431,15 +431,15 @@ The following items are explicitly recorded as deferred and must **NOT** delay t
 
 ### Tests Executed During Audit
 - **Galactic Library:**
-  - Command: `npm test` in `d:\projects\GalacticLibrary`
+  - Command: `npm test` (Galactic Library repository root)
   - Result: **1,225 tests passed, 0 failed, 44 test suites passed.**
   - Scope: Database operations, companion response, provider accounts, formatters, storage writer, content parsers, and identity matching.
 - **Fanatical Extension:**
-  - Command: `npm test` in `d:\projects\Fanatical`
+  - Command: `npm test` (Fanatical Library repository root)
   - Result: **545 tests passed, 0 failed.**
   - Scope: Order importer, bundle overlay, matching engine, delivery formats, and storage manager.
 - **Humble Bundle Extension:**
-  - Command: `node --test tests/*.test.mjs` in `d:\projects\HB`
+  - Command: `node --test tests/*.test.mjs` (Humble Library repository root)
   - Result: **38 test suites passed, 0 failed.**
   - Scope: Purchase rescan, order keys pagination, bundle overlay, comic metadata parsing, and quota management.
 
