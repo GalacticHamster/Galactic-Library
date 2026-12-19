@@ -101,6 +101,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
   let providerChecksPresent=false;
   const checkDigests=new WeakMap();
   const checkBases=new WeakMap();
+  const certifiedBases=new WeakSet();
+  const providerChecksApplied=new WeakSet();
   let observationEpoch=0,observationCache=null,observationPending=null;
   let activeObservationRead=null;
   let retiringObservation=null;
@@ -193,7 +195,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     })();
     observationPending={base,epoch,promise};try{return await promise;}finally{if(observationPending?.promise===promise)observationPending=null;}
   }
-  async function checkedProviderView(database,base){
+  async function checkedProviderView(database,base,certified=false){
     // Keep the validated observation base separate from the caller's editable
     // database, including cold reads with an empty observation envelope.
     if(database===base)database=structuredClone(database);
@@ -201,7 +203,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     if(activeOperation)activeObservationRead={...observations,base};
     const effective=observations.packet?materializeObservations(database,structuredClone(observations.packet)):database;
     effectivePackets.set(effective,observations.packet);
-    const view=await providerCheckView(effective,base);effectivePackets.set(view,observations.packet);checkBases.set(view,base);return view;
+    const view=await providerCheckView(effective,base);effectivePackets.set(view,observations.packet);checkBases.set(view,base);
+    if(certified&&!observations.packet&&!providerChecksApplied.has(view))certifiedBases.add(view);
+    return view;
   }
   function checkDigest(database){
     // Only immutable worker-owned bases may cache a digest. Mutable caller
@@ -217,7 +221,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     if(!checks)return database;
     providerChecksPresent=true;
     const digest=await timedAsync('provider_check_digest',()=>checkDigest(base));
-    return applyProviderChecks(database,checks,digest);
+    const applied=applyProviderChecks(database,checks,digest);
+    if(applied!==database)providerChecksApplied.add(applied);
+    return applied;
   }
   async function getProviderDatabase(provider,options){
     const database=await getQueryDatabase(options);
@@ -306,7 +312,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     observationEpoch++;observationCache=null;
     snapshotEvent('invalidated',source,previousSnapshot);
   }
-  function publishQuerySnapshot(database,verifiedDigest=null){
+  function publishQuerySnapshot(database,verifiedDigest=null,{certify=true}={}){
     const previousSnapshot=committedSnapshotSequence(querySnapshot);
     querySnapshotEpoch++;
     observationEpoch++;observationCache=null;
@@ -326,7 +332,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
       // The certificate verified this exact detached storage value. Reuse its
       // hash for receipts; neither reserialize nor reissue the same proof.
       checkDigests.set(querySnapshot,Promise.resolve(verifiedDigest));
-    }else if(querySnapshot)certificates.issue(querySnapshot);else certificates.clear();
+    }else if(certify&&querySnapshot)certificates.issue(querySnapshot);else certificates.clear();
   }
   async function beginObservationSave(updates,removals=[],database=null){
     const stored=await committedArea.get({[OBSERVATION_KEY]:null}),before=stored[OBSERVATION_KEY];
@@ -432,9 +438,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
       const removesDatabase=(Array.isArray(keys)?keys:[keys]).includes(DATABASE_STORAGE_KEY);
       const journal=removesDatabase?await beginObservationSave({},keys):null;
       if(removesDatabase&&!journal){const stored=await committedArea.get({[OBSERVATION_HEAD_KEY]:null,[OBSERVATION_KEY]:null});if(stored[OBSERVATION_HEAD_KEY]||stored[OBSERVATION_KEY]){await committedArea.set({[OBSERVATION_HEAD_KEY]:{format:1,baseDigest:'0'.repeat(64),generation:crypto.randomUUID(),revision:1,status:'retiring'}});invalidateObservationSnapshot();}}
+      if(removesDatabase)await certificates.clear();
       const end=activity('storage_remove',{key:storageKey(typeof keys==='string'?[keys]:keys),operation:activeOperation});try{
       await committedArea.remove(keys);
-      if(removesDatabase){if(journal)await finishObservationSave(journal,null);else await committedArea.remove([OBSERVATION_HEAD_KEY,OBSERVATION_KEY]);observationVersions.clear();invalidateObservationSnapshot();publishQuerySnapshot(createEmptyDatabase());certificates.clear();}
+      if(removesDatabase){if(journal)await finishObservationSave(journal,null);else await committedArea.remove([OBSERVATION_HEAD_KEY,OBSERVATION_KEY]);observationVersions.clear();invalidateObservationSnapshot();publishQuerySnapshot(createEmptyDatabase(),null,{certify:false});}
       }finally{if(journal){retiringObservation=null;recoveryChecked=false;}end();}
     }
   };
@@ -779,7 +786,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     return persistDatabase(database,profile.provider,jobs);
   }
   function cancelProfileAttempt(database,provider){
-    for(const profile of Object.values(database.providerProfiles))if(profile.provider===provider&&profile.state.syncHealth?.status==='running')profile.state.syncHealth={...profile.state.syncHealth,status:'cancelled',finishedAt:new Date().toISOString(),retryable:true};
+    for(const profile of Object.values(database.providerProfiles))if(profile.provider===provider&&profile.state.syncHealth?.status==='running')profile.state.syncHealth=validateSyncHealth({...profile.state.syncHealth,status:'cancelled',finishedAt:new Date().toISOString(),retryable:true});
     const active=database.providerProfiles[database.providers[provider]?.activeProfileId];if(active)profileState(database,active,active.state);
   }
   async function renameProviderProfile(profileId,nickname){
@@ -795,7 +802,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     const database=await getDatabase(),profile=database.providerProfiles[profileId];
     if(!profile||profile.provider!=='kobo'||typeof enabled!=='boolean')throw Error('Choose a saved Kobo account and a valid ownership preference.');
     if(enabled)profile.assumeUnconfirmedOwned=true;else delete profile.assumeUnconfirmedOwned;
-    return persistDatabase(database);
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
   async function getProviderProfiles(provider=null){return enumerateProviderProfiles(await getDatabase(),provider);}
   async function invalidateProfileScan(database,profileId){
@@ -902,7 +909,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     }
     // Explicit replacement must not revive a receipt when restoring an exactly
     // identical old value. Failure here aborts replacement, before its DB set.
-    for(const provider of Object.keys(restored.providers))cancelProfileAttempt(restored,provider);for(const state of Object.values(restored.providers))if(state.syncHealth?.status==='running')state.syncHealth={...state.syncHealth,status:'cancelled',finishedAt:new Date().toISOString(),retryable:true};const result=await persistDatabase(restored,'all',extra);Promise.resolve().then(()=>onPurchaseSyncInvalidated(retirement.retired)).catch(()=>{});return result;
+    for(const provider of Object.keys(restored.providers))cancelProfileAttempt(restored,provider);for(const state of Object.values(restored.providers))if(state.syncHealth?.status==='running')state.syncHealth=validateSyncHealth({...state.syncHealth,status:'cancelled',finishedAt:new Date().toISOString(),retryable:true});
+    certifiedBases.add(restored);
+    const result=await persistDatabase(restored,'all',extra,null,{skipFullValidation:true});Promise.resolve().then(()=>onPurchaseSyncInvalidated(retirement.retired)).catch(()=>{});return result;
   }
   async function importUnscopedProviderItems(provider,values,details,snapshot){
     if(['nintendo','playstation','xbox'].includes(provider))throw Error('Console imports require a confirmed account-bound scan.');
@@ -911,24 +920,24 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     return details.syncMode==='incremental'?mergeProviderItems(provider,values,details):replaceProviderItems(provider,values,details,snapshot);
   }
   async function getDatabase() {
-    return readDatabase();
+    return readDatabase(cacheQuerySnapshots,{enableSnapshotCache:false});
   }
-  async function readDatabase(reuseCommittedValidation=false) {
+  async function readDatabase(reuseCommittedValidation=false,{enableSnapshotCache=reuseCommittedValidation}={}) {
     await recoverObservations();
     // A successful refresh commit should publish a proof for its next batch,
     // even if no Options/companion query has requested a snapshot yet.
-    if(reuseCommittedValidation&&cacheQuerySnapshots)querySnapshotsUsed=true;
+    if(enableSnapshotCache&&cacheQuerySnapshots)querySnapshotsUsed=true;
     const epoch=querySnapshotEpoch;
     const stored = await timedAsync('storage_read',()=>storageArea.get({ [DATABASE_STORAGE_KEY]: null }));
     if(activeTiming)activeTiming.recordsRead=(activeTiming.recordsRead??0)+Object.keys(stored[DATABASE_STORAGE_KEY]?.providerItems??{}).length;
-    if (!stored[DATABASE_STORAGE_KEY]){await requireNoObservations();return createEmptyDatabase();}
+    if (!stored[DATABASE_STORAGE_KEY]){await requireNoObservations();const empty=createEmptyDatabase();certifiedBases.add(empty);return empty;}
     // Mutation proof: the freshly read authoritative value is exactly the
     // already validated immutable committed revision. Never use the eligibility
     // projection, an uncommitted working copy, or epoch identity alone as proof.
     const committed=querySnapshot;
     if(reuseCommittedValidation&&cacheQuerySnapshots&&committed
       &&timed('read_committed_compare',()=>equalDatabaseData(stored[DATABASE_STORAGE_KEY],committed))){
-      return checkedProviderView(timed('read_committed_clone',()=>structuredClone(committed)),committed);
+      return checkedProviderView(timed('read_committed_clone',()=>structuredClone(committed)),committed,true);
     }
     if(reuseCommittedValidation&&cacheQuerySnapshots){
       // Authoritative cold mutation reads may reuse only exact current-code
@@ -941,7 +950,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
       timed(verifiedDigest?'certificate_hit':'certificate_miss',()=>{});
       if(verifiedDigest){
         publishQuerySnapshot(stored[DATABASE_STORAGE_KEY],verifiedDigest);
-        return checkedProviderView(stored[DATABASE_STORAGE_KEY],querySnapshot??stored[DATABASE_STORAGE_KEY]);
+        return checkedProviderView(stored[DATABASE_STORAGE_KEY],querySnapshot??stored[DATABASE_STORAGE_KEY],true);
       }
     }
     const database = await timedAsync('read_validation',()=>validateForWriter(stored[DATABASE_STORAGE_KEY]));
@@ -981,14 +990,15 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     }
     if(reuseCommittedValidation&&cacheQuerySnapshots)publishQuerySnapshot(database);
     const base=querySnapshot&&equalDatabaseData(stored[DATABASE_STORAGE_KEY],querySnapshot)?querySnapshot:database;
-    return checkedProviderView(database,base);
+    return checkedProviderView(database,base,true);
   }
 
-  async function persistDatabase(database,invalidate=null,extra={},beforeSave=null) {
+  async function persistDatabase(database,invalidate=null,extra={},beforeSave=null,{skipFullValidation=false}={}) {
     for(const [provider,state]of Object.entries(database.providers)){
       const profile=database.providerProfiles[state.activeProfileId];if(profile){profile.state={...state};delete profile.state.activeProfileId;}
     }
-    const validated = await timedAsync('persist_validation',()=>validateForWriter(database));
+    const canSkip=skipFullValidation===true&&certifiedBases.has(database)&&!effectivePackets.get(database)&&!providerChecksApplied.has(database);
+    const validated = canSkip?database:await timedAsync('persist_validation',()=>validateForWriter(database));
     if(activeTiming)activeTiming.recordsWritten=(activeTiming.recordsWritten??0)+Object.keys(validated.providerItems).length;
     const updates={...extra,[DATABASE_STORAGE_KEY]:validated};
     if(invalidate==='all'){updates[KINDLE_REFRESH_KEY]=null;updates[KINDLE_REFRESH_ARCHIVES_KEY]={};}
@@ -1008,7 +1018,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     const database=await getDatabase();
     database.ownershipPolicy=validateOwnershipPolicy({...database.ownershipPolicy,...patch,
       providers:{...database.ownershipPolicy.providers,...patch.providers}});
-    return persistDatabase(database);
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
 
   async function ensurePurchaseAccount(provider){
@@ -2054,8 +2064,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     database.contentReviews[itemId]=validateContentReview({...value,referenceDecisions:database.contentReviews[itemId]?.referenceDecisions,sourceBaseline:contentsSourceBaseline(database.providerItems[itemId]),verifiedAt:new Date().toISOString()});
   }
   async function saveContentReview(itemId, value) {
-    const database=await getDatabase();setContentReview(database,itemId,value);
-    return persistDatabase(database);
+    const database=await getDatabase();
+    if(typeof itemId!=='string'||itemId.length>600)throw new Error('Contents review ID exceeds its bounds.');
+    setContentReview(database,itemId,value);
+    if(Object.keys(database.contentReviews).length>500000)throw new Error('Too many contents reviews.');
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
 
   async function confirmContentsSuggestions(requests){
@@ -2092,8 +2105,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
   }
   async function removeContentReview(itemId) {
     const database=await getDatabase(),decisions=database.contentReviews[itemId]?.referenceDecisions;delete database.contentReviews[itemId];
-    if(decisions?.length)database.contentReviews[itemId]=validateContentReview({referenceOnly:true,entries:[],referenceDecisions:decisions,statement:'',source:'coverage-reference-decisions'});
-    return persistDatabase(database);
+    if(decisions?.length){
+      if(typeof itemId!=='string'||itemId.length>600)throw new Error('Contents review ID exceeds its bounds.');
+      database.contentReviews[itemId]=validateContentReview({referenceOnly:true,entries:[],referenceDecisions:decisions,statement:'',source:'coverage-reference-decisions'});
+    }
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
 
   async function addAllowedExternalClientId(id) {
@@ -2166,8 +2182,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
       if(!['dismissed','snoozed'].includes(action))throw new Error('Invalid reminder action.');
       const deadline=date(until);if(action==='snoozed'&&(!deadline||Date.parse(deadline)<=Date.now()||Date.parse(deadline)>Date.now()+366*86400000))throw new Error('Snooze must end within the next year.');
       database.reminderReviews[ref]={action,basis,until:action==='snoozed'?deadline:null,updatedAt:new Date().toISOString()};
+      if(Object.keys(database.reminderReviews).length>500000)throw new Error('Too many reminder reviews.');
     }
-    return persistDatabase(database);
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
   async function getReminderNotificationSettings(){
     const stored=await storageArea.get({[NOTIFICATIONS]:null}),value=stored[NOTIFICATIONS];
@@ -2193,10 +2210,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
   }
   async function saveReadingState(ref,value,expected=null){
     const database=await getDatabase();currentReadingRecord(database,ref,expected);
-    database.readingStates[ref]=validateReadingState({...value,revisionRef:crypto.randomUUID(),accessCheckedAt:value.access==='unknown'?null:new Date().toISOString(),updatedAt:new Date().toISOString()});return persistDatabase(database);
+    database.readingStates[ref]=validateReadingState({...value,revisionRef:crypto.randomUUID(),accessCheckedAt:value.access==='unknown'?null:new Date().toISOString(),updatedAt:new Date().toISOString()});
+    if(Object.keys(database.readingStates).length>100000)throw new Error('Too many reading states.');
+    return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
   async function removeReadingState(ref,expected){
-    const database=await getDatabase();currentReadingRecord(database,ref,expected);delete database.readingStates[ref];return persistDatabase(database);
+    const database=await getDatabase();currentReadingRecord(database,ref,expected);delete database.readingStates[ref];return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
   async function saveReadingOrder(ref,title,recordRefs,expected=null){
     const database=await getDatabase(),previous=ref?database.readingOrders[ref]:null;
@@ -2204,10 +2223,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     const order=validateReadingOrder({title,recordRefs,revisionRef:crypto.randomUUID(),updatedAt:new Date().toISOString()});
     const active=new Set(Object.values(database.providerItems).filter(item=>READING_MEDIA.includes(item.mediaType)).map(item=>item.recordRef));
     if(order.recordRefs.some(itemRef=>!active.has(itemRef)&&!previous?.recordRefs.includes(itemRef)))throw new Error('New order entries must be current books or audiobooks.');
-    const orderRef=ref??crypto.randomUUID();database.readingOrders[orderRef]=order;return {database:await persistDatabase(database),orderRef};
+    const orderRef=ref??crypto.randomUUID();database.readingOrders[orderRef]=order;
+    if(Object.keys(database.readingOrders).length>10000)throw new Error('Too many reading orders.');
+    return {database:await persistDatabase(database,null,{},null,{skipFullValidation:true}),orderRef};
   }
   async function removeReadingOrder(ref,expected){
-    const database=await getDatabase(),order=database.readingOrders[ref];if(!order||order.revisionRef!==expected)throw new Error('Reading order changed. Refresh before deleting.');delete database.readingOrders[ref];return persistDatabase(database);
+    const database=await getDatabase(),order=database.readingOrders[ref];if(!order||order.revisionRef!==expected)throw new Error('Reading order changed. Refresh before deleting.');delete database.readingOrders[ref];return persistDatabase(database,null,{},null,{skipFullValidation:true});
   }
 
   async function feedUploads(){return (await storageArea.get({[FEED_UPLOAD_KEY]:{}}))[FEED_UPLOAD_KEY];}
@@ -2308,6 +2329,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     return replacement?result.finally(()=>{replacementPending=false;}):result;
   }
 
+  // Backend-agnostic exclusive coordination hook for auxiliary storage state
+  // (such as galacticPurchaseSync and galacticPurchaseSharing) that must
+  // serialize against database mutations, restore, clear, and profile removal.
+  // Callers must pass short atomic storage critical sections that do not
+  // re-enter storageWriter.execute().
+  function runExclusive(work){
+    const result=tail.then(()=>ready).then(work);
+    tail=result.catch(()=>{});
+    return result;
+  }
+
   function getLocalAggregateCounters(){
     if(!querySnapshot)return {snapshotLoaded:false};
     const items=Object.values(querySnapshot.providerItems??{}),byProvider={};
@@ -2318,6 +2350,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
   }
   return Object.freeze({
     execute,
+    runExclusive,
     invalidateRefreshPreflight,
     getLocalAggregateCounters,
     getQueryDatabase,getProviderDatabase,getQueryAllowedExternalClientIds,invalidateQuerySnapshot,invalidateObservationSnapshot,getProviderProfileHint,rememberProviderProfileHints,
