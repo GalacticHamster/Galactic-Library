@@ -1,5 +1,13 @@
 # Release notes
 
+## 1.0.8
+
+- **Provider parity across all 15 providers:** The Library (`#provider-filter`) and Contents (`#contents-provider`) dropdowns now derive directly from the authoritative 15-provider list so unimported providers such as Manning remain visible and shared Library/Contents filters no longer reset. Replaced the hard-coded provider label map in Contents with the shared label helper, derived sync URLs from the authoritative provider site registry, expanded the local performance diagnostic allowlist and observation overlay cap to all 15 providers, and added explicit domain host allowlists for console `detailUrl` validation.
+- **Retired Humble `/api/v1` containment:** Paused direct Humble importing in Galactic Library because Humble retired its legacy `/api/v1` purchase API. Existing saved Humble records, history, and corrections are preserved; overlay, card, modal, and documentation copy direct users to the Humble Library companion hand-off. Pure parsing, redaction, and injectable-fetch helpers remain only for compatibility tests and are unreachable from production paths.
+- **Fandango ownership context:** Distinguished verified `My Movies` / `My TV Shows` collection context from ambiguous storefront cards so unlabelled standalone cards default to `unknown` instead of `owned`, while preserving verified library ownership, rental/negation checks, existing records, and user overrides.
+- **Shared Fanatical engine sync & handshake parity:** Synchronized the shared Fanatical acquisition engine to `fanatical-v1-7b885e18f335a7c6` (matching Fanatical Library 1.1.0), resolved the external `PING` `appVersion` dynamically from the runtime manifest, reconciled `MATCHING_PHILOSOPHY.md` across all three repositories, and added `docs/development/provider-integration-checklist.md` plus automated parity tests.
+- Works with finalized Humble Library 1.2.1 and Fanatical Library 1.1.0 with no protocol, storage schema, or permission changes.
+
 ## 1.0.7
 
 - Import downloadable Manning ebooks from your signed-in Manning dashboard. Imported records provide ebook ownership evidence without assuming ownership of print or liveBook-only access.

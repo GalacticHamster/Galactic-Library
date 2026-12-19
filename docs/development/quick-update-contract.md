@@ -19,8 +19,9 @@ integrity checks; automatic acquisition is not a database-repair mechanism.
 The worker returns `forceFull` and `scanReason`, along with account-scoped state.
 Existing controllers use this decision to call their normal full path. Xbox and
 PlayStation also need `forceFull` to commit their complete view in the admitted
-mode. Their Quick and Full actions read the same limited view. Epic and Nintendo
-already expose one full-view action, so a separate Quick action is not applicable;
+mode. Their Quick and Full actions read the same limited view. Epic and Manning
+expose one full-view action, so a separate Quick action is not applicable;
+Nintendo exposes both Quick update and Full rescan over its complete loaded view;
 the generic storage writer's existing merge operations remain compatible.
 
 The Providers page previously disabled Quick update for every missing full
@@ -47,10 +48,10 @@ source-account checks, snapshot validation and atomic saves are unchanged.
 | Amazon Video / `amazon-video-content.js` | Recent additions until a saved group | Profile full marker + catalog IDs; initial Quick already full | Wider movie/TV collection with existing purchase-label and completion checks |
 | Fandango / `fandango-at-home-content.js` | Recently Purchased View All until known titles | Profile full marker + catalog IDs; initial overlay Quick already full; missing View All grids now use the normal full reader only with both reported totals; resumable navigation retains account/mode | Full movie/TV traversal against reported counts; signed-in library |
 | Kobo / `kobo-content.js` | Newest My Books until a known page | Profile full marker + catalog IDs; initial Quick already full | Archive/Audiobooks when exposed; signed-in library; ownership preference stays separate |
-| Manning / `manning-content.js` | Dashboard library import | First import establishes baseline; additive import safeguards apply | Signed-in Manning dashboard; no pagination assumptions |
+| Manning / `manning-content.js` | No separate Quick button; Import Manning ebooks | First import establishes baseline; additive import safeguards apply | Signed-in Manning dashboard; no pagination assumptions |
 | Fanatical / `fanatical-content.js` | Read new completed orders; skip saved order fingerprints | Profile full marker + `knownOrderFingerprints`; initial Quick already full; **missing checkpoint now explicitly selects full** | Existing full order projection; signed-in Orders session and scripting permission |
 | Humble / `humble-content.js` | Direct `/api/v1` importing paused (legacy API retired) | Existing Humble records and history preserved; use Humble Library companion hand-off for new purchases | No live `/api/v1` requests issued by Galactic Library; parsing/redaction helpers retained for compatibility tests |
-| Nintendo / `nintendo-content.js` | No separate Quick button; Import Nintendo cards | No incremental cursor; always complete supported loaded view | Loaded non-hidden Virtual Game Cards; verified source-account fingerprint; no lifetime-history claim |
+| Nintendo / `nintendo-content.js` | Quick update validates every loaded card and avoids rewriting unchanged records | No incremental cursor; both actions inspect the complete loaded non-hidden list | Loaded non-hidden Virtual Game Cards; verified source-account fingerprint; no lifetime-history claim |
 | PlayStation / `playstation-content.js` | Reads complete active PS4/PS5 Purchased view, additive save | Profile full marker; **initial Quick previously lacked the worker force-full signal, now commits full** | Same complete supported view; verified account fingerprint and authenticated purchased-list access |
 | Xbox / `xbox-content.js` | Reads complete web-visible Owned view, additive save | Profile full marker; **initial Quick previously lacked the worker force-full signal, now commits full** | Same complete supported view; verified account/cache scope and readiness; no complete-console-library claim |
 
