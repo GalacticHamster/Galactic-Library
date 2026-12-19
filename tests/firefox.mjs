@@ -106,10 +106,10 @@ try{
     const privateArea=P.createPrivateStorage(indexedDB),area={get:async defaults=>JSON.parse(JSON.stringify(await privateArea.get(defaults))),set:updates=>privateArea.set(updates),remove:keys=>privateArea.remove(keys)};
     const database=(await area.get({galacticLibraryDatabase:null})).galacticLibraryDatabase;
     await S.getCommittedLibraryView();
-    const proof=C.createValidationCertificates(chrome.storage.session);let valid=false,reasons=[];
+    const certArea=C.createPersistentCertificateArea(indexedDB);const proof=C.createValidationCertificates(certArea);let valid=false,reasons=[];
     for(let n=0;n<200&&!valid;n++){reasons=[];valid=await proof.verify(database,{beginSpan:stage=>{reasons.push(stage);return ()=>{};}});if(!valid)await new Promise(done=>setTimeout(done,10));}
     if(!valid)throw Error('Native Firefox session proof unavailable: '+reasons.join(', '));
-    const journal=Q.createQueryDiagnostics(),cold=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true,certificateArea:chrome.storage.session,diagnostics:journal});
+    const journal=Q.createQueryDiagnostics(),cold=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true,certificateArea:certArea,diagnostics:journal});
     const scan=await cold.beginProviderScan('steam','Empty check fixture','incremental',false,1);
     if(!journal.report().events.some(row=>row.stage==='certificate_hit')||journal.report().events.some(row=>row.stage==='validation'))throw Error('New Firefox writer did not accept exact session proof');
     await cold.commitProviderScan('steam',[],{syncMode:'incremental',scanDiagnostics:{incomplete:true}},null,scan.scanToken,1);
@@ -133,12 +133,12 @@ try{
     return true;
   `));console.log('PASS installed Firefox GL: full admission keeps private catalog intact, projects Running from its lease, and completion validates and saves once');
   assert(await evaluate(`
-    const S=await import('./src/lib/storage.js'),P=await import('./src/background/private-storage.js'),W=await import('./src/background/storage-writer.js'),O=await import('./src/lib/observation-overlays.js'),D=await import('./src/lib/provider-scan-checks.js'),H=await import('./src/lib/sync-health.js'),V=await import('./src/lib/provider-state.js'),A=await import('./src/lib/external-api.js');
+    const S=await import('./src/lib/storage.js'),P=await import('./src/background/private-storage.js'),W=await import('./src/background/storage-writer.js'),C=await import('./src/lib/validation-certificate.js'),O=await import('./src/lib/observation-overlays.js'),D=await import('./src/lib/provider-scan-checks.js'),H=await import('./src/lib/sync-health.js'),V=await import('./src/lib/provider-state.js'),A=await import('./src/lib/external-api.js');
     const native=P.createPrivateStorage(indexedDB),area={get:async defaults=>JSON.parse(JSON.stringify(await native.get(defaults))),set:updates=>native.set(updates),remove:keys=>native.remove(keys)},db=(await area.get({galacticLibraryDatabase:null})).galacticLibraryDatabase;
     const profile=db.providerProfiles[db.providers.steam.activeProfileId],at='2026-10-18T00:00:00.000Z',attemptRef=crypto.randomUUID();
     const entry={provider:'steam',profileId:profile.profileId,attemptRef,mode:'incremental',scope:'complete',sourceAccountFingerprint:null,supersededStatusAttempts:[],state:V.validateProviderStates({steam:{lastSync:at,quickSyncAt:at,lastError:null,syncMode:'incremental',syncHealth:H.validateSyncHealth({attemptRef,status:'succeeded',mode:'incremental',startedAt:at,finishedAt:at,retryable:false})}}).steam,observations:{kind:'all',observedAt:at,updatedAt:'advance'}};
     const digest=await D.providerCheckDigest(db),packet=O.consolidateObservations(db,digest,null,entry);await area.set({[O.OBSERVATION_KEY]:packet,[O.OBSERVATION_HEAD_KEY]:O.observationHead(packet)});
-    const w=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true,certificateArea:chrome.storage.session}),stages=[],query=async()=>A.handleExternalApiRequestAsync(await w.getQueryDatabase(),{type:'MATCH_ITEMS',apiVersion:1,items:[{title:Object.values(db.providerItems).find(i=>i.provider==='steam').title,mediaType:'game'}]},{cacheImmutableRecords:true,cacheCommittedProjection:true,beginSpan:stage=>{stages.push(stage);return ()=>{};}});
+    const w=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true,certificateArea:C.createPersistentCertificateArea(indexedDB)}),stages=[],query=async()=>A.handleExternalApiRequestAsync(await w.getQueryDatabase(),{type:'MATCH_ITEMS',apiVersion:1,items:[{title:Object.values(db.providerItems).find(i=>i.provider==='steam').title,mediaType:'game'}]},{cacheImmutableRecords:true,cacheCommittedProjection:true,beginSpan:stage=>{stages.push(stage);return ()=>{};}});
     const first=await query();if(first.results[0].matches[0].evidence.checkedAt!==at||!stages.includes('matching_index_build'))throw Error('Private cold observation read failed');
     const nextAt='2026-10-19T00:00:00.000Z',nextAttempt=crypto.randomUUID(),next=O.consolidateObservations(db,digest,packet,{...entry,attemptRef:nextAttempt,state:{...entry.state,syncHealth:{...entry.state.syncHealth,attemptRef:nextAttempt}},observations:{kind:'all',observedAt:nextAt,updatedAt:'advance'}});
     await area.set({[O.OBSERVATION_KEY]:next,[O.OBSERVATION_HEAD_KEY]:O.observationHead(next)});w.invalidateObservationSnapshot();stages.length=0;

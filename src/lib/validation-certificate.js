@@ -86,6 +86,34 @@ function valid(value){
 }
 // Only worker-owned registered committed snapshots can mint a receipt. Session
 // writes are ordered but never awaited by database saves or query responses.
+export function createPersistentCertificateArea(indexedDB){
+  if(!indexedDB?.open)return null;
+  let opening;
+  const open=()=>opening??=new Promise((resolve,reject)=>{
+    const request=indexedDB.open('galactic-library-certificates',1);
+    request.onupgradeneeded=()=>request.result.createObjectStore('values');
+    request.onerror=()=>{opening=null;reject(Error('Could not open validation certificate storage.'));};
+    request.onblocked=()=>reject(Error('Validation certificate storage is blocked.'));
+    request.onsuccess=()=>{const database=request.result;database.onversionchange=()=>{database.close();opening=null;};resolve(database);};
+  });
+  async function transact(mode,work){
+    const database=await open();
+    return new Promise((resolve,reject)=>{
+      const transaction=database.transaction('values',mode),store=transaction.objectStore('values');let result;
+      transaction.oncomplete=()=>resolve(result);
+      transaction.onabort=transaction.onerror=()=>reject(Error('Validation certificate storage operation failed.'));
+      try{work(store,value=>{result=value;});}catch(error){transaction.abort();reject(error);}
+    });
+  }
+  return {
+    get:keys=>transact('readonly',(store,done)=>{
+      const list=typeof keys==='string'?[keys]:Array.isArray(keys)?keys:Object.keys(keys??{}),result={};done(result);
+      for(const key of list){const req=store.get(key);req.onsuccess=()=>{if(req.result!==undefined)result[key]=req.result;};}
+    }),
+    set:updates=>transact('readwrite',store=>{for(const [k,v] of Object.entries(updates))store.put(v,k);}),
+    remove:keys=>transact('readwrite',store=>{for(const k of (Array.isArray(keys)?keys:[keys]))store.delete(k);})
+  };
+}
 export function createValidationCertificates(area){
   const issuedDigests=new WeakMap();
   let generation=0,tail=Promise.resolve();const pending=new Set();

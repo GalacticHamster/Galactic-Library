@@ -1,10 +1,20 @@
 import './matching-policy.js';
+import { createBoundedCache } from './normalization-cache.js';
+const presentationTitleCache = createBoundedCache();
 /** Narrow presentation equality, plus separate review-only title discovery. */
 function normalizeTitle(value) { return presentationTitle(value, 'other'); }
 // Presentation equality is deliberately narrower than the discovery key:
 // Keep articles, general Roman numerals, preview labels and +/# symbols.
 // Roman numbers after an explicit volume/issue label are unit numbers.
-export function presentationTitle(value, kind = 'book') { return globalThis.LibraryMatchingPolicy.presentationTitle(value, kind); }
+export function presentationTitle(value, kind = 'book') {
+  if (typeof value === 'string' && value.length <= 512 && typeof kind === 'string' && kind.length <= 40) {
+    const key = kind + '\u0000' + value;
+    const cached = presentationTitleCache.get(key);
+    if (cached !== undefined) return cached;
+    return presentationTitleCache.set(key, globalThis.LibraryMatchingPolicy.presentationTitle(value, kind));
+  }
+  return globalThis.LibraryMatchingPolicy.presentationTitle(value, kind);
+}
 
 function relationTitleParts(value, kind) {
   let title = String(value ?? '').normalize('NFKC').replace(/\s+/gu, ' ').trim();

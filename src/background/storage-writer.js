@@ -405,6 +405,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
         }
         }
       }
+      if(Object.hasOwn(updates,DATABASE_STORAGE_KEY)){
+        if(activeOperation==='restoreDatabase'||activeOperation==='clearDatabase')await certificates.clear();
+        else certificates.clear();
+      }
       const endActivity=activity('storage_set',{key:storageKey(updates),operation:activeOperation});
       try{
       let pending;
@@ -2304,9 +2308,18 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), {cac
     return replacement?result.finally(()=>{replacementPending=false;}):result;
   }
 
+  function getLocalAggregateCounters(){
+    if(!querySnapshot)return {snapshotLoaded:false};
+    const items=Object.values(querySnapshot.providerItems??{}),byProvider={};
+    for(const item of items)byProvider[item.provider]=(byProvider[item.provider]??0)+1;
+    let estimatedBytes=null;
+    try{estimatedBytes=new TextEncoder().encode(JSON.stringify(querySnapshot)).length;}catch{}
+    return {snapshotLoaded:true,providerItems:items.length,canonicalItems:Object.keys(querySnapshot.canonicalItems??{}).length,providerHistory:Object.keys(querySnapshot.providerHistory??{}).length,providerProfiles:Object.keys(querySnapshot.providerProfiles??{}).length,byProvider,estimatedBytes};
+  }
   return Object.freeze({
     execute,
     invalidateRefreshPreflight,
+    getLocalAggregateCounters,
     getQueryDatabase,getProviderDatabase,getQueryAllowedExternalClientIds,invalidateQuerySnapshot,invalidateObservationSnapshot,getProviderProfileHint,rememberProviderProfileHints,
     ...Object.fromEntries(STORAGE_OPERATIONS.map((name) => [name, (...args) => execute(name, args)]))
   });

@@ -77,6 +77,7 @@
   "src/lib/observation-completion.js",
   "src/lib/observation-transactions.js",
   "src/lib/normalization.js",
+  "src/lib/normalization-cache.js",
   "src/lib/open-library-edition.js",
   "src/lib/open-library.js",
   "src/lib/ownership-review.js",

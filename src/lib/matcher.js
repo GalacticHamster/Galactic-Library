@@ -7,10 +7,20 @@ import {isCommittedSnapshot,committedCatalogSnapshot,committedIdentityKey} from 
 import { editionBarriers, pairKey } from './relationships.js';
 import { entitlementEvidence,effectiveOwnershipRecord } from './ownership.js';
 import { candidateTitleKeys, possibleTitleRelation, presentationTitle } from './title-candidates.js';
+import { createBoundedCache } from './normalization-cache.js';
+const acronymCache = createBoundedCache();
+const ownershipKeysCache = createBoundedCache();
 const policy = globalThis.LibraryMatchingPolicy;
 // A dotted game acronym names the same game as its undotted form (F.E.A.R. 2 and FEAR 2), as in Humble Library
 // and Fanatical Library. Only the dots between single letters are removed; numbers, subtitles and edition words still decide.
-const gameAcronymKey = title => policy.presentationTitle(String(title ?? '').replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=\s|$)/gu, value => value.replace(/\./gu, '')), 'game');
+const gameAcronymKey = title => {
+  if (typeof title === 'string' && title.length <= 512) {
+    const cached = acronymCache.get(title);
+    if (cached !== undefined) return cached;
+    return acronymCache.set(title, presentationTitle(title.replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=\s|$)/gu, value => value.replace(/\./gu, '')), 'game'));
+  }
+  return presentationTitle(String(title ?? '').replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=\s|$)/gu, value => value.replace(/\./gu, '')), 'game');
+};
 // The worker alone enables this for its deeply frozen committed snapshots.
 // Cache only title/identity derivations, never entitlement, expiry or decisions.
 const immutableRecordKeys=new WeakMap();
@@ -21,6 +31,12 @@ const identityConflicts = (left, right, options = {}) => policy.gameInstallmentC
 // Companion checks can establish a full storefront title without merging GL's
 // canonical editions or approving enrichment. Missing metadata is not a conflict.
 function ownershipTitleKeys(item) {
+  if (typeof item?.title === 'string' && item.title.length <= 512 && typeof item?.mediaType === 'string' && item.mediaType.length <= 40) {
+    const key = item.mediaType + '\u0000' + item.title;
+    const cached = ownershipKeysCache.get(key);
+    if (cached !== undefined) return cached;
+    return ownershipKeysCache.set(key, Object.freeze(policy.ownershipTitleKeys(item.title, item.mediaType)));
+  }
   return policy.ownershipTitleKeys(item.title, item.mediaType);
 }
 

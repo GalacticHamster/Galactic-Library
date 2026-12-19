@@ -38,13 +38,17 @@ import {createWorkerLifecycleDiagnostics} from '../lib/worker-lifecycle-diagnost
 import {PROVIDERS} from '../lib/constants.js';
 import {createProviderImporterHandler} from './provider-importer.js';
 import {effectiveOwnershipRecord} from '../lib/ownership.js';
+import {VALIDATION_CERTIFICATE_KEY,createPersistentCertificateArea} from '../lib/validation-certificate.js';
+import {defaultYieldScheduler} from '../lib/cooperative-work.js';
+import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
 
 let workerLifecycle,purchaseSync;
 const queryDiagnostics=createQueryDiagnostics({onActivity:(stage,details)=>workerLifecycle?.observe(details.operation??stage)});
 
 const privateArea=libraryStorageArea(chrome,globalThis.indexedDB,keys=>{
   // Only key names cross this channel. Library records/API keys never do.
-  chrome.runtime.sendMessage({type:PRIVATE_STORAGE_CHANGED,keys}).catch(()=>{});
+  const notifyKeys=keys.filter(key=>key!==VALIDATION_CERTIFICATE_KEY);
+  if(notifyKeys.length)chrome.runtime.sendMessage({type:PRIVATE_STORAGE_CHANGED,keys:notifyKeys}).catch(()=>{});
   if(keys.includes('galacticLibraryProviderDiagnostics'))notifyVideoDiagnostics();
   if(keys.includes('galacticLibraryDatabase')||keys.includes('galacticLibraryKindleContentsRefresh'))storageWriter.invalidateRefreshPreflight();
   if(keys.includes('galacticLibraryDatabase')){storageWriter.invalidateQuerySnapshot(undefined,'private-observer');observePurchaseSync().catch(()=>{});}
@@ -66,7 +70,8 @@ const epicAuthDiagnostics=createEpicAuthDiagnostics({area:privateArea,ready:stor
 chrome.runtime.onMessage.addListener(epicAuthDiagnostics.handle);
 workerLifecycle=createWorkerLifecycleDiagnostics({area:chrome.storage.session,ready:storageReady,worker:queryDiagnostics.worker,startedEpochMs:queryDiagnostics.startedEpochMs});
 const observesPrivateChanges=chrome.runtime.getURL('').startsWith('moz-extension://')||typeof chrome.storage.onChanged?.addListener==='function';
-const storageWriter = createStorageWriter(privateArea, storageReady,{onPurchaseSyncInvalidated:events=>purchaseSync?.notifyInvalidated(events),cacheRefreshPreflight:observesPrivateChanges,cacheQuerySnapshots:observesPrivateChanges,observationCompletions:observesPrivateChanges,diagnostics:queryDiagnostics,certificateArea:chrome.storage.session,importSessionArea:chrome.storage.session});
+const certificateArea=createPersistentCertificateArea(globalThis.indexedDB)??chrome.storage.session;
+const storageWriter = createStorageWriter(privateArea, storageReady,{onPurchaseSyncInvalidated:events=>purchaseSync?.notifyInvalidated(events),cacheRefreshPreflight:observesPrivateChanges,cacheQuerySnapshots:observesPrivateChanges,observationCompletions:observesPrivateChanges,diagnostics:queryDiagnostics,certificateArea,importSessionArea:chrome.storage.session});
 const appearanceService=createAppearanceService(privateArea,storageWriter,chrome.runtime,storageReady);
 globalThis.GalacticHamsterTheme.register(appearanceService,chrome.runtime);
 const purchaseHandoff=createPurchaseHandoff({runtime:chrome.runtime,area:privateArea,writer:storageWriter});purchaseHandoff.register();
@@ -331,7 +336,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if(request?.type==='GET_KINDLE_CONTENTS_UI_TIMINGS'){
     if(!isProviderImportPage('kindle',sender.url)&&!isOwnExtensionPage(sender.url)){sendResponse({ok:false});return undefined;}
     workerLifecycle.observe('diagnostics_export');
-    workerLifecycle.report().then(lifecycle=>sendResponse({ok:true,records:contentsUiTimings.report().records.map(contentsPerformance.clean),companions:companionTimings.report().records.map(contentsPerformance.clean),providers:providerTimings.report().records.map(contentsPerformance.clean),activity:queryDiagnostics.report(),lifecycle}));return true;
+    workerLifecycle.report().then(lifecycle=>{
+      const localCounters={yieldScheduler:defaultYieldScheduler,normalizationCache:getNormalizationCacheStats(),...(typeof storageWriter.getLocalAggregateCounters==='function'?{library:storageWriter.getLocalAggregateCounters()}:{})};
+      sendResponse({ok:true,records:contentsUiTimings.report().records.map(contentsPerformance.clean),companions:companionTimings.report().records.map(contentsPerformance.clean),providers:providerTimings.report().records.map(contentsPerformance.clean),activity:queryDiagnostics.report(),lifecycle,counters:localCounters});
+    });return true;
   }
   if (request?.type === 'SEARCH_GOOGLE_BOOKS') {
     if (!isOwnExtensionPage(sender.url)) {

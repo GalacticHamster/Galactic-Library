@@ -1,10 +1,30 @@
 import './matching-policy.js';
+import { createBoundedCache } from './normalization-cache.js';
 const policy = globalThis.LibraryMatchingPolicy;
+const compactCache = createBoundedCache();
+const identityKeyCache = createBoundedCache();
+const titleIdentityCache = createBoundedCache();
 /** Identity evidence is separate from title similarity and entitlement. */
-export const compact = (value, max = 500) => typeof value === 'string' || typeof value === 'number'
-  ? String(value).normalize('NFKC').replace(/\s+/gu, ' ').trim().slice(0, max) : '';
+export const compact = (value, max = 500) => {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  if (max === 500 && typeof value === 'string' && value.length <= 512) {
+    const cached = compactCache.get(value);
+    if (cached !== undefined) return cached;
+    const computed = value.normalize('NFKC').replace(/\s+/gu, ' ').trim().slice(0, max);
+    return compactCache.set(value, computed);
+  }
+  return String(value).normalize('NFKC').replace(/\s+/gu, ' ').trim().slice(0, max);
+};
 export const names = (value) => [...new Set((Array.isArray(value) ? value : [value]).map((entry) => compact(typeof entry === 'object' ? entry?.name : entry)).filter(Boolean))].slice(0, 50);
-export const identityKey = (value) => compact(value).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+export const identityKey = (value) => {
+  if (typeof value === 'string' && value.length <= 512) {
+    const cached = identityKeyCache.get(value);
+    if (cached !== undefined) return cached;
+    const computed = compact(value).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    return identityKeyCache.set(value, computed);
+  }
+  return compact(value).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+};
 
 export function validIsbn(value) {
   const isbn = compact(value).toUpperCase().replace(/[-\s]/gu, '');
@@ -19,6 +39,12 @@ export function validIsbn(value) {
 }
 
 export function titleIdentity(title, mediaType = 'book') {
+  const canCache = typeof title === 'string' && title.length <= 512 && typeof mediaType === 'string' && mediaType.length <= 40;
+  const cacheKey = canCache ? mediaType + '\u0000' + title : '';
+  if (canCache) {
+    const cached = titleIdentityCache.get(cacheKey);
+    if (cached !== undefined) return cached;
+  }
   let base = compact(title);
   // Provider presentation labels are candidates, never edition identity.
   base = base.replace(/\s*:\s*[^:]*\b(?:book|volume|vol\.?)\s*\d+\s*$/iu, (suffix, offset) => /\b(?:vol(?:ume)?\.?|book)\s*\d+/iu.test(base.slice(0, offset)) ? '' : suffix);
@@ -33,12 +59,13 @@ export function titleIdentity(title, mediaType = 'book') {
   }
   base = base.replace(/\s*\((?:pdf|epub|digital|paperback|hardcover)[^)]*\)\s*$/iu, '').replace(/\s+(?:tpb|trade paperback)\s*$/iu, '');
   const unitMatch = /^(.*?)\s*(?:[:,-]\s*)?(?:(vol(?:ume)?s?\.?|books?)\s*|(#)\s*)([\d]+(?:\.\d+)?|\d+\/\d+)(?:\s*[:,-].*)?$/iu.exec(base);
-  return {
+  const result = Object.freeze({
     base: identityKey(base), edition,
     series: unitMatch ? compact(unitMatch[1]) : '',
     unitType: unitMatch ? (unitMatch[3] ? 'issue' : 'volume') : '',
     unit: unitMatch?.[4] ?? ''
-  };
+  });
+  return canCache ? titleIdentityCache.set(cacheKey, result) : result;
 }
 
 export function identityEvidence(item) {
