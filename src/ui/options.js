@@ -21,6 +21,7 @@ import {bookRoute,bookHref} from './contents-navigation.js';
 import {createContentsBookDetails,createContentsHistory,createCollectionComparison} from './contents-book-details.js';
 import {combinedProviderStates} from '../lib/profile-management.js';
 import {createProvidersView} from './providers-view.js';
+import {PROVIDERS} from '../lib/constants.js';
 import {renderOnboarding} from './onboarding.js';
 import {selectProviderProfile,renameProviderProfile,previewProviderProfileRemoval,removeProviderProfile,resetProviderProfileBaseline,saveKoboOwnershipAssumption} from '../lib/storage.js';
 import {createContentsWorkspace} from './contents-workspace.js';
@@ -414,11 +415,11 @@ function renderActiveFilters(filters){
   root.hidden=!root.children.length;
 }
 
-function populateProviderFilter(providerEntries) {
+function populateProviderFilter() {
   const selected = providerFilter.value;
   const options = [
     ['all', 'All providers'],
-    ...providerEntries.map(([id]) => [id, displayProviderName(id)])
+    ...PROVIDERS.map(id => [id, displayProviderName(id)]).sort((left, right) => left[1].localeCompare(right[1]))
   ];
   providerFilter.replaceChildren(...options.map(([value, label]) => {
     const option = document.createElement('option');
@@ -787,7 +788,7 @@ function render(timing = null) {
   document.querySelector('#ownership-provider-help').textContent=assumeAllOwned.checked
     ? 'The global checkbox covers every library. Your provider choices below are saved and apply again when you switch it off.'
     : 'To apply this to one library, use its checkbox below.';
-  populateProviderFilter(providerEntries);
+  populateProviderFilter();
   const endProjection=timing?.begin('options_projection');const browse=browseProjection(database);endProjection?.();
   const endFilters=timing?.begin('options_filter_controls');populateBrowseFilters(browse);endFilters?.();
   for(const field of Object.values(viewControls))if(field.dataset.pendingValue){field.value=field.dataset.pendingValue;if(!field.value)field.value='all';delete field.dataset.pendingValue;}

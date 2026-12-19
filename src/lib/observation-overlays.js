@@ -5,7 +5,7 @@ import {equalDatabaseData} from './data-equality.js';
 // Closed observation payload, committed inside Stage 2's single-value envelope.
 export const OBSERVATION_KEY='galacticLibraryObservations';
 export const OBSERVATION_HEAD_KEY='galacticLibraryObservationHead';
-export const OBSERVATION_LIMITS=Object.freeze({bytes:1048576,records:5000,origins:10000,providers:14});
+export const OBSERVATION_LIMITS=Object.freeze({bytes:1048576,records:5000,origins:10000,providers:PROVIDERS.length});
 // Observation shape and raw-base binding are unchanged by ownership aliases.
 // Keep existing packets readable while catalog validation certificates expire.
 const OBSERVATION_VALIDATION_VERSION='database-validation-2026-10-16-provider-differences-v1';

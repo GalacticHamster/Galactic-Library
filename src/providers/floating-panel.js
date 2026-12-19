@@ -121,7 +121,7 @@
     kobo:'Import your Kobo books and audiobooks. Library presence alone does not confirm ownership.',
     manning:'Import downloadable ebooks from Your products.',
     fanatical:'Import supported products from completed Fanatical orders.',
-    humble:'Import supported books, audiobooks, games and entitlements from Humble purchases.',
+    humble:'Direct Humble importing in Galactic Library is paused because Humble retired its legacy purchase API (/api/v1). Your existing Humble records are preserved. Install or open Humble Library to share new purchases.',
     xbox:'Import your web-visible Xbox Owned catalog. This is not your complete console or lifetime purchase history.',
     playstation:'Import your active PS4/PS5 Purchased web library. Older consoles and complete lifetime purchase history are not included.',
     nintendo:'Check the complete non-hidden Virtual Game Cards list loaded by Nintendo. Scroll to load every card first. Reload Nintendo to discover purchases or changes made elsewhere; GL does not request cards itself.'
@@ -138,7 +138,7 @@
     kobo:'Quick update reads newest-first My Books pages until it reaches a page already saved in GL. Full rescan also checks Archive and Audiobooks when Kobo exposes them. Without an initial full import, or while library recovery is pending, Quick update checks the wider library. Readable books from unfinished scans are saved without removing earlier records. Your account ownership preference and manual corrections remain separate from Kobo’s source evidence.',
     fanatical:'Quick update reads details for new completed orders and skips orders already checked. Full rescan checks all completed orders again and refreshes the saved account library.',
     manning:'Reads ebook titles with EPUB or PDF downloads on the dashboard and keeps earlier imported ebooks.',
-    humble:'Quick update checks new purchases and refreshes pending key-status information. Full rescan checks all supported purchases again, including previously saved purchases. This can pick up information after an importer update. Redemption codes are removed before purchase details are read and are never saved.',
+    humble:'Humble retired its legacy /api/v1 purchase API, so Galactic Library no longer requests Humble orders directly. Existing Humble records, history and corrections are preserved. Use Humble Library to import and automatically share new purchases with Galactic Library.',
     xbox:'Quick update and Full rescan both inspect the entire supported web list; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     playstation:'Quick update and Full rescan both inspect the entire supported listing; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     nintendo:'Both actions require the complete loaded Nintendo list. Quick update validates every loaded card and avoids rewriting unchanged records. Full rescan refreshes all loaded cards. Neither scans hidden cards or lifetime purchase history; earlier saved cards are retained. No purchase dates are inferred.'

@@ -1,5 +1,6 @@
 import {presentAction} from './form-presentation.js';
-import {formatDate} from './formatters.js';
+import {formatDate,providerLabel} from './formatters.js';
+import {PROVIDERS} from '../lib/constants.js';
 import {createContentsReadOnly} from './contents-display.js';
 import {CONTENTS_STATUSES,createContentsProjection,contentsSummary} from './contents-overview.js';
 import {createLibraryBrowseProjection,libraryBrowseResults} from './library-browse.js';
@@ -10,7 +11,7 @@ import {loadCoverageProjection,coverageProjectionKey} from './collection-overlap
 import {createCoverageDisposition} from './coverage-resolution.js';
 const text=(tag,value)=>Object.assign(document.createElement(tag),{textContent:value});
 const button=(label,action)=>{const node=text('button',label);node.type='button';node.addEventListener('click',action);return presentAction(node);};
-const providerName=id=>({kindle:'Kindle',humble:'Humble Bundle',fanatical:'Fanatical',kobo:'Kobo'}[id]??id);
+const providerName=providerLabel;
 export function createContentsWorkspace(actions={}) {
   const element=text('div','');element.id='contents-collections';
   const overview=text('p','Loading saved books…');overview.setAttribute('role','status');
@@ -111,7 +112,7 @@ export function createContentsWorkspace(actions={}) {
           const label=key==='all'?'All imported books':key==='attention'?'Contents to check':key==='review'?'Contents descriptions and suggestions':key==='failure'?'Latest retrieval failed':CONTENTS_STATUSES[key];option.textContent=`${label} (${count})`;
         }
         const projection=browse(database);
-        for(const [key,options]of [['provider',[...new Set([...projection.records.values()].map(v=>v.record.provider))].sort().map(id=>({value:id,label:providerName(id)}))],['account',projection.accountOptions],['series',projection.seriesOptions.map(value=>({value,label:value}))],['genre',projection.genreOptions.map(value=>({value,label:value}))]]){
+        for(const [key,options]of [['provider',PROVIDERS.map(id=>({value:id,label:providerName(id)})).sort((a,b)=>a.label.localeCompare(b.label))],['account',projection.accountOptions],['series',projection.seriesOptions.map(value=>({value,label:value}))],['genre',projection.genreOptions.map(value=>({value,label:value}))]]){
           const field=shared[key];field.replaceChildren(Object.assign(text('option',({provider:'All providers',account:'All accounts',series:'Any series',genre:'Any genre'})[key]),{value:'all'}),...options.map(option=>Object.assign(text('option',option.label),{value:option.value})));field.value=view[key];if(!field.value){field.value='all';view[key]='all';}delete field.dataset.pendingValue;
         }
 

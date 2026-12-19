@@ -34,6 +34,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 
 ## Development
 
+- [Provider integration checklist](development/provider-integration-checklist.md)
 - [Release packaging and validation](development/release-packaging.md)
 - [Artifacts, audits and fixture policy](development/artifacts-and-audits.md)
 - [Audit tooling and private-input reproduction](development/audit-tooling.md)
