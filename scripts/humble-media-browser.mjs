@@ -31,6 +31,7 @@ export async function humbleMediaChecks({navigate,evaluate,call,restart,checks,m
   await navigate('hb');const h=(await call('hb','syncState','humble')).state;
   throw Error(label+' did not reach GL automatically: '+JSON.stringify({media:media(rows),hb:h&&{status:h.status,errorCode:h.errorCode,pending:h.pending,confirmed:h.confirmed,remoteConfirmed:h.remoteConfirmed,epoch:h.epoch},state:s.state&&{status:s.state.status,errorCode:s.state.errorCode,pending:s.state.pending,confirmed:s.state.confirmed,remoteConfirmed:s.state.remoteConfirmed},report:report&&{failureCode:report.failureCode,recoveryAction:report.recoveryAction,discoveryFailure:report.discoveryFailure}}));};
  const hb=async(operation,args)=>{await navigate('hb');const r=await evaluate(`return chrome.runtime.sendMessage({type:'HCL_STORE',operation:${JSON.stringify(operation)},args:${JSON.stringify(args)}});`);assert.equal(r?.ok,true,operation+': '+r?.error);};
+ const sortedJson=text=>{const sort=v=>Array.isArray(v)?v.map(sort):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,sort(v[k])])):v;return JSON.stringify(sort(JSON.parse(text)));};
  const glSnapshot=async()=>{await navigate('gl');return evaluate(`const S=await import('./src/lib/storage.js');return JSON.stringify(await S.getDatabase());`);};
  const steam=async()=>{await navigate('gl');return evaluate(`const S=await import('./src/lib/storage.js'),d=await S.getDatabase();return JSON.stringify(Object.values(d.providerItems).filter(i=>i.provider==='steam'));`);};
  const steamBefore=await steam();
@@ -82,7 +83,9 @@ export async function humbleMediaChecks({navigate,evaluate,call,restart,checks,m
  assert.equal(await glSnapshot(),settledDb,'repeated sync rewrote GL data');
  await restart('gl');await restart('hb');
  await navigate('gl');const after=await call('gl','syncNow','humble');assert.equal(after.ok,true,after.error);
- assert.equal(await glSnapshot(),settledDb,'sync after restart rewrote GL data');
+ // A restarted Chrome worker serves the stored value, whose keys Chrome returns sorted. Compare every
+ // value exactly, independent of property order; a rewrite (for example a new lastSync) still fails.
+ assert.equal(sortedJson(await glSnapshot()),sortedJson(settledDb),'sync after restart rewrote GL data');
  await hb('setMediaOverride',[imported[0],'book']);rows=await converge({[imp(1)]:'book'},'correction after restart');
  checks.push('repeat sync is byte-identical; after an extension restart corrections still apply');
  await navigate('gl');
