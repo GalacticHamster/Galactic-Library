@@ -211,6 +211,14 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
         }shadow.querySelector('[data-profile-label]').value='fixture';shadow.querySelector('[data-profile-label]').dispatchEvent(new Event('input'));shadow.querySelector('[data-profile-confirm]').checked=true;button.click();
       }
       const shadow=shadows.at(-1);
+      if(provider==='humble'){
+        // Humble retired /api/v1 in November 2026; the direct importer only explains this and saves nothing.
+        await wait(()=>/retired its legacy purchase API/u.test(shadow.querySelector('.status').textContent));
+        assert(imported===before,'The retired Humble importer saved records');
+        assert(/existing Humble library and history are preserved/u.test(shadow.querySelector('.status').textContent),'The Humble notice does not say saved data is preserved');
+        checks.push(`humble ${providerPass===0?'first':mode} import explains the retired purchase API and saves nothing`);
+        providerPass++;continue;
+      }
       if(provider==='kindle'&&mode==='full'){
         await wait(()=>delayedFetchWaiting);
         shadow.querySelector('[data-export-timing]').click();
@@ -221,10 +229,6 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
       }
       await wait(()=>!shadow.querySelector('.status').dataset.busy&&(imported>before||/failed:/iu.test(shadow.querySelector('.status').textContent)));
       assert(!/failed:/iu.test(shadow.querySelector('.status').textContent),shadow.querySelector('.status').textContent);
-      if(provider==='humble'&&mode==='incremental'){
-        assert(shadow.querySelector('.status').textContent.includes('Quick update read 27 purchases and skipped 207 already checked'),'Humble rechecks were incorrectly labeled as new purchases');
-        checks.push('Humble Quick update does not label rechecked existing purchases as new');
-      }
       if(['steam','epic'].includes(provider)){
         const text=shadow.querySelector('.status').textContent;
         assert(!/undefined|new apps/iu.test(text),provider+' reported misleading counts');

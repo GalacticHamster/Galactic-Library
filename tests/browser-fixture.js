@@ -32,9 +32,11 @@ globalThis.chrome={runtime:{onMessage:{addListener:listener=>contentsRuntimeList
   if(message.type==='GL_CONTENTS_UI_TIMING'){contentsUiTimings.push(message.timing);return {ok:true};}
   if(message.type==='SEARCH_GOOGLE_BOOKS')return {ok:true,candidates:[{volumeId:'review-manga-one',title:'Review manga Vol. 1',authors:['Writer'],publisher:'Publisher',isbn:['9780140328721'],language:'en'}]};
   if(message.type!=='LIBRARY_STORAGE_OPERATION')return {ok:false,error:'Remote services disabled in UI fixture.'};
-  if(message.operation==='getCommittedLibraryView')committedViewReads++;
+  // Options reads the committed view directly or, since chunked reads, through beginChunkedRead('committedView').
+  if(message.operation==='getCommittedLibraryView'||message.operation==='beginChunkedRead'&&message.args?.[0]==='committedView')committedViewReads++;
   if(message.operation==='saveOwnershipPolicy'&&failOwnershipSave)return {ok:false,error:'Synthetic preference storage failure'};
-  try{return {ok:true,result:await writer[message.operation](...message.args)};}catch(error){return {ok:false,error:error.message};}
+  // Route like storage-messages.js so compact (delta) responses match the extension.
+  try{return {ok:true,result:await writer.execute(message.operation,message.args,null,message.responseMode?{responseMode:message.responseMode}:{})};}catch(error){return {ok:false,error:error.message};}
 }},tabs:{create:async value=>{openedOptions=value.url;}},permissions:{request:async request=>{assert(JSON.stringify(request.permissions)===JSON.stringify(['notifications']),'Reminder UI requested a non-optional Firefox permission.');return true;}},storage:{onChanged:{addListener:listener=>contentsStorageListeners.push(listener)}}};
 
 try{
