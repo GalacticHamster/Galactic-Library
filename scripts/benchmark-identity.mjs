@@ -1,12 +1,18 @@
 // Report-only media identity benchmark harness (Phase 1D S0).
 // Never packaged in release archives; zero network calls; zero personal paths.
-// Usage: node scripts/benchmark-identity.mjs [--mode=baseline|phase1d] [--out=<json-path>]
+// Usage: node scripts/benchmark-identity.mjs [--mode=baseline|phase1d|current] [--out=<json-path>]
+// phase1d supplies every benchmark field on both sides and calls the matcher
+// directly; it measures the policy's capability, including request fields that
+// MATCH_ITEMS v1 does not accept. current restricts saved records to fields
+// that GL providers and companions store today and sends each offer through
+// the validated MATCH_ITEMS v1 request path, as HB and FAN do.
 import fs from 'node:fs';
 import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { normalizeProviderItem } from '../src/lib/models.js';
 import { matchItems } from '../src/lib/matcher.js';
+import { handleExternalApiRequest } from '../src/lib/external-api.js';
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url));
 const BENCH_PATH = path.join(ROOT, 'tests', 'benchmarks', 'media-identity-benchmark.jsonl');
@@ -15,7 +21,7 @@ const POLICY_PATH = path.join(ROOT, 'src', 'lib', 'matching-policy.js');
 const args = process.argv.slice(2);
 const mode = args.find(a => a.startsWith('--mode='))?.split('=')[1] ?? 'phase1d';
 const outPath = args.find(a => a.startsWith('--out='))?.slice(6) ?? null;
-if (!['baseline', 'phase1d'].includes(mode)) throw new Error('Invalid --mode: use baseline or phase1d');
+if (!['baseline', 'phase1d', 'current'].includes(mode)) throw new Error('Invalid --mode: use baseline, phase1d or current');
 
 const MEDIA = { game: 'game', ebook: 'book', comic: 'book', audiobook: 'audiobook', movie: 'movie', tv: 'tv', software: 'software', music: 'game-addon' };
 const PROVIDER = { comixology: 'kindle', library: 'humble' };
@@ -36,7 +42,26 @@ const RELIABLE_CONTRADICTION_IDS = new Set([
   'GLB-0303','GLB-0403'
 ]);
 
+// Fields stored today: Kindle publication dates and collected-issue ranges,
+// Audible narrators, Steam AppIDs from Steam's own IDs and Fanatical orders.
+function mapCurrentMeta(r) {
+  const m = r.metadata ?? {}, ids = r.identifiers ?? {}, out = {}, provider = PROVIDER[r.provider] ?? r.provider;
+  if (m.authors) out.authors = m.authors;
+  if (ids.isbn) out.isbns = ids.isbn;
+  if (ids.asin) out.asin = ids.asin;
+  if (m.series) out.series = [m.series];
+  if (m.run) out.run = String(m.run);
+  if (m.contains_issues && /^\d+$/.test(m.contains_issues)) out.issue = m.contains_issues;
+  const y = m.release_year ?? m.publication_year ?? m.first_aired;
+  if (y && provider === 'kindle') out.publicationDate = String(y);
+  if (m.contains_issues && provider === 'kindle' && /^\d+(?:-\d+|,\s*\d+)*$/.test(m.contains_issues)) out.collects = String(m.contains_issues);
+  if (m.narrator && provider === 'audible') out.narrators = [m.narrator];
+  if (ids.steam_app_id && provider === 'fanatical') out.steamAppId = String(ids.steam_app_id);
+  return out;
+}
+
 function mapMeta(r, adapterMode) {
+  if (adapterMode === 'current') return mapCurrentMeta(r);
   const m = r.metadata ?? {}, ids = r.identifiers ?? {}, out = {};
   if (m.authors) out.authors = m.authors;
   if (ids.isbn) out.isbns = ids.isbn;
@@ -69,6 +94,22 @@ function toItem(r, idx, titleOverride, adapterMode) {
     ownership: OWN[r.entitlement] ?? 'owned',
     metadata: mapMeta(r, adapterMode)
   });
+}
+
+// The MATCH_ITEMS v1 fields HB and FAN send: no years, creators other than
+// authors, or Steam AppIDs; series and run are strings.
+function toCurrentRequest(r) {
+  const m = r.metadata ?? {}, ids = r.identifiers ?? {}, identifiers = {};
+  if (ids.isbn) identifiers.isbn = ids.isbn[0];
+  if (ids.asin) identifiers.asin = ids.asin;
+  return {
+    title: r.title,
+    mediaType: MEDIA[r.media_type] ?? r.media_type,
+    ...(m.authors ? { authors: m.authors } : {}),
+    ...(m.series ? { series: String(m.series) } : {}),
+    ...(m.run ? { run: String(m.run) } : {}),
+    ...(Object.keys(identifiers).length ? { identifiers } : {})
+  };
 }
 
 function toRequest(r, adapterMode) {
@@ -122,8 +163,15 @@ for (const c of rows) {
     (md.also_owned ?? []).forEach((t, i) => recs.push(toItem(c.library_record, i + 1, t, mode)));
     (md.also_in_library ?? []).forEach((x, i) => recs.push(toItem({ ...c.library_record, metadata: { release_year: x.release_year } }, 100 + i, x.title, mode)));
     const items = Object.fromEntries(recs.map(x => [x.id, x]));
-    const res = matchItems(items, [toRequest(c.offered_record, mode)])[0];
-    out = glClass(res);
+    if (mode === 'current') {
+      const request = toCurrentRequest(c.offered_record);
+      if (!['game', 'book', 'audiobook', 'software'].includes(request.mediaType)) out = 'unsupported';
+      else {
+        const response = handleExternalApiRequest({ providerItems: items, providers: {}, providerProfiles: {} }, { type: 'MATCH_ITEMS', apiVersion: 1, items: [request] });
+        if (!response.ok) throw new Error(response.error);
+        out = glClass(response.results[0]);
+      }
+    } else out = glClass(matchItems(items, [toRequest(c.offered_record, mode)])[0]);
   } catch (err) { error = String(err.message ?? err); out = 'error'; }
   const ver = verification.cases?.[c.case_id]?.status ?? (c.case_origin === 'synthetic' ? 'synthetic-by-construction' : 'unverified-domain-knowledge');
   results.push({
@@ -136,6 +184,7 @@ for (const c of rows) {
 const totalMs = +(performance.now() - t0).toFixed(1);
 
 function summarize(rs) {
+  rs = rs.filter(r => r.gl !== 'unsupported');
   const cls = ['owned', 'possible', 'new', 'error'];
   const cm = Object.fromEntries(['owned', 'possible', 'new'].map(ex => [ex, Object.fromEntries(cls.map(g => [g, 0]))]));
   for (const r of rs) cm[r.expected][r.gl]++;
@@ -186,6 +235,7 @@ const summary = {
   policy_sha256: policySha256,
   benchmark_sha256: benchSha256,
   cases_run: results.length,
+  unsupported_media_cases: results.filter(r => r.gl === 'unsupported').length,
   bundles_skipped: skipped,
   total_ms: totalMs,
   overall: summarize(results),
