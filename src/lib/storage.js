@@ -2,24 +2,33 @@ import {validateComicCoverageMerges} from './comic-series-merges.js';
 import {validateComicCoverageNames} from './comic-series-names.js';
 import { BACKUP_FORMAT, BACKUP_VERSION } from './constants.js';
 import { validateDatabase } from './models.js';
-import { STORAGE_MESSAGE_TYPE, STORAGE_OPERATIONS } from './storage-protocol.js';
+import { STORAGE_MESSAGE_TYPE, STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from './storage-protocol.js';
 import {validateComicCoverageStarts,validateComicCoverageTransitions} from './ui-preferences.js';
 
+export { BACKUP_RESTORE_CHUNK_BYTES };
+
 /** Each extension page sends operations to the one service-worker writer. */
-export function createStorageClient(sendMessage) {
+export function createStorageClient(sendMessage, { responseMode = null } = {}) {
   return Object.freeze(Object.fromEntries(STORAGE_OPERATIONS.map((operation) => [
     operation,
     async (...args) => {
-      const response = await sendMessage({ type: STORAGE_MESSAGE_TYPE, operation, args });
+      const message = responseMode
+        ? { type: STORAGE_MESSAGE_TYPE, operation, args, responseMode }
+        : { type: STORAGE_MESSAGE_TYPE, operation, args };
+      const response = await sendMessage(message);
       if (!response?.ok) throw new Error(response?.error ?? 'The library operation did not complete.');
       return response.result;
     }
   ])));
 }
 
-const client = createStorageClient((message) => chrome.runtime.sendMessage(message));
+const sendRuntimeMessage = (message) => chrome.runtime.sendMessage(message);
+const client = createStorageClient(sendRuntimeMessage);
+export const compactStorage = createStorageClient(sendRuntimeMessage, { responseMode: 'delta' });
 export const {
-  getDatabase, getCommittedLibraryView, restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
+  getDatabase, getLibraryRevisionDigest, getCommittedLibraryView,
+  beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
+  restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
   saveKoboOwnershipAssumption,
   getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled,
   saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder,

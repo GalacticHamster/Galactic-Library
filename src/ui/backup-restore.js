@@ -7,12 +7,49 @@ export const CLEAR_LIBRARY_HELP='Clear saved libraries, account labels, reviews,
 export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CLEAR_LIBRARY_HELP+' Export a library backup first if you need to recover your library records.';
 
 const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+const DEFAULT_CHUNK_CHARS = 4 * 1024 * 1024;
+
+async function streamFileChunks(file, maxChars, onChunk, isCancelled) {
+  if (typeof file.stream === 'function' && typeof TextDecoderStream === 'function') {
+    const reader = file.stream().pipeThrough(new TextDecoderStream('utf-8')).getReader();
+    let buffer = '';
+    let index = 0;
+    try {
+      for (;;) {
+        if (isCancelled()) return false;
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += value;
+        while (buffer.length >= maxChars) {
+          const piece = buffer.slice(0, maxChars);
+          buffer = buffer.slice(maxChars);
+          await onChunk(index++, piece);
+          if (isCancelled()) return false;
+        }
+      }
+      if (buffer.length || index === 0) {
+        await onChunk(index++, buffer);
+      }
+      return true;
+    } finally {
+      reader.cancel().catch(() => {});
+    }
+  }
+  const text = await file.text();
+  if (isCancelled()) return false;
+  for (let index = 0, offset = 0; offset < text.length || index === 0; index++, offset += maxChars) {
+    await onChunk(index, text.slice(offset, offset + maxChars));
+    if (isCancelled()) return false;
+  }
+  return true;
+}
 
 // Page-local state; full validation and authoritative stale confirmation remain.
-export function bindBackupRestore({input,status,parse,read,restore,refresh,exportCurrent,canLeave=()=>true,prompt=createConfirmation,paint,criticalControls=[]}){
-  let generation=0,pending=null,saving=false,processingFile=null,processing=null,criticalBaseline=null;
+export function bindBackupRestore({input,status,parse,read,restore,chunkedRestore=null,refresh,exportCurrent,canLeave=()=>true,prompt=createConfirmation,paint,criticalControls=[]}){
+  let generation=0,pending=null,saving=false,processingFile=null,processing=null,criticalBaseline=null,activeRestoreToken=null;
   const unlock=()=>{for(const [control,disabled]of criticalBaseline??[])control.disabled=disabled;criticalBaseline=null;};
-  const invalidate=()=>{generation++;pending?.cancel();pending=null;};
+  const abortStaged=()=>{if(activeRestoreToken&&chunkedRestore?.abort){const token=activeRestoreToken;activeRestoreToken=null;chunkedRestore.abort(token).catch(()=>{});}};
+  const invalidate=()=>{generation++;pending?.cancel();pending=null;abortStaged();};
   function change(){
     if(saving)return processing;
     const file=input.files?.[0];if(processingFile===file&&processing)return processing;
@@ -23,9 +60,40 @@ export function bindBackupRestore({input,status,parse,read,restore,refresh,expor
     const feedback={set textContent(value){if(current())status.textContent=value;},setAttribute(...args){if(current())status.setAttribute?.(...args);},classList:status.classList};
     const operation=createOperation({id:'backup-restore',name:'Reading backup...',status:feedback,paint});
     processing=operation.run(async context=>{
-      let backup,committed=false,phase='read';
+      let backup,committed=false,phase='read',restoreToken=null;
       try{
         if (file.size > MAX_BACKUP_BYTES) throw Error('Choose a Galactic Library backup of 200 MiB or less.');
+        if (chunkedRestore) {
+          const started = await chunkedRestore.begin({ totalBytes: Math.max(1, file.size) });
+          restoreToken = started.restoreToken;
+          activeRestoreToken = restoreToken;
+          const maxChars = Math.min(chunkedRestore.chunkBytes ?? DEFAULT_CHUNK_CHARS, started.maxChunkBytes ?? DEFAULT_CHUNK_CHARS);
+          const estimatedChunks = Math.max(1, Math.ceil(file.size / maxChars));
+          const streamed = await streamFileChunks(file, maxChars, async (index, chunk) => {
+            if (estimatedChunks > 1) await context.phase(`Sending backup (${index + 1}/${Math.max(estimatedChunks, index + 1)})...`);
+            await chunkedRestore.append(restoreToken, index, chunk);
+          }, () => !current());
+          if (!streamed || !current()) { abortStaged(); return { cancelled: true }; }
+          phase = 'validation'; await context.phase('Validating backup...'); if (!current()) { abortStaged(); return { cancelled: true }; }
+          await chunkedRestore.validate(restoreToken);
+          phase = 'comparison'; await context.phase('Checking your current library before confirmation...'); if (!current()) { abortStaged(); return { cancelled: true }; }
+          const before = (await chunkedRestore.getDigest()).digest; if (!current()) { abortStaged(); return { cancelled: true }; }
+          if (!canLeave()) { abortStaged(); return { cancelled: true, message: 'Restoration cancelled. Your library was not changed.' }; }
+          context.update('Backup checked. Confirm whether to replace your current library.');
+          const decision = prompt({ title: 'Replace library from backup?', message: 'Restoration replaces the library saved in this browser. It does not merge libraries. Changes made after this backup may be lost. ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until restoration finishes.', confirmLabel: 'Replace library', extraLabel: 'Export current backup', extraAction: exportCurrent }); pending = decision;
+          const accepted = await decision.result; if (pending === decision) pending = null;
+          if (!current()) { abortStaged(); return { cancelled: true }; }
+          if (!accepted) { abortStaged(); return { cancelled: true, message: 'Restoration cancelled. Your library was not changed.' }; }
+          await context.phase('Checking that your library has not changed...'); if (!current()) { abortStaged(); return { cancelled: true }; }
+          const now = (await chunkedRestore.getDigest()).digest; if (!current()) { abortStaged(); return { cancelled: true }; }
+          if (now !== before) { abortStaged(); return { cancelled: true, message: 'Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.' }; }
+          saving = true; phase = 'persistence';
+          await context.phase('Restoring library... Keep this page open until it finishes.');
+          activeRestoreToken = null;
+          await chunkedRestore.commit(restoreToken, { expectedDigest: before }); committed = true;
+          await context.phase('Reloading restored library...');
+          await refresh(); return { message: 'Backup restored.' };
+        }
         const text=await file.text();if(!current())return {cancelled:true};
         phase='validation';await context.phase('Validating backup...');if(!current())return {cancelled:true};
         backup=parse(JSON.parse(text));
@@ -46,6 +114,7 @@ export function bindBackupRestore({input,status,parse,read,restore,refresh,expor
         await context.phase('Reloading restored library...');
         await refresh();return {message:'Backup restored.'};
       }catch(error){
+        abortStaged();
         if(committed)throw Error('Backup was restored, but the Library view could not reload: '+error.message+'. Try loading the Library again; do not repeat the restore.');
         const prefix={read:'Could not read backup',validation:'Backup validation failed',comparison:'Could not check current library',persistence:'Restore completion could not be confirmed; reload the Library to check its state before retrying'}[phase];
         throw Error(prefix+': '+error.message);
@@ -56,7 +125,7 @@ export function bindBackupRestore({input,status,parse,read,restore,refresh,expor
     return processing;
   }
   input.addEventListener('change',change);
-  return {get saving(){return saving;},get busy(){return !!processing;},changed(){
+  return {get saving(){return saving;},get busy(){return !!processing;},abort:abortStaged,changed(){
     if(!pending)return;invalidate();input.value='';input.disabled=false;processingFile=null;processing=null;
     unlock();
     status.setAttribute?.('aria-busy','false');status.textContent='Your saved library changed. Select the backup again before replacing it.';

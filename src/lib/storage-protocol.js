@@ -1,10 +1,17 @@
 export const STORAGE_MESSAGE_TYPE = 'LIBRARY_STORAGE_OPERATION';
+export const BACKUP_RESTORE_CHUNK_BYTES = 4 * 1024 * 1024;
 
 export const STORAGE_OPERATIONS = Object.freeze([
   'ensurePurchaseAccount',
   'importPurchaseSnapshot',
   'getDatabase',
+  'getLibraryRevisionDigest',
   'getCommittedLibraryView',
+  'beginBackupRestore',
+  'appendBackupRestoreChunk',
+  'validateBackupRestore',
+  'commitBackupRestore',
+  'abortBackupRestore',
   'saveOwnershipPolicy',
   'saveKoboOwnershipAssumption',
   'beginCompanionFeed',
