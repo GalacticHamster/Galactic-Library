@@ -31,6 +31,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Empty provider checks and persistence recovery](architecture/empty-provider-checks.md)
 - [Cross-provider sync parity baseline and pending freshness design](architecture/provider-sync-parity.md)
 - [Committed database validation certificates](architecture/query-validation-certificate.md)
+- [Phase 2A architecture and data contracts summary](architecture/phase2-architecture-and-contracts.md)
 
 ## Development
 
