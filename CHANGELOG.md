@@ -8,6 +8,7 @@
 - **Contradicting metadata:** Release years, developers, directors, narrators, translators, abridgement and collected issue sets that contradict each other mark a match Possible instead of Owned. Missing values are neutral. A shared ISBN, ASIN or AppID overrides release-date differences, and two differing saved copies do not make an offer ambiguous. Current providers supply only some of this metadata (Kindle dates and collected issues, Audible narrators, optional Google Books dates), and MATCH_ITEMS v1 requests carry none of it, so the effect today is mainly on Library grouping.
 - **MATCH_ITEMS v1 contract:** Only documented request fields reach the matcher; other keys are ignored as before.
 - **Upgrade:** The first start after upgrading revalidates the library once and updates derived normalized titles. Titles, purchases, corrections, preferences, reminders, account associations, pairing and backups are unchanged. No storage schema, backup format, protocol or permission changes.
+- **Compatibility:** Works with finalized Humble Library 1.2.1, Humble Library 1.2.2 candidate 1 and finalized Fanatical Library 1.1.0. Direct upgrades from Galactic Library 1.0.7 and 1.1.0 were validated with the installed packages in Chrome and Firefox.
 - **Benchmark:** `scripts/benchmark-identity.mjs` (report-only, 538 cases) gains a `current` mode limited to data providers store today and the validated v1 request path. See [matching policy](docs/architecture/matching-policy.md#identity-benchmark).
 
 ## 1.1.0
