@@ -52,7 +52,7 @@ function validMatchRequest(item) {
 
 /** A deliberately narrow, JSON-only API for an explicitly allow-listed
  * companion extension. It never exposes the raw Galactic Library database. */
-const FALLBACK_APP_VERSION = '1.0.8';
+const FALLBACK_APP_VERSION = '1.1.0';
 function resolveAppVersion(options) {
   if (typeof options?.appVersion === 'string' && options.appVersion.trim()) return options.appVersion.trim();
   const runtimeVersion = globalThis.chrome?.runtime?.getManifest?.()?.version;
