@@ -14,7 +14,7 @@ import { enumerateProviderProfiles, profileDependencies, removeProfileData } fro
 import { strictDatabaseSerialization } from '../lib/validation-certificate.js';
 import { newProviderProfile } from '../lib/provider-profiles.js';
 import { preserveKoboObservation, koboObservationChanged, koboRequiredScopes } from '../lib/kobo-observations.js';
-import { equalDatabaseData } from '../lib/data-equality.js';
+import { equalDatabaseData, equalStoredJson } from '../lib/data-equality.js';
 import { createValidationCertificates } from '../lib/validation-certificate.js';
 import { registerCommittedSnapshot, committedSnapshotSequence, registerEffectiveSnapshot, isCommittedSnapshot, committedCatalogSnapshot, reuseCommittedIdentity } from '../lib/committed-snapshot.js';
 import { OBSERVATION_KEY, OBSERVATION_HEAD_KEY, validateObservationOverlay, materializeObservations, observationToken, observationStatusChecks, consolidateObservations } from '../lib/observation-overlays.js';
@@ -1867,7 +1867,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const evidence = entries.map(purchaseEvidence), database = await getDatabase(), now = new Date().toISOString();
     for (const entry of evidence) {
       const profileId = database.providers[entry.provider]?.activeProfileId, profileLabel = database.providerProfiles[profileId]?.nickname ?? '';
-      if (Object.values(database.ownershipProposals).some(proposal => proposal.profileId === profileId && JSON.stringify(proposal.evidence) === JSON.stringify(entry))) continue;
+      if (Object.values(database.ownershipProposals).some(proposal => proposal.profileId === profileId && equalStoredJson(proposal.evidence, entry))) continue;
       database.ownershipProposals[crypto.randomUUID()] = { evidence: entry, ...(profileId ? { profileId } : {}), profileLabel, recordRefs: profileId ? purchaseCandidates(entry, database.providerItems, profileId) : [], importedAt: now };
     }
     return persistDatabase(database);

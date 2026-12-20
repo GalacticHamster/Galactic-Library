@@ -10,6 +10,7 @@ import {newProviderProfile} from '../lib/provider-profiles.js';
 import {normalizeProviderItem,providerItemKey,rebuildCanonicalItems} from '../lib/models.js';
 import {keyObservationSummary,mergePurchaseOrigins,MAX_PURCHASE_ORIGINS,PurchaseOriginLimitError} from '../lib/purchase-origins.js';
 import {strictDatabaseSerialization} from '../lib/validation-certificate.js';
+import {equalStoredJson} from '../lib/data-equality.js';
 const S=globalThis.GalacticPurchaseSnapshot,A=globalThis.GalacticPurchaseAdapters;
 export function existingHumbleEntitlementId(database,profile,row){
  const native=row.providerItemId,meta=row.metadata;
@@ -74,7 +75,8 @@ export async function applyPurchaseSnapshot(database,raw,target,exclusions){cons
  catch(error){if(!(error instanceof PurchaseOriginLimitError))throw error;skip('purchaseOccurrenceLimit');continue;}
  Object.assign(metadata,keyObservationSummary(metadata.purchaseOrigins));}
  const item=normalizeProviderItem({...(previous??{}),provider,providerItemId:native,title:previous?.title??row.title,mediaType:row.mediaType,ownership:previous?.ownership??'owned',profileId:profile.profileId,metadata,platform:previous?.platform?.length?previous.platform:row.metadata.platforms??[],acquiredAt:previous?.acquiredAt??row.purchasedAt,observedAt:previous?.observedAt??now},previous?.updatedAt??now,{allowEnrichment:true,profileKeySpace:profile.keySpace});
- if(previous&&!reactivated&&JSON.stringify(item)===JSON.stringify(previous))stats.unchanged++;else{database.providerItems[id]=item;if(reactivated)delete database.providerHistory[previous.recordRef];if(previous)stats.updated++;else stats.added++;}}
+ // Stored records may come back with a different key order (Chrome sorts them after a worker restart).
+ if(previous&&!reactivated&&equalStoredJson(item,previous))stats.unchanged++;else{database.providerItems[id]=item;if(reactivated)delete database.providerHistory[previous.recordRef];if(previous)stats.updated++;else stats.added++;}}
  // Automatic sharing needs the receiver's actual skip count even if none of
  // the rows can be applied. The coordinator still guards an empty destination.
  if(data.records.length&&stats.skipped===data.records.length&&!(provider==='fanatical'&&target?.autoSync&&!target.newLabel))throw Error(provider==='humble'?'No compatible records can be imported. Older Humble records need a retained native product ID or an unambiguous existing GL purchase/title. Run a separate fresh HB scan if necessary.':'No compatible Fanatical records can be imported. GL currently supports books, audiobooks, games and software; incompatible media are skipped.');
