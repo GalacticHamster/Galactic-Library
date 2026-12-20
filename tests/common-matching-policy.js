@@ -33,13 +33,18 @@ commonMatchingPolicyTests.push(['excluded provider ISBN hits cannot suppress an 
 commonMatchingPolicyTests.push(['HB, FAN and GL agree on shared policy behavior and matching outcomes',async()=>{
   const policies=[['GL',globalThis.LibraryMatchingPolicy]];
   const sorted=rows=>[...rows].sort((a,b)=>a.label.localeCompare(b.label));
-  for(const [code,data]of [['../../HB/shared.js','../../HB/tests/common-matching-cases.json'],['../../Fanatical/src/shared.js','../../Fanatical/tests/common-matching-cases.json']]){
-    const path=new URL(code,import.meta.url);if(!existsSync(path))continue;
+  for(const [label,base,rel]of [
+    ['HB',process.env.MATCHING_PEER_HB?new URL(process.env.MATCHING_PEER_HB.replace(/\\/g,'/').replace(/\/?$/,'/').replace(/^([A-Za-z]:)/,'file:///$1')):new URL('../../HB/',import.meta.url),'shared.js'],
+    ['FAN',process.env.MATCHING_PEER_FAN?new URL(process.env.MATCHING_PEER_FAN.replace(/\\/g,'/').replace(/\/?$/,'/').replace(/^([A-Za-z]:)/,'file:///$1')):new URL('../../Fanatical/',import.meta.url),'src/shared.js']
+  ]){
+    const path=new URL(rel,base);if(!existsSync(path))continue;
+    const code=label==='HB'?'../../HB/shared.js':'../../Fanatical/src/shared.js';
+    const data=new URL('tests/common-matching-cases.json',base);
     const source=readFileSync(path,'utf8'),context=vm.createContext({});
     vm.runInContext(source.slice(source.indexOf('// BEGIN SHARED MATCHING POLICY'),source.indexOf('// END SHARED MATCHING POLICY')),context);
     policies.push([code,context.LibraryMatchingPolicy]);
-    assert.deepEqual(sorted(JSON.parse(readFileSync(new URL(data,import.meta.url),'utf8'))),sorted(cases),'Shared case content must agree; formatting and order need not.');
-    const {fixture}=await import(new URL(code.startsWith('../../HB')?'../../HB/tests/matching-fixture.mjs':'../../Fanatical/tests/matching-fixture.mjs',import.meta.url));
+    assert.deepEqual(sorted(JSON.parse(readFileSync(data,'utf8'))),sorted(cases),'Shared case content must agree; formatting and order need not.');
+    const {fixture}=await import(new URL('tests/matching-fixture.mjs',base));
     for(const row of cases.filter(row=>!row.fanOnly||code.includes('Fanatical'))){
       const result=await fixture(row.records,row.media??'book',row.offer).classify();
       assert.equal(result.match.state,row.expected,code+': '+row.label);

@@ -8,17 +8,17 @@ import {audiblePurchaseEvidence,audibleCalendarDate} from './audible-ownership.j
 export const PROVIDER_SOURCES = Object.freeze({steam:'steam-store-browse-items',gog:'gog-account-library',epic:'epic-store-library','amazon-games':'amazon-games-collection',audible:'audible-library-page',kindle:'amazon-kindle-content-library','amazon-video':'amazon-prime-video-purchases-library','fandango-at-home':'fandango-at-home-library',kobo:'kobo-my-books-library',manning:'manning-dashboard',fanatical:'fanatical-order-history',humble:'humble-purchase-library',nintendo:'nintendo-virtual-game-cards',playstation:'playstation-web-purchased-library',xbox:'xbox-web-library'});
 const HOSTS = {steam:['steampowered.com'],gog:['gog.com'],epic:['epicgames.com'],'amazon-games':['gaming.amazon.com','luna.amazon.com'],audible:['audible.com'],kindle:['amazon.com'],'amazon-video':['amazon.com'],'fandango-at-home':['athome.fandango.com'],kobo:['kobo.com'],manning:['manning.com'],fanatical:['fanatical.com'],humble:['humblebundle.com'],nintendo:['nintendo.com'],playstation:['playstation.com'],xbox:['xbox.com','microsoft.com']};
 const FIELDS = {
-  steam:['parentProviderItemId','ownershipBasis'],gog:[],epic:['parentProviderItemId'],'amazon-games':['delivery','collectedOn','claimKey','claimProductKey','claimBasis','observationIds','deliveryDestination'],
-  audible:['narrators','libraryAction','libraryAvailability','audibleOwnershipBasis','audiblePurchaseEvidence','audibleRefundDates','audibleAcquiredOn'],kindle:['collections','originType','contentType','itemStatus','libraryCategory','ownershipBasis'],
+  steam:['parentProviderItemId','ownershipBasis','steamAppId'],gog:[],epic:['parentProviderItemId'],'amazon-games':['delivery','collectedOn','claimKey','claimProductKey','claimBasis','observationIds','deliveryDestination'],
+  audible:['libraryAction','libraryAvailability','audibleOwnershipBasis','audiblePurchaseEvidence','audibleRefundDates','audibleAcquiredOn'],kindle:['collections','originType','contentType','itemStatus','libraryCategory','ownershipBasis'],
   'amazon-video':['entityType','libraryView','ownershipEvidence'],'fandango-at-home':['cardType'],kobo:['librarySection','ownershipBasis','titleEvidence','genres'],manning:['formats'],
-  fanatical:['bundleId','bundleTitle','bundleSlug','slug','drm','formats','steamAppId','purchaseOrigins','keyStatus','keyCheckedAt'],humble:['sourceBundle','purchaseId','entitlement','keyType','keyStatus','keyCheckedAt','expiresAt'],
+  fanatical:['bundleId','bundleTitle','bundleSlug','slug','drm','formats','steamAppId','purchaseOrigins','keyStatus','keyCheckedAt'],humble:['sourceBundle','purchaseId','entitlement','keyType','keyStatus','keyCheckedAt','expiresAt','steamAppId'],
   xbox:['productId','accessBasis','accessTypes','productKind','supportedPlatforms'],
   playstation:['productId','titleId','conceptId','accessBasis','membership','subscriptionService','isActive','isTrial'],
   nintendo:['cardId','applicationId','accessBasis','productKind','lendingExpiresAt','isHidden','isLending','isPartialLending','hasApplication','hasAddOnContents','hasReleasedApplication','hasReleasedAddOnContents','hasReleasedUpgrade']
 };
-const COMMON = ['acquisitionMethod','source','authors','contributors','series','isbn','isbns','asin','workId','publisher','language','edition','volume','issue','unitType','run','seriesYear','publicationDate','format','collects','contentsStatement','detailUrl','imageUrl'];
-const LISTS = new Set(['authors','series','narrators','collections','drm','formats','genres']);
-const LIMITS = {language:80,run:100,seriesYear:100,volume:80,issue:80,unitType:20,asin:32,source:100,collects:10000,contentsStatement:10000,steamAppId:16,purchaseId:256,bundleId:256,parentProviderItemId:500};
+const COMMON = ['acquisitionMethod','source','authors','contributors','developers','directors','narrators','translators','abridgement','containsIssues','series','isbn','isbns','asin','workId','publisher','language','edition','volume','issue','unitType','run','seriesYear','publicationDate','format','collects','contentsStatement','detailUrl','imageUrl'];
+const LISTS = new Set(['authors','developers','directors','narrators','translators','series','collections','drm','formats','genres']);
+const LIMITS = {language:80,run:100,seriesYear:100,volume:80,issue:80,unitType:20,abridgement:40,containsIssues:200,asin:32,source:100,collects:10000,contentsStatement:10000,steamAppId:16,purchaseId:256,bundleId:256,parentProviderItemId:500};
 
 export function validateEnrichment(kind, value) {
   object(value, 'Enrichment');

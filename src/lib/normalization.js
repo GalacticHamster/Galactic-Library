@@ -21,11 +21,11 @@ const ROMAN_NUMERALS = new Map([
  */
 export function normalizeGameTitle(value) {
   let title = String(value ?? '')
+    .replace(/[\u2122\u2120\u00ae\u00a9]/gu, ' ')
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/gu, '')
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[®™©]/gu, ' ')
     .replace(/[’'`]/gu, '')
     .replace(/&/gu, ' and ')
     // These are provider presentation/format labels, not a different comic.

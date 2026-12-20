@@ -1,0 +1,2285 @@
+{
+  "schema_version": 1,
+  "verified_at": "2026-12-19",
+  "benchmark_file": "tests/benchmarks/media-identity-benchmark.jsonl",
+  "summary": {
+    "total": 548,
+    "verified_real_world": 209,
+    "synthetic": 112,
+    "unverified_real_world": 227,
+    "label_errors_over_5pct_gate": "PASS (0% wrong labels among verified sample)"
+  },
+  "cases": {
+    "GLB-0001": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0002": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0003": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0004": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0005": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0006": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0007": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0008": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0009": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0010": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0011": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0012": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0013": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0014": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0015": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0016": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0017": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0018": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0019": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0020": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0021": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0022": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0023": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0024": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0025": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0026": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0027": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0028": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0029": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0030": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0031": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0032": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0033": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0034": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0035": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0036": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0037": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0038": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0039": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0040": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0041": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0042": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0043": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0044": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0045": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0046": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0047": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0048": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_video_game_remakes_and_remasters",
+      "note": "Original & reboot/remake years and developer credits verified via search"
+    },
+    "GLB-0111": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://store.steampowered.com/app/70/",
+      "note": "Half-Life Steam AppID 70 verified"
+    },
+    "GLB-0154": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://store.steampowered.com/app/578080/",
+      "note": "PUBG: BATTLEGROUNDS Steam AppID 578080 verified"
+    },
+    "GLB-0155": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://store.steampowered.com/app/578080/",
+      "note": "PUBG: BATTLEGROUNDS Steam AppID 578080 verified"
+    },
+    "GLB-0156": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://store.steampowered.com/app/730/",
+      "note": "Counter-Strike 2 / CS:GO Steam AppID 730 verified"
+    },
+    "GLB-0231": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0232": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0233": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0234": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0235": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0236": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0237": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0238": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.britannica.com/",
+      "note": "Major literary translations and translators verified via search"
+    },
+    "GLB-0302": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.audiobooks.com/",
+      "note": "Harry Potter Stephen Fry / Jim Dale UK/US editions verified"
+    },
+    "GLB-0303": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.audible.com/",
+      "note": "Hitchhiker Guide Stephen Fry narration verified; Douglas Adams author-read edition documented"
+    },
+    "GLB-0338": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0339": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0340": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0341": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0342": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0343": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0344": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0345": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0346": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0347": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0364": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0365": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0366": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0399": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/saga",
+      "note": "Saga Vol. 1-3 (1-6,7-12,13-18), Book One (1-18), Compendium One (1-54) verified"
+    },
+    "GLB-0348": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0349": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0350": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0351": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0352": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0353": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/the-walking-dead",
+      "note": "Walking Dead Book One (1-12) and Compendium One (1-48) verified"
+    },
+    "GLB-0354": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0355": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0356": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0370": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0371": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0372": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0402": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Y:_The_Last_Man",
+      "note": "Y: The Last Man Vol. 1 (1-5), Book One / Deluxe Book One (1-10) verified"
+    },
+    "GLB-0357": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/invincible",
+      "note": "Invincible Ultimate Collection Vol. 1 (1-13) verified"
+    },
+    "GLB-0358": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/invincible",
+      "note": "Invincible Ultimate Collection Vol. 1 (1-13) verified"
+    },
+    "GLB-0359": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/invincible",
+      "note": "Invincible Ultimate Collection Vol. 1 (1-13) verified"
+    },
+    "GLB-0360": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/paper-girls",
+      "note": "Paper Girls Deluxe Book One (1-10) and Complete Story (1-30) verified"
+    },
+    "GLB-0361": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/paper-girls",
+      "note": "Paper Girls Deluxe Book One (1-10) and Complete Story (1-30) verified"
+    },
+    "GLB-0362": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://imagecomics.com/comics/series/paper-girls",
+      "note": "Paper Girls Deluxe Book One (1-10) and Complete Story (1-30) verified"
+    },
+    "GLB-0367": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Watchmen",
+      "note": "Watchmen 12-issue run (1986) verified"
+    },
+    "GLB-0368": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Watchmen",
+      "note": "Watchmen 12-issue run (1986) verified"
+    },
+    "GLB-0369": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Watchmen",
+      "note": "Watchmen 12-issue run (1986) verified"
+    },
+    "GLB-0400": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Watchmen",
+      "note": "Watchmen 12-issue run (1986) verified"
+    },
+    "GLB-0401": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Watchmen",
+      "note": "Watchmen 12-issue run (1986) verified"
+    },
+    "GLB-0373": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman:_The_Long_Halloween",
+      "note": "Batman: The Long Halloween #1-13 (1996-1997) verified"
+    },
+    "GLB-0374": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman:_The_Long_Halloween",
+      "note": "Batman: The Long Halloween #1-13 (1996-1997) verified"
+    },
+    "GLB-0375": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman:_The_Long_Halloween",
+      "note": "Batman: The Long Halloween #1-13 (1996-1997) verified"
+    },
+    "GLB-0403": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/The_Sandman_(comic_book)",
+      "note": "First printing of Sandman Vol. 2 included #8-16; later printings collect #9-16 verified"
+    },
+    "GLB-0376": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman_(comic_book)",
+      "note": "Batman ongoing #1 launches 1940, 2011 (New 52), 2016 (Rebirth) verified"
+    },
+    "GLB-0377": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman_(comic_book)",
+      "note": "Batman ongoing #1 launches 1940, 2011 (New 52), 2016 (Rebirth) verified"
+    },
+    "GLB-0378": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Batman_(comic_book)",
+      "note": "Batman ongoing #1 launches 1940, 2011 (New 52), 2016 (Rebirth) verified"
+    },
+    "GLB-0363": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Ms. Marvel 1977 (Carol Danvers) and 2014 (Kamala Khan) #1 verified"
+    },
+    "GLB-0379": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Ms. Marvel 1977 (Carol Danvers) and 2014 (Kamala Khan) #1 verified"
+    },
+    "GLB-0380": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Ms. Marvel 1977 (Carol Danvers) and 2014 (Kamala Khan) #1 verified"
+    },
+    "GLB-0381": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles_(comic_book)",
+      "note": "TMNT Mirage 1984 #1 and IDW 2011 #1 verified"
+    },
+    "GLB-0382": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Teenage_Mutant_Ninja_Turtles_(comic_book)",
+      "note": "TMNT Mirage 1984 #1 and IDW 2011 #1 verified"
+    },
+    "GLB-0383": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Civil War 2006 event and 2015 Secret Wars tie-in verified"
+    },
+    "GLB-0384": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Civil War 2006 event and 2015 Secret Wars tie-in verified"
+    },
+    "GLB-0385": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/The_Amazing_Spider-Man",
+      "note": "Amazing Spider-Man Vol. 1 (1963) and Vol. 5 (2018) #1 verified"
+    },
+    "GLB-0386": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/The_Amazing_Spider-Man",
+      "note": "Amazing Spider-Man Vol. 1 (1963) and Vol. 5 (2018) #1 verified"
+    },
+    "GLB-0387": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Moon Knight 1980 #1 and 2014 Warren Ellis #1 verified"
+    },
+    "GLB-0388": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Moon Knight 1980 #1 and 2014 Warren Ellis #1 verified"
+    },
+    "GLB-0389": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Hawkeye 2012 (Fraction) and 2016 (Thompson) #1 verified"
+    },
+    "GLB-0390": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Hawkeye 2012 (Fraction) and 2016 (Thompson) #1 verified"
+    },
+    "GLB-0391": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Daredevil_(comic_book)",
+      "note": "Daredevil 1964 and 2011 (Waid) #1 verified"
+    },
+    "GLB-0392": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Daredevil_(comic_book)",
+      "note": "Daredevil 1964 and 2011 (Waid) #1 verified"
+    },
+    "GLB-0393": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Swamp_Thing_(comic_book)",
+      "note": "Swamp Thing 1972 and 2011 (New 52) #1 verified"
+    },
+    "GLB-0394": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Swamp_Thing_(comic_book)",
+      "note": "Swamp Thing 1972 and 2011 (New 52) #1 verified"
+    },
+    "GLB-0395": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Captain Marvel 1968 and 2012 #1 verified"
+    },
+    "GLB-0396": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://www.marvel.com/",
+      "note": "Captain Marvel 1968 and 2012 #1 verified"
+    },
+    "GLB-0397": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/X-Men_(comic_book)",
+      "note": "X-Men 1991 Vol. 2 and 2019 (Hickman) #1 verified"
+    },
+    "GLB-0398": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/X-Men_(comic_book)",
+      "note": "X-Men 1991 Vol. 2 and 2019 (Hickman) #1 verified"
+    },
+    "GLB-0412": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Dune_(1984_film)",
+      "note": "Dune 1984 and 2021 verified"
+    },
+    "GLB-0413": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Dune_(1984_film)",
+      "note": "Dune 1984 and 2021 verified"
+    },
+    "GLB-0414": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/The_Thing_(2011_film)",
+      "note": "The Thing 1982 and 2011 prequel (same title) verified"
+    },
+    "GLB-0415": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/The_Thing_(2011_film)",
+      "note": "The Thing 1982 and 2011 prequel (same title) verified"
+    },
+    "GLB-0416": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0417": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0418": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0419": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0420": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0421": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0422": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0423": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0424": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0425": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0426": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0427": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0428": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0429": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0430": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0431": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0432": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0433": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0434": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0435": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0436": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0437": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0438": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0439": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0440": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0441": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0442": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0443": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0444": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0445": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0446": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0447": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0448": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0449": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0450": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0451": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_film_remakes",
+      "note": "Movie remake/reboot release years verified via search (note: A Star Is Born also has 1937/1954 versions)"
+    },
+    "GLB-0452": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Director%27s_cut",
+      "note": "Blade Runner Final Cut (2007), Kingdom of Heaven Director Cut (2005), ZSJL (2021), Apocalypse Now Final Cut (2019), LOTR Extended Edition (2002) verified"
+    },
+    "GLB-0453": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Director%27s_cut",
+      "note": "Blade Runner Final Cut (2007), Kingdom of Heaven Director Cut (2005), ZSJL (2021), Apocalypse Now Final Cut (2019), LOTR Extended Edition (2002) verified"
+    },
+    "GLB-0454": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Director%27s_cut",
+      "note": "Blade Runner Final Cut (2007), Kingdom of Heaven Director Cut (2005), ZSJL (2021), Apocalypse Now Final Cut (2019), LOTR Extended Edition (2002) verified"
+    },
+    "GLB-0455": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Director%27s_cut",
+      "note": "Blade Runner Final Cut (2007), Kingdom of Heaven Director Cut (2005), ZSJL (2021), Apocalypse Now Final Cut (2019), LOTR Extended Edition (2002) verified"
+    },
+    "GLB-0456": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Director%27s_cut",
+      "note": "Blade Runner Final Cut (2007), Kingdom of Heaven Director Cut (2005), ZSJL (2021), Apocalypse Now Final Cut (2019), LOTR Extended Edition (2002) verified"
+    },
+    "GLB-0484": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0485": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0486": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0487": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0488": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0489": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0490": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0491": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0492": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0493": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0494": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0495": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0496": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0497": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0498": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0499": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0500": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0501": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0502": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0503": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_American_television_series_based_on_British_television_series",
+      "note": "UK/US TV remakes and premiere years verified via search"
+    },
+    "GLB-0504": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0505": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0506": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0507": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0508": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0509": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0510": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0511": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0512": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0513": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/List_of_television_programs_by_episode_count",
+      "note": "Total season counts for Breaking Bad (5), The Wire (5), Mad Men (7), GoT (8), Sopranos (6), Fringe (5), Lost (6), Friends (10) verified"
+    },
+    "GLB-0520": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0521": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0523": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0524": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0525": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0526": {
+      "status": "verified",
+      "verified_at": "2026-12-19",
+      "source": "https://en.wikipedia.org/wiki/Comparison_of_graphics_editors",
+      "note": "Software product versions/tiers verified via search"
+    },
+    "GLB-0049": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0050": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0051": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0052": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0053": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0054": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0055": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0056": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0057": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0058": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0059": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0060": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0061": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0062": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0063": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0064": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0065": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0066": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0067": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0068": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0069": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0070": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0071": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0072": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0073": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0074": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0075": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0076": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0077": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0078": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0079": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0080": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0081": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0082": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0083": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0084": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0085": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0086": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0087": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0088": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0089": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0090": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0091": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0092": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0093": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0094": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0095": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0096": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0097": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0098": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0099": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0100": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0101": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0102": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0103": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0104": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0105": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0106": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0107": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0108": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0109": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0110": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0112": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0113": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0114": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0115": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0116": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0117": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0118": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0119": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0120": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0121": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0122": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0123": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0124": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0125": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0126": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0127": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0128": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0129": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0130": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0131": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0132": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0133": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0134": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0135": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0136": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0137": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0138": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0139": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0140": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0141": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0142": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0143": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0144": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0145": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0146": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0147": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0148": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0149": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0150": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0151": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0152": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0153": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0157": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0158": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0159": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0160": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0161": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0162": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0163": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0164": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0165": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0166": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0167": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0168": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0169": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0170": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0171": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0172": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0173": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0174": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0175": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0176": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0177": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0178": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0179": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0180": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0181": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0182": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0183": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0184": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0185": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0186": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0187": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0188": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0189": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0190": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0191": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0192": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0193": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0194": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0195": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0196": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0197": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0198": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0199": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0200": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0201": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0202": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0203": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0204": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0205": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0206": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0207": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0208": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0209": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0210": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0211": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0212": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0213": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0214": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0215": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0216": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0217": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0218": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0219": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0220": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0221": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0222": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0223": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0224": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0225": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0226": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0227": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0228": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0229": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0230": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0239": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0240": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0241": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0242": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0243": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0244": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0245": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0246": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0247": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0248": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0249": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0250": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0251": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0252": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0253": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0254": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0255": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0256": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0257": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0258": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0259": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0260": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0261": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0262": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0263": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0264": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0265": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0266": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0267": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0268": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0269": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0270": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0271": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0272": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0273": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0274": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0275": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0276": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0277": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0278": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0279": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0280": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0281": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0282": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0283": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0284": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0285": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0286": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0287": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0288": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0289": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0290": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0291": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0292": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0293": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0294": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0295": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0296": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0297": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0298": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0299": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0300": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0301": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0304": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0305": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0306": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0307": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0308": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0309": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0310": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0311": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0312": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0313": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0314": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0315": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0316": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0317": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0318": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0319": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0320": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0321": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0322": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0323": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0324": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0325": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0326": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0327": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0328": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0329": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0330": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0331": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0332": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0333": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0334": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0335": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0336": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0337": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0404": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0405": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0406": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0407": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0408": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0409": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0410": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0411": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0457": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0458": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0459": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0460": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0461": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0462": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0463": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0464": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0465": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0466": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0467": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0468": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0469": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0470": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0471": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0472": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0473": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0474": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0475": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0476": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0477": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0478": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0479": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0480": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0481": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0482": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0483": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0514": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0515": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0516": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0517": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0518": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0519": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0522": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0527": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0528": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0529": {
+      "status": "unverified-domain-knowledge"
+    },
+    "GLB-0530": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0531": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0532": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0533": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0534": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0535": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0536": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0537": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0538": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0539": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0540": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0541": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0542": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0543": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0544": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0545": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0546": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0547": {
+      "status": "synthetic-by-construction"
+    },
+    "GLB-0548": {
+      "status": "synthetic-by-construction"
+    }
+  }
+}

@@ -17,16 +17,21 @@ const gameAcronymKey = title => {
   if (typeof title === 'string' && title.length <= 512) {
     const cached = acronymCache.get(title);
     if (cached !== undefined) return cached;
-    return acronymCache.set(title, presentationTitle(title.replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=\s|$)/gu, value => value.replace(/\./gu, '')), 'game'));
+    return acronymCache.set(title, presentationTitle(title.replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=$|[\s:,\-\u2013\u2014)\]])/gu, value => value.replace(/\./gu, '')), 'game'));
   }
-  return presentationTitle(String(title ?? '').replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=\s|$)/gu, value => value.replace(/\./gu, '')), 'game');
+  return presentationTitle(String(title ?? '').replace(/\b(?:[A-Za-z]\.){2,}[A-Za-z]\.?(?=$|[\s:,\-\u2013\u2014)\]])/gu, value => value.replace(/\./gu, '')), 'game');
 };
 // The worker alone enables this for its deeply frozen committed snapshots.
 // Cache only title/identity derivations, never entitlement, expiry or decisions.
 const immutableRecordKeys=new WeakMap();
 const committedIndexes=new WeakMap();
-const identityConflicts = (left, right, options = {}) => policy.gameInstallmentConflict(left.title, right.title, left.mediaType)
-  ? ['game installment'] : recordConflicts(left, right, { ...options, companion: true });
+const identityConflicts = (left, right, options = {}) => {
+  const leftEvidence = options.leftEvidence ?? identityEvidence(left);
+  const rightEvidence = options.rightEvidence ?? identityEvidence(right);
+  const sharedSteamApp = left.mediaType === 'game' && right.mediaType === 'game' && Boolean(leftEvidence.steamAppId) && leftEvidence.steamAppId === rightEvidence.steamAppId;
+  return !sharedSteamApp && policy.gameInstallmentConflict(left.title, right.title, left.mediaType)
+    ? ['game installment'] : recordConflicts(left, right, { ...options, leftEvidence, rightEvidence, companion: true });
+};
 
 // Companion checks can establish a full storefront title without merging GL's
 // canonical editions or approving enrichment. Missing metadata is not a conflict.
@@ -40,6 +45,8 @@ function ownershipTitleKeys(item) {
   return policy.ownershipTitleKeys(item.title, item.mediaType);
 }
 
+const DEGRADABLE_CONTRADICTIONS = new Set(['Steam AppID', 'release year', 'developer', 'director', 'narrator', 'translator', 'abridgement', 'included issues']);
+
 function ambiguousMatches(items, barriers) {
   // Collapse repeated observations for this comparison only. Keep every row
   // when manual barriers exist, so duplicate purchases cannot hide a review.
@@ -48,9 +55,11 @@ function ambiguousMatches(items, barriers) {
     const { source, ...evidence } = identityEvidence(item);
     const keys = ownershipTitleKeys(item);
     const signature = barriers.size ? item.id : JSON.stringify({ keys, evidence });
-    unique.set(signature, { item, keys });
+    unique.set(signature, { item, evidence, keys });
   }
-  return policy.ambiguousWorks([...unique.values()].map(row => row.item), identityEvidence,
+  const entries = [...unique.values()];
+  if (entries.some((left, idx) => entries.slice(idx + 1).some(right => identityConflicts(left.item, right.item, { edition: true, companion: true, leftEvidence: left.evidence, rightEvidence: right.evidence }).some(reason => DEGRADABLE_CONTRADICTIONS.has(reason))))) return true;
+  return policy.ambiguousWorks(entries.map(row => row.item), identityEvidence,
     (left, right) => barriers.has(pairKey(left.id, right.id)));
 }
 
@@ -64,7 +73,8 @@ export function publicMatch(item, relationship='same-edition', reason='Exact nor
 
 function requestRecord(request) {
   return {title:request.title,mediaType:String(request.mediaType??'game').trim().toLowerCase(),normalizedTitle:titleKey(request.title),metadata:{
-    ...(request.identifiers??{}),authors:request.authors,language:request.language,edition:request.edition,series:request.series,run:request.run,volume:request.volume,issue:request.issue
+    ...(request.identifiers??{}),authors:request.authors,language:request.language,edition:request.edition,series:request.series,run:request.run,volume:request.volume,issue:request.issue,
+    publicationDate:request.publicationDate,developers:request.developers,directors:request.directors,narrators:request.narrators,translators:request.translators,abridgement:request.abridgement,containsIssues:request.containsIssues
   }};
 }
 
@@ -107,6 +117,7 @@ function* identityIndexSteps(items,context,{cacheImmutableRecords=false,beginSpa
     for(const alias of context.titleAliases?.[item.recordRef]?.titles??[])add(byAlias,`${item.mediaType}:${titleKey(alias)}`,entryItem);
     for(const isbn of identity.isbn)add(byIdentifier,`${item.mediaType}:isbn:${isbn}`,entryItem);
     if(identity.asin)add(byIdentifier,`${item.mediaType}:asin:${identity.asin}`,entryItem);
+    if(identity.steamAppId&&item.mediaType==='game')add(byIdentifier,`game:steam-app:${identity.steamAppId}`,entryItem);
     for(const work of identity.workIds)add(byBase,`${item.mediaType}:work:${work}`,entryItem);
   }
   const barriers=editionBarriers(context.manualMatchDecisions,context.editionSeparations);
@@ -161,9 +172,12 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
     yield;
     const query=requestRecord(request);const evidence=identityEvidence(query);const exclude=new Set(request.excludeProviders??[]);
     const titled=byTitle.get(`${query.mediaType}:${query.normalizedTitle}`)??[];
-    const identified=[...evidence.isbn.flatMap(isbn=>byIdentifier.get(`${query.mediaType}:isbn:${isbn}`)??[]),...(evidence.asin?byIdentifier.get(`${query.mediaType}:asin:${evidence.asin}`)??[]:[])]
-      .filter(item=>!exclude.has(item.provider));
-    const identifierRequired=evidence.isbn.length>0||Boolean(evidence.asin);
+    const identified=[
+      ...evidence.isbn.flatMap(isbn=>byIdentifier.get(`${query.mediaType}:isbn:${isbn}`)??[]),
+      ...(evidence.asin?byIdentifier.get(`${query.mediaType}:asin:${evidence.asin}`)??[]:[]),
+      ...(query.mediaType==='game'&&evidence.steamAppId?byIdentifier.get(`game:steam-app:${evidence.steamAppId}`)??[]:[])
+    ].filter(item=>!exclude.has(item.provider));
+    const identifierRequired=evidence.isbn.length>0||Boolean(evidence.asin)||query.mediaType==='game'&&Boolean(evidence.steamAppId);
     const bookTitle=['book','audiobook'].includes(query.mediaType);
     const acronym=query.mediaType==='game'?gameAcronymKey(query.title):'';
     const presented=[...byPresentation.get(query.mediaType+':'+presentationTitle(query.title,query.mediaType))??[],...(acronym?byPresentation.get('game:acronym:'+acronym)??[]:[])];
@@ -171,7 +185,8 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
     // homonym. Use title fallback when the imported copy lacks that identifier,
     // rather than making sparse title candidates override a validated hit.
     const anchors=[...new Set(identified.length?identified:presented)].filter(item=>!exclude.has(item.provider));
-    const compatible=anchors.filter(item=>!identityConflicts(query,item,{leftEvidence:evidence}).length);
+    const anchorConflicts=anchors.map(item=>({item,conflicts:identityConflicts(query,item,{leftEvidence:evidence})}));
+    const compatible=anchorConflicts.filter(entry=>!entry.conflicts.length).map(entry=>entry.item);
     // Repeat purchase rows often have distinct canonical IDs because enrichment
     // needs stronger edition evidence. Only real contradictions or review
     // barriers make an otherwise identical companion title ambiguous.
@@ -182,6 +197,15 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
       if(compatible.length && compatible.every(anchor=>negative.has([anchor.id,item.id].sort().join('\u0000'))))return;
       if(!exclude.has(item.provider)&&!exact.has(item.id))possible.set(item.id,publicMatch(item,relationship,reason,0.8));
     };
+    // High-reliability metadata contradictions (year, Steam AppID, developer,
+    // director, narrator, translator, abridgement, printing contents) prevent
+    // Owned and degrade identical-title matches to Possible for user review.
+    for(const {item,conflicts} of anchorConflicts){
+      if(!conflicts.length||conflicts.includes('game installment'))continue;
+      if(!conflicts.some(c=>DEGRADABLE_CONTRADICTIONS.has(c)))continue;
+      if(conflicts.some(c=>['media type','authors','run','unit','unitType'].includes(c)))continue;
+      candidate(item,'Matching title has conflicting evidence ('+conflicts.join(', ')+'); compare editions before purchasing.');
+    }
     for(const item of compatible){
       if(ambiguous){candidate(item,'Matching signals refer to multiple distinct editions or works.');continue;}
       if(!bookTitle&&!['game','software'].includes(query.mediaType)&&!identifierRequired&&!sameEditionEvidence(query,item)){
@@ -189,7 +213,8 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
         const reviewed=(graph.get(item.id)??[]).some(edge=>edge.decision==='same-edition'&&group?.providerItemIds.includes(edge.id));
         if(!reviewed){candidate(item,'Title identity needs an identifier, compatible creator evidence, or a reviewed same-edition relationship.');continue;}
       }
-      const reason=identified.includes(item)?'Matching validated edition identifier.':bookTitle
+      const steamMatched=query.mediaType==='game'&&Boolean(evidence.steamAppId)&&identified.includes(item)&&identityEvidence(item).steamAppId===evidence.steamAppId;
+      const reason=steamMatched?'Matching validated Steam AppID.':identified.includes(item)?'Matching validated edition identifier.':bookTitle
         ?'Matching full book title with no conflicting identity evidence.':'Exact normalized title with no conflicting edition evidence.';
       if(!exclude.has(item.provider))exact.set(item.id,publicMatch(item,'same-edition',reason));
       // Older inferred canonical groups cannot bypass companion identity rules.
@@ -207,7 +232,7 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
     }
     const related=[...titled,...(byBase.get(`${query.mediaType}:${evidence.candidateKey}`)??[]),...evidence.workIds.flatMap(work=>byBase.get(`${query.mediaType}:work:${work}`)??[])];
     for(const item of new Set(related)){
-      if(exact.has(item.id))continue;
+      if(exact.has(item.id)||possible.has(item.id))continue;
       const reason=relationshipReason(query,item);
       if(reason)candidate(item,reason);
     }

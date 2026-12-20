@@ -20,10 +20,10 @@ export const identityKey = (value) => {
   if (typeof value === 'string' && value.length <= 512) {
     const cached = identityKeyCache.get(value);
     if (cached !== undefined) return cached;
-    const computed = compact(value).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+    const computed = String(value).replace(/[\u2122\u2120\u00ae\u00a9]/gu, ' ').normalize('NFKC').replace(/\s+/gu, ' ').trim().slice(0, 500).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
     return identityKeyCache.set(value, computed);
   }
-  return compact(value).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+  return String(value ?? '').replace(/[\u2122\u2120\u00ae\u00a9]/gu, ' ').normalize('NFKC').replace(/\s+/gu, ' ').trim().slice(0, 500).toLocaleLowerCase().replace(/&/gu, ' and ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
 };
 
 export function validIsbn(value) {
@@ -68,6 +68,41 @@ export function titleIdentity(title, mediaType = 'book') {
   return canCache ? titleIdentityCache.set(cacheKey, result) : result;
 }
 
+const parseReleaseYear = (value) => {
+  if (value === undefined || value === null || value === '') return null;
+  const match = /(?:^|\D)((?:19|20)\d{2})(?:\D|$)/u.exec(String(value));
+  if (!match) return null;
+  const year = Number(match[1]);
+  return year >= 1900 && year <= 2100 ? year : null;
+};
+
+const parseIssueRangeSet = (value) => {
+  if (typeof value !== 'string') return '';
+  const cleaned = value.trim();
+  if (!cleaned || cleaned.length > 200 || !/^\d+(?:\s*[-–—]\s*\d+)?(?:\s*,\s*\d+(?:\s*[-–—]\s*\d+)?)*$/u.test(cleaned)) return '';
+  const numbers = new Set();
+  for (const part of cleaned.split(',')) {
+    const range = /^(\d+)\s*[-–—]\s*(\d+)$/u.exec(part.trim());
+    if (range) {
+      const start = Number(range[1]), end = Number(range[2]);
+      if (end < start || end - start > 1000) return '';
+      for (let n = start; n <= end; n++) numbers.add(n);
+    } else {
+      numbers.add(Number(part.trim()));
+    }
+    if (numbers.size > 1000) return '';
+  }
+  return numbers.size ? [...numbers].sort((a, b) => a - b).join(',') : '';
+};
+
+const normalizedAbridgement = (value) => {
+  const text = compact(value, 40).toLowerCase();
+  return text === 'abridged' || text === 'unabridged' ? text : '';
+};
+
+const EMPTY_LIST = Object.freeze([]);
+const optionalNames = (list, single) => list?.length ? names(list) : single ? names(single) : EMPTY_LIST;
+
 export function identityEvidence(item) {
   const metadata = item?.metadata ?? {};
   const google = metadata.enrichment?.googleBooks ?? {};
@@ -75,14 +110,33 @@ export function identityEvidence(item) {
   const local = metadata.enrichment?.localMetadata?.approved===true?metadata.enrichment.localMetadata:{};
   const parts = titleIdentity(item?.title, item?.mediaType);
   // Work-level Open Library ISBN lists must never identify the owned edition.
-  const isbn = names([...(names(metadata.isbn)), ...(names(metadata.isbns)), ...(names(google.isbn)),...names(local.isbn)]).map(validIsbn).filter(Boolean);
+  const hasIsbn = metadata.isbn || metadata.isbns?.length || google.isbn?.length || local.isbn?.length;
+  const isbn = hasIsbn ? [...new Set(names([...(names(metadata.isbn)), ...(names(metadata.isbns)), ...(names(google.isbn)),...names(local.isbn)]).map(validIsbn).filter(Boolean))] : EMPTY_LIST;
+  const explicitSteamAppId = metadata.steamAppId && /^\d{1,16}$/u.test(String(metadata.steamAppId)) ? String(metadata.steamAppId) : '';
+  const steamAppId = explicitSteamAppId
+    || (item?.provider === 'steam' && item?.mediaType === 'game' && !metadata.parentProviderItemId && item?.providerItemId && /^\d{1,16}$/u.test(String(item.providerItemId)) ? String(item.providerItemId) : '');
+  const rawYear = metadata.releaseYear ?? metadata.publicationYear ?? metadata.firstAired ?? metadata.publicationDate ?? google.publishedDate ?? local.publishedDate;
+  const releaseYear = rawYear ? parseReleaseYear(rawYear) : null;
+  const developers = optionalNames(metadata.developers, metadata.developer);
+  const directors = optionalNames(metadata.directors, metadata.director);
+  const narrators = optionalNames(metadata.narrators, metadata.narrator);
+  const translators = optionalNames(metadata.translators, metadata.translator);
+  const abridgement = metadata.abridgement ? normalizedAbridgement(metadata.abridgement) : '';
+  const containsIssues = (metadata.containsIssues ?? metadata.collects) ? parseIssueRangeSet(metadata.containsIssues ?? metadata.collects) : '';
   return {
-    isbn: [...new Set(isbn)],
+    isbn,
     asin: compact(metadata.asin || (item?.provider === 'kindle' ? item.providerItemId : ''), 32),
-    steamAppId: /^\d+$/u.test(String(metadata.steamAppId ?? '')) ? String(metadata.steamAppId) : '',
+    steamAppId,
     workIds: names([metadata.workId, open.workKey,local.workKey]),
     authors: names(policy.authorNames(metadata.authors?.length ? metadata.authors : google.authors?.length ? google.authors :local.authors?.length?local.authors:open.approved===true?open.authors:[],
       metadata.contributors?.length ? metadata.contributors : local.contributors)),
+    developers,
+    directors,
+    narrators,
+    translators,
+    abridgement,
+    releaseYear,
+    containsIssues,
     contributors: (Array.isArray(metadata.contributors)&&metadata.contributors.length ? metadata.contributors : local.contributors??[]).slice(0, 50).map((entry) => ({name: compact(entry?.name), role: compact(entry?.role, 80)})).filter((entry) => entry.name),
     language: compact(metadata.language || google.language||local.language, 80).toLowerCase(),
     publisher: compact(metadata.publisher || google.publisher||local.publisher),
@@ -102,13 +156,25 @@ export function identityConflicts(left, right, { edition = true, companion = fal
   if (left.mediaType !== right.mediaType) conflicts.push('media type');
   const authors = policy.authorRelation(a.authors, b.authors);
   if (authors === 'different') conflicts.push('authors');
-  const sharedEdition = a.isbn.length && overlap(a.isbn, b.isbn) || a.asin && a.asin === b.asin;
+  const sharedSteamApp = left.mediaType === 'game' && right.mediaType === 'game' && Boolean(a.steamAppId) && a.steamAppId === b.steamAppId;
+  const sharedEdition = a.isbn.length && overlap(a.isbn, b.isbn) || a.asin && a.asin === b.asin || sharedSteamApp;
   if (authors === 'variant' && !(companion && sharedEdition)) conflicts.push('author name variation');
+  if (left.mediaType === 'game' && right.mediaType === 'game' && a.steamAppId && b.steamAppId && a.steamAppId !== b.steamAppId) conflicts.push('Steam AppID');
   if (companion && left.metadata?.series && right.metadata?.series && a.series.length && b.series.length && !overlap(a.series.map(identityKey), b.series.map(identityKey))) conflicts.push('series');
   for (const key of ['language', 'run', 'unitType', 'unit']) {
     const normalize = key === 'unit' ? policy.unitKey : identityKey;
     if (a[key] && b[key] && normalize(a[key]) !== normalize(b[key])) conflicts.push(key);
   }
+  if (!sharedSteamApp && a.releaseYear !== null && b.releaseYear !== null) {
+    const tolerance = ['game', 'movie', 'tv'].includes(left.mediaType) ? 1 : ['book', 'audiobook'].includes(left.mediaType) ? 2 : 0;
+    if (Math.abs(a.releaseYear - b.releaseYear) > tolerance) conflicts.push('release year');
+  }
+  if (!sharedSteamApp && left.mediaType === 'game' && a.developers.length && b.developers.length && !overlap(a.developers.map(identityKey), b.developers.map(identityKey))) conflicts.push('developer');
+  if (['movie', 'tv'].includes(left.mediaType) && a.directors.length && b.directors.length && policy.authorRelation(a.directors, b.directors) === 'different') conflicts.push('director');
+  if (left.mediaType === 'audiobook' && a.narrators.length && b.narrators.length && policy.authorRelation(a.narrators, b.narrators) === 'different') conflicts.push('narrator');
+  if (['book', 'audiobook'].includes(left.mediaType) && a.translators.length && b.translators.length && policy.authorRelation(a.translators, b.translators) === 'different') conflicts.push('translator');
+  if (['book', 'audiobook'].includes(left.mediaType) && a.abridgement && b.abridgement && a.abridgement !== b.abridgement) conflicts.push('abridgement');
+  if (edition && left.mediaType === 'book' && a.containsIssues && b.containsIssues && a.containsIssues !== b.containsIssues) conflicts.push('included issues');
   if (edition && identityKey(a.edition) !== identityKey(b.edition) && (companion ? a.edition && b.edition : a.edition || b.edition)) conflicts.push('edition');
   if (edition) {
     if (companion && policy.revisionWordingConflict(left.title, right.title, left.mediaType)) conflicts.push('revision wording');
@@ -127,6 +193,7 @@ export function sameEditionEvidence(left, right) {
   const a = identityEvidence(left); const b = identityEvidence(right);
   if (a.isbn.length && overlap(a.isbn, b.isbn)) return 'shared validated ISBN';
   if (a.asin && a.asin === b.asin) return 'shared ASIN';
+  if (left.mediaType === 'game' && right.mediaType === 'game' && a.steamAppId && a.steamAppId === b.steamAppId) return 'shared validated Steam AppID';
   if (policy.presentationTitle(left.title, left.mediaType) !== policy.presentationTitle(right.title, right.mediaType)) return '';
   if (['game','software'].includes(left.mediaType)) return 'matching product title and compatible edition';
   if (policy.authorRelation(a.authors, b.authors) === 'same') return 'matching title and author';
