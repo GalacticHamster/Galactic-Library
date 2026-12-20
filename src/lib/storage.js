@@ -26,7 +26,8 @@ const sendRuntimeMessage = (message) => chrome.runtime.sendMessage(message);
 const client = createStorageClient(sendRuntimeMessage);
 export const compactStorage = createStorageClient(sendRuntimeMessage, { responseMode: 'delta' });
 export const {
-  getDatabase, getLibraryRevisionDigest, getCommittedLibraryView,
+  getDatabase, getLibraryRevisionDigest,
+  beginChunkedRead, readChunkedSlice, closeChunkedRead,
   beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
   restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
   saveKoboOwnershipAssumption,
@@ -47,6 +48,43 @@ export const {
   saveContentReview, confirmContentsSuggestions, removeContentReview,saveCoverageResolutions,saveCoverageReferenceDecision,
   getUiPreferences, saveUiPreferences, saveComicCoverageMerge, removeComicCoverageMerge, getShowEnrichmentActions, saveShowEnrichmentActions
 } = client;
+
+async function collectChunkedRead(api, kind, arg = null) {
+  const started = await api.beginChunkedRead(kind, arg);
+  if (started.inline) return { inline: true, payload: started.payload };
+  const chunks = [];
+  let finished = false;
+  try {
+    for (let index = 0; index < started.chunkCount; index++) {
+      const slice = await api.readChunkedSlice(started.readToken, index);
+      chunks.push(slice.chunk);
+      if (slice.done) { finished = true; break; }
+    }
+    return { inline: false, chunks };
+  } finally {
+    if (!finished) api.closeChunkedRead(started.readToken).catch(() => {});
+  }
+}
+
+export async function readCommittedLibraryView(api, diagnosticLookupId = null) {
+  const result = await collectChunkedRead(api, 'committedView', diagnosticLookupId);
+  return result.inline ? result.payload : JSON.parse(result.chunks.join(''));
+}
+
+export async function exportBackupBlobFromClient(api) {
+  const result = await collectChunkedRead(api, 'backupExport');
+  return result.inline
+    ? new Blob([JSON.stringify(result.payload, null, 2)], { type: 'application/json' })
+    : new Blob(result.chunks, { type: 'application/json' });
+}
+
+export function getCommittedLibraryView(diagnosticLookupId = null) {
+  return readCommittedLibraryView(client, diagnosticLookupId);
+}
+
+export function exportBackupBlob() {
+  return exportBackupBlobFromClient(client);
+}
 
 export function createBackup(database, preferences) {
   const validated = validateDatabase(database);

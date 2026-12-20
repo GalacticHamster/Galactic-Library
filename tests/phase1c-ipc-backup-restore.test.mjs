@@ -4,7 +4,7 @@ import '../shared/purchase-snapshot.js';
 import '../shared/purchase-sync.js';
 import { createStorageWriter } from '../src/background/storage-writer.js';
 import { createStorageMessageHandler } from '../src/background/storage-messages.js';
-import { createStorageClient, createBackup } from '../src/lib/storage.js';
+import { createStorageClient, createBackup, readCommittedLibraryView, exportBackupBlobFromClient } from '../src/lib/storage.js';
 import { applyMutationDelta, MUTATION_DELTA_FORMAT } from '../src/lib/mutation-delta.js';
 import { createEmptyDatabase, normalizeProviderItem, validateDatabase } from '../src/lib/models.js';
 import { equalDatabaseData } from '../src/lib/data-equality.js';
@@ -44,13 +44,14 @@ function seedDb(label = 'Seed') {
   return validateDatabase(db);
 }
 
-function makeBridge(writer) {
+function makeBridge(writer, senderOverrides = {}) {
   const runtime = { id: 'a'.repeat(32), getURL: () => 'chrome-extension://' + 'a'.repeat(32) + '/' };
   const handler = createStorageMessageHandler(writer, runtime);
   const messages = [];
+  const defaultSender = { id: runtime.id, tab: { id: 1 }, frameId: 0, documentId: 'doc-1', url: runtime.getURL() + 'options.html', ...senderOverrides };
   const sendMessage = (message) => new Promise((resolve) => {
     const reqBytes = new TextEncoder().encode(JSON.stringify(message)).length;
-    handler(message, { id: runtime.id, url: runtime.getURL() + 'options.html' }, (response) => {
+    handler(message, defaultSender, (response) => {
       const resBytes = new TextEncoder().encode(JSON.stringify(response)).length;
       messages.push({ operation: message.operation, responseMode: message.responseMode ?? 'full', reqBytes, resBytes });
       resolve(response);
@@ -223,4 +224,216 @@ test('Phase 1C compact delta responses shrink IPC payloads and match authoritati
   const legacy = await full.saveOwnershipPolicy({ allOwned: false });
   assert.equal(legacy.schemaVersion, initial.schemaVersion);
   assert.equal(legacy.ownershipPolicy.allOwned, false);
+});
+
+test('Phase 1C integrated acceptance: restore and chunked-read tokens enforce sender-context isolation and UTF-8 byte limits', async () => {
+  const initial = seedDb('Isolation');
+  const backupDb = seedDb('Target');
+  const backupJson = JSON.stringify(createBackup(backupDb));
+  const area = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(initial) });
+  const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+  const tabA = makeBridge(writer, { tab: { id: 10 }, documentId: 'doc-A' });
+  const tabB = makeBridge(writer, { tab: { id: 20 }, documentId: 'doc-B' });
+
+  // 1. Restore session opened by tabA cannot be appended, validated, committed, or aborted by tabB.
+  const session = await tabA.full.beginBackupRestore({ totalBytes: backupJson.length });
+  await assert.rejects(tabB.full.appendBackupRestoreChunk(session.restoreToken, 0, backupJson), /belongs to another page context/i);
+  await tabA.full.appendBackupRestoreChunk(session.restoreToken, 0, backupJson);
+  await assert.rejects(tabB.full.validateBackupRestore(session.restoreToken), /belongs to another page context/i);
+  await assert.rejects(tabB.full.commitBackupRestore(session.restoreToken), /belongs to another page context/i);
+  await assert.rejects(tabB.full.abortBackupRestore(session.restoreToken), /belongs to another page context/i);
+  // Original owner can still validate and abort cleanly.
+  const preview = await tabA.full.validateBackupRestore(session.restoreToken);
+  assert.equal(preview.itemCount, 3);
+  await tabA.full.abortBackupRestore(session.restoreToken);
+
+  // 2. Dense multi-byte UTF-8 chunk exceeding 4 MiB byte limit (even though char length < 4M) is rejected.
+  const utf8Session = await tabA.full.beginBackupRestore({ totalBytes: 5 * 1024 * 1024 });
+  const overLimitUtf8 = '😀'.repeat(1100000); // 2.2M UTF-16 code units, 4.4M UTF-8 bytes (> 4 MiB)
+  assert.ok(overLimitUtf8.length < 4 * 1024 * 1024);
+  await assert.rejects(tabA.full.appendBackupRestoreChunk(utf8Session.restoreToken, 0, overLimitUtf8), /exceeds its allowed size/i);
+  await tabA.full.abortBackupRestore(utf8Session.restoreToken);
+
+  // 3. bindBackupRestore streams dense multi-byte Unicode + emoji safely within strict UTF-8 byte bounds.
+  const unicodeDb = seedDb('Unicode 😀📚 日本語');
+  const unicodeJson = JSON.stringify(createBackup(unicodeDb));
+  const blob = new Blob([unicodeJson], { type: 'application/json' });
+  const listeners = {};
+  const input = { files: [blob], disabled: false, value: 'unicode.json', addEventListener(t, fn) { listeners[t] = fn; } };
+  const status = { textContent: '', setAttribute() {}, classList: { add() {}, remove() {} } };
+  const encoder = new TextEncoder();
+  const observedChunkBytes = [];
+  bindBackupRestore({
+    input,
+    status,
+    chunkedRestore: {
+      begin: tabA.full.beginBackupRestore,
+      append: async (token, index, chunk) => {
+        observedChunkBytes.push(encoder.encode(chunk).length);
+        return tabA.full.appendBackupRestoreChunk(token, index, chunk);
+      },
+      validate: tabA.full.validateBackupRestore,
+      commit: tabA.full.commitBackupRestore,
+      abort: tabA.full.abortBackupRestore,
+      getDigest: tabA.full.getLibraryRevisionDigest,
+      chunkBytes: 128
+    },
+    refresh: async () => {},
+    prompt: () => ({ result: Promise.resolve(true), cancel() {} }),
+    paint: async () => {}
+  });
+  await listeners.change();
+  assert.equal(status.textContent, 'Backup restored.');
+  assert.ok(observedChunkBytes.length > 5);
+  assert.ok(observedChunkBytes.every(b => b <= 128), `every chunk must be <= 128 UTF-8 bytes, got max ${Math.max(...observedChunkBytes)}`);
+  const restoredTitle = Object.values(area.values[DATABASE_STORAGE_KEY].providerItems).find(i => i.provider === 'humble').title;
+  assert.match(restoredTitle, /Unicode 😀📚 日本語/u);
+});
+
+test('Phase 1C integrated acceptance: chunked readCommittedLibraryView and exportBackupBlobFromClient handle inline and >4 MiB libraries with owner isolation', async () => {
+  // Small library: inline fast path (1 IPC call, no readToken).
+  const smallDb = seedDb('Small');
+  const smallArea = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(smallDb) });
+  const smallWriter = createStorageWriter(smallArea, Promise.resolve(), { cacheQuerySnapshots: true });
+  const smallTab = makeBridge(smallWriter, { tab: { id: 1 }, documentId: 'doc-small' });
+
+  const smallView = await readCommittedLibraryView(smallTab.full);
+  assert.ok(equalDatabaseData(smallView.database, smallDb));
+  assert.equal(smallTab.messages.filter(m => m.operation === 'readChunkedSlice').length, 0, 'small DB must use inline fast path');
+
+  const smallBlob = await exportBackupBlobFromClient(smallTab.full);
+  const parsedSmall = JSON.parse(await smallBlob.text());
+  assert.equal(typeof parsedSmall.exportedAt, 'string');
+  assert.ok(equalDatabaseData(parsedSmall.database, smallDb));
+
+  // Large library (> 4 MiB JSON): multi-chunk read path + owner isolation + clean close.
+  const largeDb = createEmptyDatabase();
+  const pad = 'A'.repeat(400);
+  for (let i = 0; i < 6500; i += 1) {
+    const item = normalizeProviderItem({
+      provider: 'humble',
+      providerItemId: `large-${i}`,
+      title: `Large Volume ${i} 日本語 ${pad}`,
+      mediaType: 'book',
+      ownership: 'owned',
+      metadata: { authors: ['Benchmark Author'] }
+    });
+    largeDb.providerItems[item.id] = item;
+  }
+  const validatedLarge = validateDatabase(largeDb);
+  const largeArea = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(validatedLarge) });
+  const largeWriter = createStorageWriter(largeArea, Promise.resolve(), { cacheQuerySnapshots: true });
+  const tabA = makeBridge(largeWriter, { tab: { id: 30 }, documentId: 'doc-large-A' });
+  const tabB = makeBridge(largeWriter, { tab: { id: 31 }, documentId: 'doc-large-B' });
+
+  // Owner isolation on staged readToken.
+  const staged = await tabA.full.beginChunkedRead('committedView', null);
+  assert.equal(staged.inline, false);
+  assert.ok(staged.chunkCount >= 2, `expected >= 2 chunks, got ${staged.chunkCount}`);
+  await assert.rejects(tabB.full.readChunkedSlice(staged.readToken, 0), /belongs to another page context/i);
+  await assert.rejects(tabB.full.closeChunkedRead(staged.readToken), /belongs to another page context/i);
+  await tabA.full.closeChunkedRead(staged.readToken);
+
+  // Full chunked readCommittedLibraryView round-trip.
+  tabA.messages.length = 0;
+  const largeView = await readCommittedLibraryView(tabA.full);
+  assert.equal(Object.keys(largeView.database.providerItems).length, 6500);
+  assert.ok(equalDatabaseData(largeView.database, validatedLarge));
+  const viewSlices = tabA.messages.filter(m => m.operation === 'readChunkedSlice');
+  assert.ok(viewSlices.length >= 2);
+  const maxViewMsg = Math.max(...tabA.messages.map(m => Math.max(m.reqBytes, m.resBytes)));
+  assert.ok(maxViewMsg < 5 * 1024 * 1024, `every chunked view message must be < 5 MiB (got ${maxViewMsg} B)`);
+
+  // Full chunked exportBackupBlobFromClient round-trip.
+  tabA.messages.length = 0;
+  const largeBlob = await exportBackupBlobFromClient(tabA.full);
+  const parsedLarge = JSON.parse(await largeBlob.text());
+  assert.equal(typeof parsedLarge.exportedAt, 'string');
+  assert.equal(Object.keys(parsedLarge.database.providerItems).length, 6500);
+  assert.ok(equalDatabaseData(parsedLarge.database, validatedLarge));
+  const maxExportMsg = Math.max(...tabA.messages.map(m => Math.max(m.reqBytes, m.resBytes)));
+  assert.ok(maxExportMsg < 5 * 1024 * 1024, `every chunked export message must be < 5 MiB (got ${maxExportMsg} B)`);
+});
+
+test('Phase 1C integrated acceptance: differential validation of skipFullValidation mutation paths matches oracle with 0 validation passes and falls back on external change', async () => {
+  const initial = seedDb('Diff');
+  const book = Object.values(initial.providerItems).find(i => i.provider === 'humble');
+  const koboBook = Object.values(initial.providerItems).find(i => i.provider === 'kobo');
+  const koboProfileId = initial.providers.kobo.activeProfileId;
+
+  const fastArea = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(initial) });
+  const oracleArea = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(initial) });
+  const fastWriter = createStorageWriter(fastArea, Promise.resolve(), { cacheQuerySnapshots: true });
+  const oracleWriter = createStorageWriter(oracleArea, Promise.resolve(), { cacheQuerySnapshots: false });
+
+  // Prime committed validation on fastWriter.
+  await fastWriter.getQueryDatabase();
+
+  const makeTiming = () => {
+    const spans = [];
+    return {
+      spans,
+      begin(name) { spans.push(name); return () => {}; },
+      span(name, fn) { spans.push(name); return fn(); }
+    };
+  };
+
+  const runOps = async (w, timing) => {
+    await w.execute('saveTitleAliases', [book.recordRef, ['Diff Alias One', 'Diff Alias Two']], timing);
+    const rev = await w.execute('saveOwnershipReview', [koboBook.recordRef, { ownership: 'owned', note: 'Verified receipt', evidenceDate: '2026-10-12', sourceUrl: '', expiresAt: null }, null], timing);
+    const revRef = rev.ownershipReviews[koboBook.recordRef].reviewRef;
+    await w.execute('removeOwnershipReview', [koboBook.recordRef, revRef], timing);
+    await w.execute('saveOwnershipCorrections', [
+      [{ recordRef: koboBook.recordRef, provider: 'kobo', profileId: koboProfileId, expectedReviewRef: null }],
+      { ownership: 'owned', note: 'Batch verified' }
+    ], timing);
+    await w.execute('saveReadingState', [koboBook.recordRef, { status: 'reading', progress: 40, downloaded: true, access: 'accessible' }, null], timing);
+    await w.execute('saveOwnershipPolicy', [{ allOwned: true }], timing);
+  };
+
+  const fastTiming = makeTiming();
+  await runOps(fastWriter, fastTiming);
+  assert.equal(fastTiming.spans.filter(s => s === 'read_validation').length, 0, 'fast skipFullValidation path must run 0 read validations');
+  assert.equal(fastTiming.spans.filter(s => s === 'persist_validation').length, 0, 'fast skipFullValidation path must run 0 persist validations');
+
+  await runOps(oracleWriter, makeTiming());
+  // Differential equivalence against fresh validateDatabase() (exact) and oracleWriter (ignoring per-run UUIDs/timestamps).
+  const revalidated = validateDatabase(structuredClone(fastArea.values[DATABASE_STORAGE_KEY]));
+  assert.ok(equalDatabaseData(fastArea.values[DATABASE_STORAGE_KEY], revalidated), 'skipFullValidation DB must equal validateDatabase(DB) identically');
+  const stripEphemeral = (db) => JSON.parse(JSON.stringify(db, (k, v) => ['reviewRef', 'revisionRef', 'updatedAt', 'accessCheckedAt', 'confirmedAt'].includes(k) ? '<ephemeral>' : v));
+  assert.deepEqual(stripEphemeral(fastArea.values[DATABASE_STORAGE_KEY]), stripEphemeral(oracleArea.values[DATABASE_STORAGE_KEY]), 'skipFullValidation DB must match fully validated oracle');
+
+  // Simulate external storage mutation: fastWriter must detect mismatch and fall back to full validation!
+  const external = structuredClone(fastArea.values[DATABASE_STORAGE_KEY]);
+  external.ownershipPolicy.allOwned = false;
+  fastArea.values[DATABASE_STORAGE_KEY] = external;
+  const extTiming = makeTiming();
+  await fastWriter.execute('saveTitleAliases', [book.recordRef, ['After External Change']], extTiming);
+  assert.ok(extTiming.spans.filter(s => s === 'read_validation').length >= 1, 'external storage change must trigger full read validation');
+  assert.equal(fastArea.values[DATABASE_STORAGE_KEY].ownershipPolicy.allOwned, false, 'external change must be preserved, not overwritten');
+});
+
+test('Phase 1C integrated acceptance: overlapping compact mutations preserve all independent updates without stale UI overwrites', async () => {
+  const initial = seedDb('Overlap');
+  const book = Object.values(initial.providerItems).find(i => i.provider === 'humble');
+  const koboBook = Object.values(initial.providerItems).find(i => i.provider === 'kobo');
+  const area = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(initial) });
+  const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+  await writer.getQueryDatabase();
+  const { compact } = makeBridge(writer);
+
+  let uiDb = structuredClone(initial);
+  const [r1, r2, r3] = await Promise.all([
+    compact.saveOwnershipPolicy({ allOwned: true }),
+    compact.saveTitleAliases(book.recordRef, ['Concurrent Alias']),
+    compact.saveReadingState(koboBook.recordRef, { status: 'completed', progress: 100, downloaded: true, access: 'accessible' }, null)
+  ]);
+  for (const res of [r1, r2, r3]) {
+    assert.equal(res.format, MUTATION_DELTA_FORMAT);
+    uiDb = applyMutationDelta(uiDb, res);
+  }
+  assert.ok(equalDatabaseData(uiDb, area.values[DATABASE_STORAGE_KEY]), 'applying overlapping compact deltas must converge identically to authoritative DB');
+  assert.equal(uiDb.ownershipPolicy.allOwned, true);
+  assert.deepEqual(uiDb.titleAliases[book.recordRef].titles, ['Concurrent Alias']);
+  assert.equal(uiDb.readingStates[koboBook.recordRef].status, 'completed');
 });

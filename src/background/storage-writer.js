@@ -38,7 +38,7 @@ import { contentsObservation } from '../lib/kindle-contents-observations.js';
 import { createEmptyDatabase, normalizeProviderItem, providerItemKey, rebuildCanonicalItems, validateDatabase, validateDatabaseAsync } from '../lib/models.js';
 import { STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from '../lib/storage-protocol.js';
 import { MUTATION_DELTA_FORMAT } from '../lib/mutation-delta.js';
-import { parseBackup, parseBackupPreferences } from '../lib/storage.js';
+import { parseBackup, parseBackupPreferences, createBackup } from '../lib/storage.js';
 import { validateProviderSnapshot } from '../lib/provider-snapshot.js';
 import { validateContentReview, CONTENTS_PARSER_VERSION } from '../lib/contents.js';
 import { identityConflicts, identityEvidence, editionEnrichmentConflicts } from '../lib/identity.js';
@@ -96,9 +96,13 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   let activeTiming = null;
   let activeOperation=null;
   let activeResponseMode='full';
+  let activeSenderContext=null;
   const MAX_BACKUP_BYTES=200*1024*1024;
   const RESTORE_SESSION_TTL_MS=10*60*1000;
+  const READ_SESSION_TTL_MS=2*60*1000;
   const restoreSessions=new Map();
+  const readSessions=new Map();
+  const utf8Encoder=new TextEncoder();
   const compactDatabaseResult=(validated,delta)=>activeResponseMode==='delta'?{format:MUTATION_DELTA_FORMAT,delta}:validated;
   const activity=(stage,details)=>diagnostics?.begin(stage,details)??(()=>{});
   const snapshotEvent=(reason,source,previousSnapshot=0)=>diagnostics?.event('snapshot_change',{reason,source,operation:activeOperation,epoch:querySnapshotEpoch,snapshot:committedSnapshotSequence(querySnapshot),previousSnapshot});
@@ -946,31 +950,35 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const now=Date.now();
     for(const [token,session]of restoreSessions)if(session.expiresAt<=now)restoreSessions.delete(token);
   }
-  function activeRestoreSession(token){
+  function activeRestoreSession(token,owner=activeSenderContext){
     pruneRestoreSessions();
     if(typeof token!=='string'||!restoreSessions.has(token))throw Error('Backup restore session expired or worker restarted. Select the backup again.');
-    return restoreSessions.get(token);
+    const session=restoreSessions.get(token);
+    if(session.owner!==null&&owner!==session.owner)throw Error('Backup restore session belongs to another page context.');
+    return session;
   }
-  async function beginBackupRestore(meta){
+  async function beginBackupRestore(meta,owner=activeSenderContext){
     if(replacementPending)throw Error('A library replacement is already in progress. Wait for it to finish.');
     if(!meta||typeof meta!=='object'||!Number.isInteger(meta.totalBytes)||meta.totalBytes<=0||meta.totalBytes>MAX_BACKUP_BYTES)throw Error('Choose a Galactic Library backup of 200 MiB or less.');
     if(meta.chunkCount!==undefined&&(!Number.isInteger(meta.chunkCount)||meta.chunkCount<1||meta.chunkCount>2000))throw Error('Invalid backup chunk count.');
     // Keep at most one staged backup in worker memory at a time.
     restoreSessions.clear();
     const restoreToken=crypto.randomUUID();
-    restoreSessions.set(restoreToken,{restoreToken,totalBytes:meta.totalBytes,chunkCount:meta.chunkCount??null,expectedIndex:0,receivedBytes:0,chunks:[],validated:null,expiresAt:Date.now()+RESTORE_SESSION_TTL_MS});
+    restoreSessions.set(restoreToken,{restoreToken,owner:owner??null,totalBytes:meta.totalBytes,chunkCount:meta.chunkCount??null,expectedIndex:0,receivedBytes:0,chunks:[],validated:null,expiresAt:Date.now()+RESTORE_SESSION_TTL_MS});
     return {restoreToken,maxChunkBytes:BACKUP_RESTORE_CHUNK_BYTES};
   }
-  async function appendBackupRestoreChunk(restoreToken,index,chunk){
-    const session=activeRestoreSession(restoreToken);
+  async function appendBackupRestoreChunk(restoreToken,index,chunk,owner=activeSenderContext){
+    const session=activeRestoreSession(restoreToken,owner);
     if(session.validated)throw Error('Backup has already been staged for validation.');
     if(!Number.isInteger(index)||index!==session.expectedIndex||session.expectedIndex>=2000||session.chunkCount!==null&&index>=session.chunkCount)throw Error('Backup chunk arrived out of order.');
-    if(typeof chunk!=='string'||chunk.length>BACKUP_RESTORE_CHUNK_BYTES||session.receivedBytes+chunk.length>MAX_BACKUP_BYTES)throw Error('Backup chunk exceeds its allowed size.');
-    session.chunks.push(chunk);session.expectedIndex++;session.receivedBytes+=chunk.length;session.expiresAt=Date.now()+RESTORE_SESSION_TTL_MS;
+    if(typeof chunk!=='string')throw Error('Backup chunk exceeds its allowed size.');
+    const byteLength=utf8Encoder.encode(chunk).length;
+    if(byteLength>BACKUP_RESTORE_CHUNK_BYTES||session.receivedBytes+byteLength>MAX_BACKUP_BYTES)throw Error('Backup chunk exceeds its allowed size.');
+    session.chunks.push(chunk);session.expectedIndex++;session.receivedBytes+=byteLength;session.expiresAt=Date.now()+RESTORE_SESSION_TTL_MS;
     return {restoreToken,index,receivedChunks:session.expectedIndex,totalChunks:session.chunkCount};
   }
-  async function validateBackupRestore(restoreToken){
-    const session=activeRestoreSession(restoreToken);
+  async function validateBackupRestore(restoreToken,owner=activeSenderContext){
+    const session=activeRestoreSession(restoreToken,owner);
     if(session.validated)return {valid:true,itemCount:Object.keys(session.validated.database.providerItems).length,profileCount:Object.keys(session.validated.database.providerProfiles).length,canonicalCount:Object.keys(session.validated.database.canonicalItems).length,exportedAt:session.validated.exportedAt};
     if(!session.expectedIndex||session.chunkCount!==null&&session.expectedIndex!==session.chunkCount){restoreSessions.delete(restoreToken);throw Error('Backup upload is incomplete.');}
     const rawText=session.chunks.join('');session.chunks=null;
@@ -984,8 +992,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }catch(error){restoreSessions.delete(restoreToken);throw error;}
   }
   async function commitBackupRestore(restoreToken,options={}){
-    const session=activeRestoreSession(restoreToken);
-    if(!session.validated)await validateBackupRestore(restoreToken);
+    const session=activeRestoreSession(restoreToken,activeSenderContext);
+    if(!session.validated)await validateBackupRestore(restoreToken,activeSenderContext);
     const {database,preferences}=session.validated;
     restoreSessions.delete(restoreToken);
     if(typeof options?.expectedDigest==='string'){
@@ -995,9 +1003,55 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const result=await commitValidatedRestore(database,preferences);
     return {restored:true,itemCount:Object.keys(result.providerItems).length,profileCount:Object.keys(result.providerProfiles).length,canonicalCount:Object.keys(result.canonicalItems).length};
   }
-  async function abortBackupRestore(restoreToken){
-    if(typeof restoreToken==='string')restoreSessions.delete(restoreToken);
+  async function abortBackupRestore(restoreToken,owner=activeSenderContext){
+    if(typeof restoreToken==='string'&&restoreSessions.has(restoreToken)){
+      const session=restoreSessions.get(restoreToken);
+      if(session.owner!==null&&owner!==session.owner)throw Error('Backup restore session belongs to another page context.');
+      restoreSessions.delete(restoreToken);
+    }
     return {aborted:true};
+  }
+  function pruneReadSessions(){
+    const now=Date.now();
+    for(const [token,session]of readSessions)if(session.expiresAt<=now)readSessions.delete(token);
+  }
+  async function beginChunkedRead(kind,arg=null,owner=activeSenderContext){
+    pruneReadSessions();
+    if(!['committedView','backupExport'].includes(kind))throw Error('Unsupported chunked read kind.');
+    const payload=kind==='committedView'
+      ?await getCommittedLibraryView(arg)
+      :createBackup(await getDatabase(),await getUiPreferences());
+    const json=JSON.stringify(payload);
+    // Small libraries (<= 2 MiB chars, guaranteed <= 6 MiB UTF-8 even for dense Unicode) return inline in one IPC round-trip.
+    const step=Math.floor(BACKUP_RESTORE_CHUNK_BYTES/2);
+    if(json.length<=step)return {inline:true,payload};
+    // Bound worker RAM to at most two concurrent chunked read buffers.
+    while(readSessions.size>=2){const oldest=readSessions.keys().next().value;readSessions.delete(oldest);}
+    const readToken=crypto.randomUUID();
+    const chunkCount=Math.ceil(json.length/step);
+    readSessions.set(readToken,{readToken,owner:owner??null,json,step,chunkCount,expiresAt:Date.now()+READ_SESSION_TTL_MS});
+    return {inline:false,readToken,totalChars:json.length,chunkCount,maxChunkBytes:step};
+  }
+  async function readChunkedSlice(readToken,index,owner=activeSenderContext){
+    pruneReadSessions();
+    if(typeof readToken!=='string'||!readSessions.has(readToken))throw Error('Chunked read session expired or worker restarted. Retry the operation.');
+    const session=readSessions.get(readToken);
+    if(session.owner!==null&&owner!==session.owner)throw Error('Chunked read session belongs to another page context.');
+    if(!Number.isInteger(index)||index<0||index>=session.chunkCount)throw Error('Chunked read index out of range.');
+    const offset=index*session.step;
+    const chunk=session.json.slice(offset,offset+session.step);
+    const done=index===session.chunkCount-1;
+    session.expiresAt=Date.now()+READ_SESSION_TTL_MS;
+    if(done)readSessions.delete(readToken);
+    return {chunk,index,done};
+  }
+  async function closeChunkedRead(readToken,owner=activeSenderContext){
+    if(typeof readToken==='string'&&readSessions.has(readToken)){
+      const session=readSessions.get(readToken);
+      if(session.owner!==null&&owner!==session.owner)throw Error('Chunked read session belongs to another page context.');
+      readSessions.delete(readToken);
+    }
+    return {closed:true};
   }
   async function importUnscopedProviderItems(provider, values, details, snapshot) {
     if (['nintendo', 'playstation', 'xbox'].includes(provider)) throw Error('Console imports require a confirmed account-bound scan.');
@@ -1767,7 +1821,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if(!titles.length)delete database.titleAliases[recordRef];
     else {
       database.titleAliases[recordRef]=validateTitleAliases({[recordRef]:{titles,note,updatedAt:new Date().toISOString()}})[recordRef];
-      if(Object.keys(database.titleAliases).length>500000)throw new Error('Too many alternate titles.');
+      if(Object.keys(database.titleAliases).length>50000)throw new Error('Too many title aliases.');
     }
     const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
     return compactDatabaseResult(saved,{titleAliases:{[recordRef]:saved.titleAliases[recordRef]??null}});
@@ -1782,7 +1836,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function saveOwnershipReview(ref,value,expected=null){
     const database=await getDatabase();currentOwnershipRecord(database,ref,expected);
     database.ownershipReviews[ref]=validateOwnershipReview({...value,source:'manual-confirmation',reviewRef:crypto.randomUUID(),confirmedAt:new Date().toISOString()});
-    if(Object.keys(database.ownershipReviews).length>500000)throw new Error('Too many ownership confirmations.');
+    if(Object.keys(database.ownershipReviews).length>100000)throw new Error('Too many ownership confirmations.');
     const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
     return compactDatabaseResult(saved,{ownershipReviews:{[ref]:saved.ownershipReviews[ref]}});
   }
@@ -1804,7 +1858,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (item.provider !== target.provider || item.profileId !== target.profileId) throw Error('A selected account changed. Reload before changing access.');
     }
     for (const target of targets) { if (review) database.ownershipReviews[target.recordRef] = { ...review, reviewRef: crypto.randomUUID() }; else delete database.ownershipReviews[target.recordRef]; }
-    if(Object.keys(database.ownershipReviews).length>500000)throw new Error('Too many ownership confirmations.');
+    if(Object.keys(database.ownershipReviews).length>100000)throw new Error('Too many ownership confirmations.');
     const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
     return compactDatabaseResult(saved,{ownershipReviews:Object.fromEntries(targets.map(t=>[t.recordRef,saved.ownershipReviews[t.recordRef]??null]))});
   }
@@ -2429,6 +2483,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
   const operations = {
     getLibraryRevisionDigest,
+    beginChunkedRead,readChunkedSlice,closeChunkedRead,
     beginBackupRestore,appendBackupRestoreChunk,validateBackupRestore,commitBackupRestore,abortBackupRestore,
     saveOwnershipPolicy,
     saveKoboOwnershipAssumption,
@@ -2449,15 +2504,16 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   let tail = Promise.resolve();
   let replacementPending = false;
 
-  async function runOperation(operation,values,responseMode='full'){
+  async function runOperation(operation,values,responseMode='full',senderContext=null){
     if(operation!=='checkKindleContentsRefreshItem')invalidateRefreshPreflight();
     const end=activity('operation',{operation});activeOperation=operation;
     activeResponseMode=responseMode==='delta'?'delta':'full';
+    activeSenderContext=senderContext??null;
     activeObservationRead=null;
     pendingScanCompletion=null;
     pendingAdmission=null;
     pendingIdentityCatalog=null;
-    try{await recoverObservations();return await operations[operation](...values);}finally{activeObservationRead=null;pendingScanCompletion=null;pendingAdmission=null;pendingIdentityCatalog=null;activeOperation=null;activeResponseMode='full';end();}
+    try{await recoverObservations();return await operations[operation](...values);}finally{activeObservationRead=null;pendingScanCompletion=null;pendingAdmission=null;pendingIdentityCatalog=null;activeOperation=null;activeResponseMode='full';activeSenderContext=null;end();}
   }
 
   function execute(operation, args = [], timing = null, options = {}) {
@@ -2473,18 +2529,25 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     try { values = structuredClone(args); }
     catch { return Promise.reject(new Error('Invalid Galactic Library storage arguments.')); }
     finally { captureEnd?.(); }
-    // Read-only views and worker-only backup staging do not block the writer queue.
-    // Mutations, commitBackupRestore, and authoritative reads retain queue order.
+    const senderContext=typeof options?.senderContext==='string'?options.senderContext:null;
+    // Read-only views and worker-only staging/chunked reads do not block the writer queue.
+    // Mutations, commitBackupRestore, backupExport, and authoritative reads retain queue order.
     if(operation==='getCommittedLibraryView')return getCommittedLibraryView(...values);
     if(operation==='getLibraryRevisionDigest')return getLibraryRevisionDigest();
-    if(['beginBackupRestore','appendBackupRestoreChunk','validateBackupRestore','abortBackupRestore'].includes(operation))return operations[operation](...values);
+    if(operation==='beginChunkedRead'&&values[0]==='committedView')return beginChunkedRead(values[0],values[1],senderContext);
+    if(operation==='readChunkedSlice')return readChunkedSlice(values[0],values[1],senderContext);
+    if(operation==='closeChunkedRead')return closeChunkedRead(values[0],senderContext);
+    if(operation==='beginBackupRestore')return beginBackupRestore(values[0],senderContext);
+    if(operation==='appendBackupRestoreChunk')return appendBackupRestoreChunk(values[0],values[1],values[2],senderContext);
+    if(operation==='validateBackupRestore')return validateBackupRestore(values[0],senderContext);
+    if(operation==='abortBackupRestore')return abortBackupRestore(values[0],senderContext);
     const responseMode=options?.responseMode==='delta'?'delta':'full';
     if(replacement)replacementPending=true;
     const queueEnd=timing?.begin('writer_queue');
     const result = tail.then(() => ready).then(timing ? async () => {
       queueEnd();activeTiming=timing;
-      try{return await runOperation(operation,values,responseMode);}catch(error){invalidateRefreshPreflight();throw error;}finally{activeTiming=null;}
-    } : async () => {try{return await runOperation(operation,values,responseMode);}catch(error){invalidateRefreshPreflight();throw error;}});
+      try{return await runOperation(operation,values,responseMode,senderContext);}catch(error){invalidateRefreshPreflight();throw error;}finally{activeTiming=null;}
+    } : async () => {try{return await runOperation(operation,values,responseMode,senderContext);}catch(error){invalidateRefreshPreflight();throw error;}});
     // A rejected operation never poisons the queue; later requests still run.
     tail = result.catch(() => { });
     return replacement ? result.finally(() => { replacementPending = false; }) : result;

@@ -8,7 +8,11 @@ export function createStorageMessageHandler(writer, runtime) {
       sendResponse({ ok: false, error: 'Library storage operations are accepted only from Galactic Library pages.' });
       return undefined;
     }
-    writer.execute(request.operation, request.args, null, request.responseMode ? { responseMode: request.responseMode } : undefined)
+    const senderContext = JSON.stringify([sender.id ?? '', sender.tab?.id ?? -1, sender.frameId ?? -1, sender.documentId ?? '', sender.url ?? '']);
+    writer.execute(request.operation, request.args, null, {
+      ...(request.responseMode ? { responseMode: request.responseMode } : {}),
+      senderContext
+    })
       .then((result) => sendResponse({ ok: true, result }))
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     // Keep the response channel open until this queued operation commits.

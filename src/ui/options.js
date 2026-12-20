@@ -52,7 +52,7 @@ import {saveOwnershipReview,removeOwnershipReview,saveOwnershipCorrections,impor
 import {createEnrichmentWorkbench} from './enrichment-workbench.js';
 import {bookReviewCounts,receiptReviewCounts} from './review-status.js';
 import {applyReviewedEnrichments,dismissEnrichmentReviews,undoEnrichmentSelections} from '../lib/storage.js';
-import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
+import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
 import { DATABASE_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY } from '../lib/constants.js';
 import {OBSERVATION_KEY,OBSERVATION_HEAD_KEY} from '../lib/observation-overlays.js';
 import { findDuplicateCandidates } from '../lib/duplicate-review.js';
@@ -949,7 +949,7 @@ async function refreshView(context,diagnosticLookupId = null) {
 const libraryLoader=createLibraryLoader({panel:document.querySelector('#library-load-status'),message:document.querySelector('#library-load-status span'),retry:document.querySelector('#retry-library-load'),content:document.querySelector('#library-section'),load:refreshView});
 const refresh=(...args)=>libraryLoader.refresh(...args);
 
-const backupExporter=createBackupExporter({button:document.querySelector('#export'),status:backupStatus,read:async()=>({database:await getDatabase(),preferences:await getUiPreferences()}),prepare:value=>createBackup(value.database,value.preferences),canStart:()=>!backupRestore.saving&&!clearOperation.busy});
+const backupExporter=createBackupExporter({button:document.querySelector('#export'),status:backupStatus,readBlob:()=>exportBackupBlob(),canStart:()=>!backupRestore.saving&&!clearOperation.busy});
 const exportCurrentBackup=()=>backupExporter.run();
 document.querySelector('#export').addEventListener('click',()=>exportCurrentBackup().catch(()=>{}));
 

@@ -7,7 +7,7 @@ export function handoffDownload(blob,filename){
   try{link.click();}finally{link.remove();URL.revokeObjectURL(url);}
 }
 
-export function createBackupExporter({button,status,read,prepare=createBackup,serialize=value=>JSON.stringify(value,null,2),download=handoffDownload,paint,canStart=()=>true}){
+export function createBackupExporter({button,status,read,readBlob=null,prepare=createBackup,serialize=value=>JSON.stringify(value,null,2),download=handoffDownload,paint,canStart=()=>true}){
   const label=button.textContent;
   const operation=createOperation({id:'backup-export',name:'Preparing export...',status,controls:[button],paint,changed:state=>{
     button.textContent=['starting','running'].includes(state.state)?'Preparing export...':label;
@@ -15,11 +15,17 @@ export function createBackupExporter({button,status,read,prepare=createBackup,se
   function run(){
     if(!operation.busy&&!canStart())return Promise.reject(Error('Wait for the library replacement to finish before exporting.'));
     return operation.run(async context=>{
-      const snapshot=await read();
-      await context.phase('Validating backup for export...');
-      const backup=prepare(snapshot);
-      await context.phase('Preparing backup file...');
-      const blob=new Blob([serialize(backup)],{type:'application/json'});
+      let blob;
+      if(readBlob){
+        await context.phase('Preparing backup file...');
+        blob=await readBlob(context);
+      }else{
+        const snapshot=await read();
+        await context.phase('Validating backup for export...');
+        const backup=prepare(snapshot);
+        await context.phase('Preparing backup file...');
+        blob=new Blob([serialize(backup)],{type:'application/json'});
+      }
       await context.phase('Handing backup download to your browser...');
       await download(blob,'galactic-library-backup-v1.json');
       return {handedToBrowser:true};

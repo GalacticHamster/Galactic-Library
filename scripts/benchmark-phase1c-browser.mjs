@@ -25,7 +25,7 @@ const files = new Map(release.files);
 files.set('phase1c-bench.html', Buffer.from('<!doctype html><html><head><meta charset="utf-8"><title>GL Phase 1C IPC Bench</title></head><body><script type="module" src="phase1c-bench.js"></script></body></html>'));
 files.set('phase1c-bench.js', Buffer.from(`
 import { createEmptyDatabase, normalizeProviderItem, rebuildCanonicalItems } from './src/lib/models.js';
-import { createStorageClient, createBackup, BACKUP_RESTORE_CHUNK_BYTES } from './src/lib/storage.js';
+import { createStorageClient, createBackup, readCommittedLibraryView, exportBackupBlobFromClient, BACKUP_RESTORE_CHUNK_BYTES } from './src/lib/storage.js';
 import { applyMutationDelta, MUTATION_DELTA_FORMAT } from './src/lib/mutation-delta.js';
 
 const PROVIDERS = ['steam','gog','epic','kindle','kobo','audible','fanatical','humble','amazon-video','fandango-at-home'];
@@ -116,6 +116,27 @@ globalThis.__p1c = {
     const afterDigest = await fullClient.getLibraryRevisionDigest();
     if (afterDigest.itemCount !== size) throw Error('Post-mutation digest itemCount mismatch');
 
+    // 4. Chunked readCommittedLibraryView over real chrome.runtime.sendMessage.
+    ipcLog = [];
+    const vr0 = performance.now();
+    const committedView = await readCommittedLibraryView(fullClient);
+    const viewReadMs = +(performance.now() - vr0).toFixed(1);
+    if (Object.keys(committedView.database.providerItems).length !== size) throw Error('Chunked readCommittedLibraryView itemCount mismatch');
+    const viewMessages = ipcLog.slice();
+    const viewMaxResBytes = Math.max(...viewMessages.map(m => m.resBytes));
+
+    // 5. Chunked exportBackupBlobFromClient over real chrome.runtime.sendMessage.
+    ipcLog = [];
+    const ex0 = performance.now();
+    const exportedBlob = await exportBackupBlobFromClient(fullClient);
+    const exportMs = +(performance.now() - ex0).toFixed(1);
+    const exportMessages = ipcLog.slice();
+    const exportMaxResBytes = Math.max(...exportMessages.map(m => m.resBytes));
+    const parsedExport = JSON.parse(await exportedBlob.text());
+    if (Object.keys(parsedExport.database.providerItems).length !== size || parsedExport.database.ownershipPolicy.allOwned !== true) {
+      throw Error('Chunked backup export verification mismatch');
+    }
+
     return {
       size,
       backupBytes,
@@ -138,6 +159,21 @@ globalThis.__p1c = {
         maxReqBytes: mutMaxReqBytes,
         maxResBytes: mutMaxResBytes,
         under16MiB: mutMaxReqBytes <= 16 * 1024 * 1024 && mutMaxResBytes <= 16 * 1024 * 1024
+      },
+      chunkedViewRead: {
+        ms: viewReadMs,
+        chunks: viewMessages.filter(m => m.operation === 'readChunkedSlice').length,
+        messageCount: viewMessages.length,
+        maxResBytes: viewMaxResBytes,
+        under16MiB: viewMaxResBytes <= 16 * 1024 * 1024
+      },
+      chunkedBackupExport: {
+        ms: exportMs,
+        blobBytes: exportedBlob.size,
+        chunks: exportMessages.filter(m => m.operation === 'readChunkedSlice').length,
+        messageCount: exportMessages.length,
+        maxResBytes: exportMaxResBytes,
+        under16MiB: exportMaxResBytes <= 16 * 1024 * 1024
       },
       heapMb: heapMb()
     };
@@ -174,7 +210,39 @@ try {
   await mkdir(profile);
   const extDir = join(temporary, 'extension');
   await mkdir(extDir);
-  let evalPage;
+  let evalPage, verifyOptionsUi;
+  const optionsCheckScript = `
+    const t0 = performance.now();
+    const deadline = t0 + 180000;
+    while (performance.now() < deadline) {
+      const loadStatus = document.getElementById('library-load-status');
+      const items = document.querySelectorAll('#library-items > li');
+      const summary = document.getElementById('library-summary')?.textContent?.trim() ?? '';
+      if (loadStatus?.hidden && items.length > 0 && summary.length > 0) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    const loadMs = +(performance.now() - t0).toFixed(1);
+    const loadHidden = Boolean(document.getElementById('library-load-status')?.hidden);
+    const initialCards = document.querySelectorAll('#library-items > li').length;
+    const initialSummary = document.getElementById('library-summary')?.textContent?.trim() ?? '';
+    if (!loadHidden || initialCards === 0) throw Error('Options UI failed to load: ' + JSON.stringify({ loadHidden, initialCards, initialSummary }));
+    // Exercise real search input filtering.
+    const search = document.getElementById('search');
+    const s0 = performance.now();
+    search.value = 'Shadow';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const searchDeadline = performance.now() + 60000;
+    let filteredSummary = initialSummary;
+    while (performance.now() < searchDeadline) {
+      filteredSummary = document.getElementById('library-summary')?.textContent?.trim() ?? '';
+      if (filteredSummary !== initialSummary && filteredSummary.length > 0) break;
+      await new Promise(r => setTimeout(r, 50));
+    }
+    const searchMs = +(performance.now() - s0).toFixed(1);
+    const filteredCards = document.querySelectorAll('#library-items > li').length;
+    if (filteredSummary === initialSummary) throw Error('Options UI search did not update summary: ' + initialSummary);
+    return { loadMs, initialCards, initialSummary, searchMs, filteredCards, filteredSummary };
+  `;
   if (firefox) {
     const xpi = join(temporary, 'gl.xpi');
     const { runtimeZip } = await import('./release.mjs');
@@ -195,13 +263,27 @@ try {
     await driver.send('Addon:Install', { path: xpi, temporary: true });
     await driver.send('Marionette:SetContext', { value: 'chrome' });
     const urlRes = await driver.send('WebDriver:ExecuteScript', { script: 'return WebExtensionPolicy.getByID(arguments[0]).getURL("phase1c-bench.html");', args: ['galactic-library@galactichamster.com'], newSandbox: true });
+    const optionsUrlRes = await driver.send('WebDriver:ExecuteScript', { script: 'return WebExtensionPolicy.getByID(arguments[0]).getURL("options.html");', args: ['galactic-library@galactichamster.com'], newSandbox: true });
     await driver.send('Marionette:SetContext', { value: 'content' });
     await driver.send('WebDriver:Navigate', { url: urlRes.value ?? urlRes });
+    const benchHandle = (await driver.send('WebDriver:GetWindowHandle', {})).value;
     evalPage = async (code) => {
       const r = await driver.send('WebDriver:ExecuteAsyncScript', { script: '(async()=>{' + code + '})().then(arguments[arguments.length-1],e=>arguments[arguments.length-1]({__err:String(e.message??e)}));', args: [], newSandbox: false });
       const v = r.value ?? r;
       if (v && typeof v === 'object' && v.__err) throw Error(v.__err);
       return v;
+    };
+    verifyOptionsUi = async () => {
+      const nw = await driver.send('WebDriver:NewWindow', { type: 'tab' });
+      const optHandle = nw.handle ?? nw.value?.handle;
+      await driver.send('WebDriver:SwitchToWindow', { handle: optHandle });
+      try {
+        await driver.send('WebDriver:Navigate', { url: optionsUrlRes.value ?? optionsUrlRes });
+        return await evalPage(optionsCheckScript);
+      } finally {
+        await driver.send('WebDriver:CloseWindow', {});
+        await driver.send('WebDriver:SwitchToWindow', { handle: benchHandle });
+      }
     };
   } else {
     for (const [rel, buf] of files) {
@@ -216,12 +298,31 @@ try {
     driver = chromePipe(child, { timeoutMs: 300000 });
     const installed = await driver.send('Extensions.loadUnpacked', { path: extDir });
     const url = `chrome-extension://${installed.id}/phase1c-bench.html`;
+    const optionsUrl = `chrome-extension://${installed.id}/options.html`;
     const target = await driver.send('Target.createTarget', { url });
     const { sessionId } = await driver.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
     evalPage = async (code) => {
       const r = await driver.send('Runtime.evaluate', { expression: '(async()=>{' + code + '})()', awaitPromise: true, returnByValue: true }, sessionId);
       if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
       return r.result.value;
+    };
+    verifyOptionsUi = async () => {
+      const optTarget = await driver.send('Target.createTarget', { url: optionsUrl });
+      const { sessionId: optSession } = await driver.send('Target.attachToTarget', { targetId: optTarget.targetId, flatten: true });
+      try {
+        for (let i = 0; i < 100; i++) {
+          try {
+            const ready = await driver.send('Runtime.evaluate', { expression: 'location.pathname.endsWith("/options.html") && Boolean(document.getElementById("library-load-status"))', returnByValue: true }, optSession);
+            if (ready?.result?.value === true) break;
+          } catch {}
+          await pause(100);
+        }
+        const r = await driver.send('Runtime.evaluate', { expression: '(async()=>{' + optionsCheckScript + '})()', awaitPromise: true, returnByValue: true }, optSession);
+        if (r.exceptionDetails) throw Error(JSON.stringify(r.exceptionDetails).slice(0, 600));
+        return r.result.value;
+      } finally {
+        await driver.send('Target.closeTarget', { targetId: optTarget.targetId });
+      }
     };
   }
 
@@ -233,8 +334,12 @@ try {
   const bySize = [];
   for (const size of sizes) {
     const res = await evalPage(`return await globalThis.__p1c.runSize(${size});`);
+    if (size >= 50000 || args.includes('--ui')) {
+      res.optionsUi = await verifyOptionsUi();
+    }
     bySize.push(res);
-    console.log(`[${firefox ? 'Firefox' : 'Chrome'}] ${size}: backup=${res.backupMiB}MiB chunks=${res.restore.chunks} restore=${res.restore.totalMs}ms (val=${res.restore.validateMs}ms commit=${res.restore.commitMs}ms) maxReq=${(res.restore.maxReqBytes / (1024 * 1024)).toFixed(2)}MiB policy=${res.compactMutations.policyMs}ms reading=${res.compactMutations.readingMs}ms mutMaxRes=${res.compactMutations.maxResBytes}B`);
+    const uiNote = res.optionsUi ? ` uiLoad=${res.optionsUi.loadMs}ms search=${res.optionsUi.searchMs}ms` : '';
+    console.log(`[${firefox ? 'Firefox' : 'Chrome'}] ${size}: backup=${res.backupMiB}MiB restore=${res.restore.totalMs}ms viewRead=${res.chunkedViewRead.ms}ms(${res.chunkedViewRead.chunks}ch) export=${res.chunkedBackupExport.ms}ms(${res.chunkedBackupExport.chunks}ch) maxMsg=${(Math.max(res.restore.maxReqBytes, res.chunkedViewRead.maxResBytes, res.chunkedBackupExport.maxResBytes) / (1024 * 1024)).toFixed(2)}MiB${uiNote}`);
   }
   const negativeControls = await evalPage('return await globalThis.__p1c.negativeControls();');
   assert.deepEqual(negativeControls, { malformedRejected: true, staleRejected: true, abortedRejected: true, unchanged: true });

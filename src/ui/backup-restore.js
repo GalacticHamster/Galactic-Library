@@ -8,8 +8,25 @@ export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CL
 
 const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 const DEFAULT_CHUNK_CHARS = 4 * 1024 * 1024;
+const utf8Encoder = new TextEncoder();
 
-async function streamFileChunks(file, maxChars, onChunk, isCancelled) {
+function takeUtf8BoundedPrefix(buffer, maxBytes) {
+  let end = Math.min(buffer.length, maxBytes);
+  // Fast path: if worst-case UTF-8 expansion (3 bytes/code unit) fits, skip encoding.
+  if (end * 3 > maxBytes) {
+    while (end > 1 && utf8Encoder.encode(buffer.slice(0, end)).length > maxBytes) {
+      end = Math.max(1, Math.floor(end * 0.75));
+    }
+  }
+  // Avoid splitting a UTF-16 surrogate pair across chunk boundaries.
+  if (end < buffer.length && end > 1) {
+    const code = buffer.charCodeAt(end - 1);
+    if (code >= 0xd800 && code <= 0xdbff) end--;
+  }
+  return end;
+}
+
+async function streamFileChunks(file, maxBytes, onChunk, isCancelled) {
   if (typeof file.stream === 'function' && typeof TextDecoderStream === 'function') {
     const reader = file.stream().pipeThrough(new TextDecoderStream('utf-8')).getReader();
     let buffer = '';
@@ -20,27 +37,38 @@ async function streamFileChunks(file, maxChars, onChunk, isCancelled) {
         const { done, value } = await reader.read();
         if (done) break;
         buffer += value;
-        while (buffer.length >= maxChars) {
-          const piece = buffer.slice(0, maxChars);
-          buffer = buffer.slice(maxChars);
+        while (buffer.length >= maxBytes || (buffer.length * 3 > maxBytes && utf8Encoder.encode(buffer).length >= maxBytes)) {
+          const cut = takeUtf8BoundedPrefix(buffer, maxBytes);
+          const piece = buffer.slice(0, cut);
+          buffer = buffer.slice(cut);
           await onChunk(index++, piece);
           if (isCancelled()) return false;
         }
       }
       if (buffer.length || index === 0) {
-        await onChunk(index++, buffer);
+        let rest = buffer;
+        while (rest.length) {
+          const cut = takeUtf8BoundedPrefix(rest, maxBytes);
+          await onChunk(index++, rest.slice(0, cut));
+          rest = rest.slice(cut);
+          if (isCancelled()) return false;
+        }
+        if (index === 0) await onChunk(0, '');
       }
       return true;
     } finally {
       reader.cancel().catch(() => {});
     }
   }
-  const text = await file.text();
+  let rest = await file.text();
   if (isCancelled()) return false;
-  for (let index = 0, offset = 0; offset < text.length || index === 0; index++, offset += maxChars) {
-    await onChunk(index, text.slice(offset, offset + maxChars));
+  let index = 0;
+  do {
+    const cut = rest.length ? takeUtf8BoundedPrefix(rest, maxBytes) : 0;
+    await onChunk(index++, rest.slice(0, cut));
+    rest = rest.slice(cut);
     if (isCancelled()) return false;
-  }
+  } while (rest.length);
   return true;
 }
 
