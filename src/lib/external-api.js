@@ -50,6 +50,13 @@ function validMatchRequest(item) {
     && item.title.length <= 500;
 }
 
+// MATCH_ITEMS v1 fields. Other keys are ignored rather than rejected (older
+// companions may send extras), and are not passed to the matcher, so they
+// cannot change v1 results. Release years, other creators and Steam AppIDs
+// are not part of v1.
+const MATCH_REQUEST_FIELDS = ['requestId', 'title', 'mediaType', 'identifiers', 'authors', 'language', 'edition', 'series', 'run', 'volume', 'issue', 'contents', 'contentsComplete', 'excludeProviders'];
+const matchRequestItems = items => items.map(item => Object.fromEntries(MATCH_REQUEST_FIELDS.filter(key => item[key] !== undefined).map(key => [key, item[key]])));
+
 /** A deliberately narrow, JSON-only API for an explicitly allow-listed
  * companion extension. It never exposes the raw Galactic Library database. */
 const FALLBACK_APP_VERSION = '1.1.0';
@@ -72,7 +79,7 @@ export function handleExternalApiRequest(database, request, options) {
   }
   if (request.type !== 'MATCH_ITEMS') return { ok: false, error: 'Unsupported Galactic Library API request.' };
   const invalid=invalidMatchRequest(request);if(invalid)return invalid;
-  return { ok: true, apiVersion: EXTERNAL_API_VERSION, results: matchItems(database.providerItems, request.items, database).map(companionResult) };
+  return { ok: true, apiVersion: EXTERNAL_API_VERSION, results: matchItems(database.providerItems, matchRequestItems(request.items), database).map(companionResult) };
 }
 function invalidMatchRequest(request){
   if (request.apiVersion !== EXTERNAL_API_VERSION) return { ok: false, error: `Unsupported Galactic Library API version: ${request.apiVersion ?? '(missing)'}.` };
@@ -85,6 +92,6 @@ function invalidMatchRequest(request){
 export async function handleExternalApiRequestAsync(database,request,options){
   if(request?.type!=='MATCH_ITEMS')return handleExternalApiRequest(database,request,options);
   const invalid=invalidMatchRequest(request);if(invalid)return invalid;
-  const results=await matchItemsAsync(database.providerItems,request.items,database,options);
+  const results=await matchItemsAsync(database.providerItems,matchRequestItems(request.items),database,options);
   return {ok:true,apiVersion:EXTERNAL_API_VERSION,results:results.map(companionResult)};
 }

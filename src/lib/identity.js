@@ -165,7 +165,9 @@ export function identityConflicts(left, right, { edition = true, companion = fal
     const normalize = key === 'unit' ? policy.unitKey : identityKey;
     if (a[key] && b[key] && normalize(a[key]) !== normalize(b[key])) conflicts.push(key);
   }
-  if (!sharedSteamApp && a.releaseYear !== null && b.releaseYear !== null) {
+  // Provider dates describe a printing, port or regional release; a shared validated edition
+  // identifier (ISBN, ASIN or Steam AppID) already identifies the product, so dates cannot split it.
+  if (!sharedEdition && a.releaseYear !== null && b.releaseYear !== null) {
     const tolerance = ['game', 'movie', 'tv'].includes(left.mediaType) ? 1 : ['book', 'audiobook'].includes(left.mediaType) ? 2 : 0;
     if (Math.abs(a.releaseYear - b.releaseYear) > tolerance) conflicts.push('release year');
   }

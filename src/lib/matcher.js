@@ -57,8 +57,11 @@ function ambiguousMatches(items, barriers) {
     const signature = barriers.size ? item.id : JSON.stringify({ keys, evidence });
     unique.set(signature, { item, evidence, keys });
   }
+  // Year, Steam ID, narrator or printing differences between two saved copies do not by themselves
+  // make an offer ambiguous: they usually describe two owned releases, and treating them as distinct
+  // same-titled works is homonym policy. Contradictions between the offer and a saved record are
+  // handled per candidate in matchItemsSteps.
   const entries = [...unique.values()];
-  if (entries.some((left, idx) => entries.slice(idx + 1).some(right => identityConflicts(left.item, right.item, { edition: true, companion: true, leftEvidence: left.evidence, rightEvidence: right.evidence }).some(reason => DEGRADABLE_CONTRADICTIONS.has(reason))))) return true;
   return policy.ambiguousWorks(entries.map(row => row.item), identityEvidence,
     (left, right) => barriers.has(pairKey(left.id, right.id)));
 }

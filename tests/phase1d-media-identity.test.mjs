@@ -102,11 +102,27 @@ test('S4: reliable contradictions degrade to Possible (never Owned) while missin
   assert.equal(doom16.possibleMatches.length, 1);
   assert.match(doom16.possibleMatches[0].reason, /release year/u);
 
-  // Library ambiguity: owning both Doom (1993) and Doom (2016) makes undated offer Possible.
+  // Owning both Doom (1993) and Doom (2016): an undated offer is owned under either reading.
+  // Differences between two saved copies alone are not a reason to downgrade (homonym policy is deferred).
   const doom16Lib = normalizeProviderItem({ provider: 'steam', providerItemId: '379720', title: 'Doom', mediaType: 'game', ownership: 'owned', metadata: { publicationDate: '2016', developers: ['id Software'] } });
   const undated = matchItems({ [doom93.id]: doom93, [doom16Lib.id]: doom16Lib }, [{ title: 'Doom', mediaType: 'game' }])[0];
-  assert.equal(undated.owned, false);
-  assert.equal(undated.possibleMatches.length, 2);
+  assert.equal(undated.owned, true);
+  assert.equal(undated.matches.length, 2);
+  // A dated offer still separates them: the 2016 offer owns the 2016 copy and only flags the 1993 one.
+  const dated = matchItems({ [doom93.id]: doom93, [doom16Lib.id]: doom16Lib }, [{ title: 'Doom', mediaType: 'game', publicationDate: '2016' }])[0];
+  assert.equal(dated.owned, true);
+  assert.equal(dated.matches.length, 1);
+  assert.equal(dated.possibleMatches.length, 1);
+  assert.match(dated.possibleMatches[0].reason, /release year/u);
+
+  // Two copies sharing a validated ISBN with differing provider dates (printing or digital release)
+  // remain one owned edition, as in 1.1.0.
+  const kindleCopy = normalizeProviderItem({ provider: 'kindle', providerItemId: 'B000000001', title: 'Synthetic Novel', mediaType: 'book', ownership: 'owned', metadata: { authors: ['Synthetic Author'], isbn: '9780306406157', publicationDate: '2012-05-01' } });
+  const humbleCopy = normalizeProviderItem({ provider: 'humble', providerItemId: 'p1:product:n1', title: 'Synthetic Novel', mediaType: 'book', ownership: 'owned', metadata: { authors: ['Synthetic Author'], isbn: '9780306406157', publicationDate: '2016' } });
+  const copies = { [kindleCopy.id]: kindleCopy, [humbleCopy.id]: humbleCopy };
+  assert.equal(Object.keys(rebuildCanonicalItems(copies)).length, 1);
+  assert.equal(matchItems(copies, [{ title: 'Synthetic Novel', mediaType: 'book', identifiers: { isbn: '9780306406157' } }])[0].owned, true);
+  assert.equal(matchItems(copies, [{ title: 'Synthetic Novel', mediaType: 'book', authors: ['Synthetic Author'] }])[0].owned, true);
 
   // Same release year within 1 yr tolerance stays Owned.
   const withinTol = matchItems({ [doom93.id]: doom93 }, [{ title: 'Doom', mediaType: 'game', publicationDate: '1994', developers: ['id Software'] }])[0];
@@ -152,4 +168,18 @@ test('S4: reliable contradictions degrade to Possible (never Owned) while missin
   const movieA = { title: 'Dune', mediaType: 'movie', metadata: { directors: ['David Lynch'], publicationDate: '1984' } };
   const movieB = { title: 'Dune', mediaType: 'movie', metadata: { directors: ['Denis Villeneuve'], publicationDate: '2021' } };
   assert.deepEqual(identityConflicts(movieA, movieB), ['release year', 'director']);
+});
+
+test('MATCH_ITEMS v1 ignores fields outside its contract, so undocumented request metadata cannot change results', async () => {
+  const { handleExternalApiRequest, handleExternalApiRequestAsync } = await import('../src/lib/external-api.js');
+  const doom = normalizeProviderItem({ provider: 'steam', providerItemId: '2280', title: 'Doom', mediaType: 'game', ownership: 'owned', metadata: { publicationDate: '1993' } });
+  const database = { providerItems: { [doom.id]: doom }, providers: {}, providerProfiles: {} };
+  const request = { type: 'MATCH_ITEMS', apiVersion: 1, items: [{ requestId: 'r1', title: 'Doom', mediaType: 'game', publicationDate: '2016', developers: ['Synthetic Studio'] }] };
+  for (const response of [handleExternalApiRequest(database, request), await handleExternalApiRequestAsync(database, request)]) {
+    assert.equal(response.ok, true);
+    assert.equal(response.results[0].requestId, 'r1');
+    assert.equal(response.results[0].owned, true);
+  }
+  // Steam AppIDs remain outside the v1 identifier allowlist.
+  assert.equal(handleExternalApiRequest(database, { ...request, items: [{ title: 'Doom', mediaType: 'game', identifiers: { steamAppId: '2280' } }] }).ok, false);
 });
