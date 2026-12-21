@@ -658,7 +658,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       && scan.activeAtStartId === profile.profileId
       && (scan.mode === 'incremental' || canPersistProviderCheck(database, provider, profile, scan));
   }
-  async function beginProviderScan(provider, nickname, mode = 'full', switchProfile = false, tabId = null, requestedProfileId = null, rememberedProfile = false, sourceAccountFingerprint = null) {
+  async function beginProviderScan(provider, nickname, mode = 'full', switchProfile = false, tabId = null, requestedProfileId = null, rememberedProfile = false, sourceAccountFingerprint = null, confirmAccountReplace = false) {
     if (!PROVIDERS.includes(provider) || !['full', 'incremental'].includes(mode)) throw new Error('Invalid provider scan.');
     let profileLabel = text(nickname, 100, 'Account/profile label');
     const database = await readDatabase(true), active = database.providers[provider]?.activeProfileId;
@@ -669,14 +669,35 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (requestedProfileId && !existing) throw Error('Scan profile changed. Start a fresh confirmed scan.');
     if (existing) profileLabel = existing.nickname;
     let bindingUnchanged = true;
-    if (['nintendo', 'playstation', 'xbox'].includes(provider)) {
+    const isConsole = ['nintendo', 'playstation', 'xbox'].includes(provider);
+    const hasValidConsoleFp = typeof sourceAccountFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(sourceAccountFingerprint);
+    if (isConsole) {
       const label = provider === 'nintendo' ? 'Nintendo' : provider === 'xbox' ? 'Xbox' : 'PlayStation';
-      if (typeof sourceAccountFingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(sourceAccountFingerprint)) throw Error('Reload ' + label + ' and import its complete library with a verified account.');
-      const bound = Object.values(database.providerProfiles).find(p => p.provider === provider && p.sourceAccountFingerprint === sourceAccountFingerprint);
-      if (bound && bound.profileId !== existing?.profileId) { if (requestedProfileId || profileLabel) throw Error('This ' + label + ' account is already saved as ' + (bound.nickname || 'an existing profile') + '. Select that saved profile instead of creating another one.'); existing = bound; profileLabel = bound.nickname; }
-      if (existing?.sourceAccountFingerprint && existing.sourceAccountFingerprint !== sourceAccountFingerprint) throw Error('This saved account belongs to a different ' + label + ' account. Choose another saved account and confirm switching.');
-      if (existing && !existing.sourceAccountFingerprint && Object.values(database.providerItems).some(i => i.profileId === existing.profileId)) throw Error('This saved account has no verified ' + label + ' identity. Use a new account profile.');
-      bindingUnchanged = existing?.sourceAccountFingerprint === sourceAccountFingerprint;
+      const allowContinuityWithoutFp = sourceAccountFingerprint == null && profiles.length === 1 && Boolean(existing);
+      if (!hasValidConsoleFp && !allowContinuityWithoutFp) {
+        throw Error('Reload ' + label + ' and import its complete library with a verified account.');
+      }
+      if (hasValidConsoleFp) {
+        const bound = Object.values(database.providerProfiles).find(p => p.provider === provider && p.sourceAccountFingerprint === sourceAccountFingerprint);
+        if (bound && bound.profileId !== existing?.profileId) {
+          if (requestedProfileId || profileLabel) {
+            const err = Error('This ' + label + ' account is already saved as ' + (bound.nickname || 'an existing profile') + '. Select that saved profile instead of creating another one.');
+            err.code = 'matched-other-profile'; err.userResolvable = true; err.matchedProfileId = bound.profileId; err.resolutionOptions = ['switch-profile'];
+            throw err;
+          }
+          existing = bound; profileLabel = bound.nickname;
+        }
+        if (existing?.sourceAccountFingerprint && existing.sourceAccountFingerprint !== sourceAccountFingerprint && confirmAccountReplace !== true) {
+          const err = Error('This saved account belongs to a different ' + label + ' account. Choose another saved account and confirm switching.');
+          err.code = 'account-mismatch'; err.userResolvable = true; err.resolutionOptions = ['confirm-replace', 'switch-profile', 'create-profile'];
+          throw err;
+        }
+        bindingUnchanged = existing?.sourceAccountFingerprint === sourceAccountFingerprint;
+      } else {
+        // Presumption of Account Continuity: missing identity on a subsequent
+        // single-account scan never blocks the scan or erases the saved binding.
+        bindingUnchanged = true;
+      }
     }
     if (requestedProfileId && existing?.profileId !== requestedProfileId) throw Error('Scan profile changed. Start a fresh confirmed scan.');
     if (rememberedProfile === true && (Object.values(database.providerProfiles).filter(p => p.provider === provider).length !== 1
@@ -695,7 +716,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     scans[provider] = { scanToken, attemptRef: crypto.randomUUID(), profileId: profile.profileId, activeAtStartId, profileLabel, mode: forceFull ? 'full' : mode, tabId, startedAt: new Date().toISOString() };
     scans[provider].observationToken = activeObservationRead?.token ?? 'none';
     if (activeObservationRead?.envelope) scans[provider].observationProviderToken = providerObservationToken(activeObservationRead.envelope, activeObservationRead.packet, provider);
-    if (['nintendo', 'playstation', 'xbox'].includes(provider)) scans[provider].sourceAccountFingerprint = sourceAccountFingerprint;
+    if (isConsole) {
+      scans[provider].sourceAccountFingerprint = hasValidConsoleFp ? sourceAccountFingerprint : null;
+      if (confirmAccountReplace === true) scans[provider].confirmAccountReplace = true;
+    }
     // Announcing a scan does not reobserve any records. An unchanged established
     // account can project Running from a durable lease in either acquisition mode.
     if (canStartProviderLease(database, provider, profile, scans[provider], forceFull, bindingUnchanged)) {
@@ -808,12 +832,21 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const completion = observationCompletions && scan.readOnlyStart && canPersistProviderCheck(database, provider, profile, scan) && activeObservationRead?.envelope ? { scan, base: checkedBase, observations: activeObservationRead, storedScans: stored[SCANS], returnedIds: new Set(values.map(v => v.providerItemId)), before: { ...database, providerItems: { ...database.providerItems }, providerHistory: { ...database.providerHistory }, providers: structuredClone(database.providers), providerProfiles: structuredClone(database.providerProfiles) } } : null;
     if (['nintendo', 'playstation', 'xbox'].includes(provider)) {
       const label = provider === 'nintendo' ? 'Nintendo' : provider === 'xbox' ? 'Xbox' : 'PlayStation';
-      if (typeof sourceAccountFingerprint !== 'string' || !/^[a-f0-9]{64}$/u.test(sourceAccountFingerprint) || scan.sourceAccountFingerprint !== sourceAccountFingerprint || profile.sourceAccountFingerprint && profile.sourceAccountFingerprint !== sourceAccountFingerprint) throw Error('The ' + label + ' account changed before saving. No items were imported. Start a fresh import.');
+      const commitHasFp = typeof sourceAccountFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(sourceAccountFingerprint);
+      const continuityCommitWithoutFp = scan.sourceAccountFingerprint === null && sourceAccountFingerprint == null;
+      // Preserve strict mid-scan account-change protection: if a scan started
+      // with a fingerprint, commit must match it; if it started without one
+      // under single-account continuity, commit must not introduce a conflicting
+      // or malformed fingerprint.
+      if (!continuityCommitWithoutFp && (!commitHasFp || scan.sourceAccountFingerprint !== sourceAccountFingerprint
+        || (profile.sourceAccountFingerprint && profile.sourceAccountFingerprint !== sourceAccountFingerprint && scan.confirmAccountReplace !== true))) {
+        throw Error('The ' + label + ' account changed before saving. No items were imported. Start a fresh import.');
+      }
       validateProviderSnapshot(provider, values, snapshot);
       const scope = snapshot.scopes[0];
       if (snapshot.scopes.length !== 1 || scope.id !== (provider === 'nintendo' ? 'non-hidden-virtual-cards' : provider === 'xbox' ? 'owned-web-library' : 'ps4-ps5-purchased') || (provider === 'playstation' ? scope.expectedCount !== null || scope.end !== 'pagination-end' : scope.expectedCount !== values.length || provider === 'xbox' && scope.end !== 'reported-count') || scope.readCount !== values.length || new Set(values.map(v => v.providerItemId)).size !== values.length) throw Error(label + ' library coverage is incomplete. Previously saved items were kept.');
       if (provider === 'xbox' && values.some(v => v.provider !== 'xbox' || !/^[A-Z0-9]{12}$/u.test(v.providerItemId) || v.metadata?.productId !== v.providerItemId || v.metadata?.source !== 'xbox-web-library' || v.metadata?.accessBasis !== 'personal-owned-web-catalog' || v.ownership !== 'owned' || !Array.isArray(v.metadata?.accessTypes) || !v.metadata.accessTypes.includes(1))) throw Error('Xbox items do not match the validated web-owned source. Previously saved items were kept.');
-      profile.sourceAccountFingerprint = sourceAccountFingerprint;
+      if (commitHasFp) profile.sourceAccountFingerprint = sourceAccountFingerprint;
       if (provider === 'nintendo' && details.syncMode === 'incremental' && scan.readOnlyStart && canPersistProviderCheck(database, provider, profile, scan)) {
         const incoming = timed('entry_validation', () => normalizedIncoming(database, provider, profile, values));
         // Revalidate every identity and content field. Only freshness timestamps

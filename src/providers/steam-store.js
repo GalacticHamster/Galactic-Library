@@ -35,6 +35,25 @@
     return [...new Set((Array.isArray(appIds)?appIds:[]).map(appId).filter(Boolean))].filter(id=>!known.has(id));
   }
 
+  function entityNames(values) {
+    if (!Array.isArray(values)) return [];
+    const seen = new Set(), out = [];
+    for (const entry of values) {
+      const name = titleText(typeof entry === 'string' ? entry : entry?.name);
+      if (!name || name.length > 500 || seen.has(name)) continue;
+      seen.add(name); out.push(name);
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
+
+  function releaseIsoDate(value) {
+    const seconds = Number(value);
+    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 4102444800) return '';
+    const d = new Date(seconds * 1000);
+    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+  }
+
   function libraryItemsFromStoreItems(value, allowedIds) {
     const libraryItems = [];
     const allowed=new Set([...allowedIds].map(appId).filter(Boolean));
@@ -44,6 +63,9 @@
       const type = appType(item?.type);
       if (!providerItemId||!allowed.has(providerItemId) || !title || (type !== 0 && type !== 4)) continue;
       const parentAppId = appId(item?.related_items?.parent_appid);
+      const developers = entityNames(item?.basic_info?.developers);
+      const publishers = entityNames(item?.basic_info?.publishers);
+      const publicationDate = releaseIsoDate(item?.release?.steam_release_date);
       libraryItems.push({
         providerItemId,
         title,
@@ -51,7 +73,10 @@
         ownership: 'owned',
         metadata: {
           source: 'steam-store-browse-items',
-          ...(type === 4 && parentAppId ? { parentProviderItemId: parentAppId } : {})
+          ...(type === 4 && parentAppId ? { parentProviderItemId: parentAppId } : {}),
+          ...(developers.length ? { developers } : {}),
+          ...(publishers.length ? { publisher: publishers[0] } : {}),
+          ...(publicationDate ? { publicationDate } : {})
         }
       });
     }

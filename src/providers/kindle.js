@@ -73,7 +73,7 @@
       title,
       mediaType: 'book',
       ownership: access.ownership,
-      acquiredAt: acquiredAtFromValue(item?.acquiredDate ?? item?.acquisitionDate ?? item?.dateAcquired ?? item?.purchaseDate),
+      acquiredAt: acquiredAtFromValue(item?.acquiredDate ?? item?.acquisitionDate ?? item?.dateAcquired ?? item?.purchaseDate ?? item?.acquiredTime),
       metadata: {
         ...(global.GalacticProviderMetadata?.extract(item) ?? {}),
         source: 'amazon-kindle-content-library',

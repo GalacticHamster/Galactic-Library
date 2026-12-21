@@ -4,6 +4,31 @@
   'use strict';
   const MAX_PAGES = 500;
 
+  function gogReleaseDate(value) {
+    if (value === undefined || value === null) return '';
+    if (typeof value === 'number' && Number.isSafeInteger(value) && value > 0 && value <= 4102444800) {
+      const d = new Date(value * 1000);
+      return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+    }
+    const raw = typeof value === 'string' ? value.trim() : typeof value?.date === 'string' ? value.date.trim() : '';
+    if (!raw) return '';
+    const match = /^(\d{4}-\d{2}-\d{2})/u.exec(raw);
+    if (!match) return '';
+    const d = new Date(match[1] + 'T00:00:00Z');
+    return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === match[1] ? match[1] : '';
+  }
+
+  function gogDetailUrl(value) {
+    if (typeof value !== 'string' || !value.trim()) return '';
+    try {
+      const parsed = new URL(value.trim(), 'https://www.gog.com');
+      if (parsed.protocol !== 'https:' || (parsed.hostname !== 'www.gog.com' && parsed.hostname !== 'gog.com')) return '';
+      return `${parsed.origin}${parsed.pathname}`;
+    } catch {
+      return '';
+    }
+  }
+
   function gogItemsFromProducts(value) {
     const items = [];
     for (const product of value?.products ?? []) {
@@ -15,13 +40,19 @@
       const platform = Object.entries(product?.worksOn ?? {})
         .filter(([, supported]) => Boolean(supported))
         .map(([name]) => name.toLowerCase());
+      const publicationDate = gogReleaseDate(product?.releaseDate);
+      const detailUrl = gogDetailUrl(product?.url);
       items.push({
         providerItemId,
         title,
         mediaType: 'game',
         ownership: 'owned',
         platform,
-        metadata: { source: 'gog-account-library' }
+        metadata: {
+          source: 'gog-account-library',
+          ...(publicationDate ? { publicationDate } : {}),
+          ...(detailUrl ? { detailUrl } : {})
+        }
       });
     }
     return items;

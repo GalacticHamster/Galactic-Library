@@ -34,6 +34,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Phase 2A architecture and data contracts summary](architecture/phase2-architecture-and-contracts.md)
 - [Phase 2B unified logical storage interface](architecture/phase2b-logical-storage-interface.md)
 - [Phase 2C entitlements, Presumption of Ownership, and hybrid account binding](architecture/phase2c-entitlements-and-account-binding.md)
+- [Phase 2D provider metadata acquisition and legacy console continuity](architecture/phase2d-provider-metadata.md)
 
 ## Development
 

@@ -89,6 +89,9 @@
         skipped.push(providerItemId);
         continue;
       }
+      const epicNamespace = typeof record?.namespace === 'string' && record.namespace.trim() && record.namespace.trim().length <= 128
+        ? record.namespace.trim()
+        : '';
       items.push({
         providerItemId,
         title,
@@ -97,6 +100,7 @@
         platform: platformsFromRecord(record),
         metadata: {
           source: 'epic-store-library',
+          ...(epicNamespace ? { epicNamespace } : {}),
           ...(isAddOn ? { parentProviderItemId } : {})
         }
       });
