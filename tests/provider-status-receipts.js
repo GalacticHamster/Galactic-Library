@@ -42,7 +42,8 @@ export const providerStatusReceiptTests=[
      const view=(await h.writer.getCommittedLibraryView()).database;
      assert.equal(view.providers[provider].syncHealth.status,status);assert.deepEqual(view.providerItems,db.providerItems);
      assert.equal(view.providers[provider].fullSyncAt,db.providers[provider].fullSyncAt);
-     assert.equal(view.providerProfiles[scan.profileId].sourceAccountFingerprint,'a'.repeat(64));
+     // The saved (not yet migrated) account binding is retained; views never show the legacy value.
+     assert.equal(h.stored.galacticLibraryDatabase.providerProfiles[scan.profileId].sourceAccountFingerprint,'a'.repeat(64));assert.equal(view.providerProfiles[scan.profileId].sourceAccountFingerprint,undefined);
    }
  }]),
  ['shared receipts: incomplete or failed checks cannot override a newer success or advance its baseline',async()=>{

@@ -545,6 +545,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       } else {
         nextProfiles[id] = profile;
       }
+      // A not-yet-migrated legacy console fingerprint is never shown either.
+      if (typeof nextProfiles[id]?.sourceAccountFingerprint === 'string') {
+        changed = true;
+        const { sourceAccountFingerprint: _legacy, ...rest } = nextProfiles[id];
+        nextProfiles[id] = rest;
+      }
     }
     return changed ? { ...database, providerProfiles: nextProfiles } : database;
   }
