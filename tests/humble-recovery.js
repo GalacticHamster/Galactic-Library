@@ -92,14 +92,14 @@ export const humbleRecoveryTests=[
     h.paths.length=0;assert((await h.commit(await h.acquire('incremental'))).response.ok);assert.equal(h.paths.length,1);
     assert((await h.commit(await h.acquire())).response.ok);assert((await h.pageA.getDatabase()).providers.humble.fullSyncAt);
   })],
-  ['Humble clean 500 and valid empty keep normal full reconciliation',()=>humbleWorker(async h=>{
+  ['Humble clean 500 and valid empty: a sudden total shrink is held, never retired (F-P2-03)',()=>humbleWorker(async h=>{
     h.setOrders(Array.from({length:500},(_,i)=>humbleOrder(i+1)));assert((await h.commit(await h.acquire())).response.ok);
     let db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerItems).length,500);assert(db.providers.humble.fullSyncAt);
-    h.setOrders([]);assert((await h.commit(await h.acquire())).response.ok);db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerItems).length,0);assert.equal(Object.keys(db.providerHistory).length,500);
+    for(let pass=0;pass<2;pass++){h.setOrders([]);assert((await h.commit(await h.acquire())).response.ok);db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerItems).length,500);assert.equal(Object.keys(db.providerHistory).length,0);assert.equal(db.providers.humble.syncHealth.coverageLimit,'shrink-hold');assert.equal(db.providers.humble.syncHealth.status,'partial');assert(!db.providers.humble.missingCandidates,'A held scan counts no misses');}
   })],
   ['Humble partial Full retains omitted active records and previous history without reactivation',()=>humbleWorker(async h=>{
     h.setOrders([humbleOrder(1),humbleOrder(2)]);assert((await h.commit(await h.acquire())).response.ok);
-    h.setOrders([humbleOrder(1)]);assert((await h.commit(await h.acquire())).response.ok);
+    h.setOrders([humbleOrder(1)]);assert((await h.commit(await h.acquire())).response.ok);assert((await h.commit(await h.acquire())).response.ok);
     const before=await h.pageA.getDatabase();assert.equal(Object.keys(before.providerHistory).length,1);
     h.setOrders([humbleOrder(2),humbleOrder(3),humbleOrder(4)]);h.setFailures(['order-4']);assert((await h.commit(await h.acquire())).response.ok);
     const after=await h.pageA.getDatabase();assert.equal(Object.keys(after.providerItems).length,2);assert.deepEqual(after.providerHistory,before.providerHistory);

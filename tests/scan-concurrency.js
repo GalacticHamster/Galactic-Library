@@ -81,6 +81,7 @@ export const scanConcurrencyTests=[
  ['scan concurrency: acquisition provenance and retained history survive both independent commits',async()=>{
   const current={...value('kindle'),acquiredAt:'2020-02-03',metadata:{...value('kindle').metadata,authors:['Synthetic author']}},missing={...current,providerItemId:'historical-record',title:'Previously present'};
   const h=completionWriter(await completionBaseline('kindle',[current,missing])),first=await admitCompletion(h,'kindle');await finishCompletion(h,'kindle',first,[current]);
+  const second=await admitCompletion(h,'kindle');await finishCompletion(h,'kindle',second,[current]);
   const before=await consistent(h),history=structuredClone(before.providerHistory),saved=essentials(before);assert.equal(Object.keys(history).length,1);
   const k=await admitCompletion(h,'kindle'),a=await admitCompletion(h,'audible');await finishCompletion(h,'audible',a,[value('audible')]);await finishCompletion(h,'kindle',k,[current]);
   const after=await consistent(h);assert.deepEqual(after.providerHistory,history);assert.deepEqual(essentials({...after,providerItems:Object.fromEntries(Object.entries(after.providerItems).filter(([,x])=>x.provider==='kindle'))}),saved);

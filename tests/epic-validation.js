@@ -15,12 +15,14 @@ const scenarios=[
  ['conflicting type',[page([record(1),record(2)],'next'),page([record(1,{mainGameItem:{id:'2'}})])],true,1,'conflicting-entry'],
  ['conflicting namespace',[page([record(1),record(2),{...record(1),namespace:'different'}])],true,1,'conflicting-entry'],
  ['malformed entry',[page([record(1)],'next'),page([null,{catalogItemId:'2'}])],true,1,'invalid-entry'],
- ['later HTTP 503',[page([record(1)],'next'),{status:503}],true,1,'http'],
- ['later network failure',[page([record(1)],'next'),Error('private network details')],true,1,'network'],
+ // A persistent 503 is retried three times (F-P2-03 parity) before the page is reported.
+ ['later HTTP 503',[page([record(1)],'next'),{status:503},{status:503},{status:503},{status:503}],true,1,'http'],
+ ['transient HTTP 503 recovers by retry',[page([record(1)],'next'),{status:503},page([record(2)])],false,2,null],
+ ['later network failure',[page([record(1)],'next'),...Array.from({length:4},()=>Error('private network details'))],true,1,'network'],
  ['cursor loop',[page([record(1)],'next'),page([record(2)],'next')],true,2,'cursor-loop'],
  ['empty cursor exhaustion',[page([record(1)],'next'),page([record(2)],'')],false,2,null],
  ['non-string cursor',[page([record(1)],'next'),page([record(2)],17)],true,1,'invalid-cursor'],
- ['add-on-only partial',[page([record(2,{mainGameItem:{id:'1'}})],'next'),{status:503}],true,1,'http'],
+ ['add-on-only partial',[page([record(2,{mainGameItem:{id:'1'}})],'next'),{status:503},{status:503},{status:503},{status:503}],true,1,'http'],
  ['page bound',Array.from({length:500},(_,i)=>page([record(i+1)],String(i+1))),true,500,'page-limit']
 ];
 export const epicValidationTests=scenarios.map(([name,responses,incomplete,count,reason])=>[
@@ -30,6 +32,7 @@ export const epicValidationTests=scenarios.map(([name,responses,incomplete,count
    const d=h.api.getDiagnostics();assert.equal(d.incomplete,incomplete);assert.equal(d.conflictingIds,name.startsWith('conflicting')?1:0);
    assert.deepEqual(plain(d.incompleteReasons),reason?[reason]:[]);
    if(!incomplete)assert.equal(d.terminal,'cursor-exhausted');
+   assert.equal(d.automaticRetries,name==='transient HTTP 503 recovers by retry'?1:/503|network/.test(name)||name==='add-on-only partial'?3:0);
    if(['cursor loop','page bound'].includes(name))assert.equal(d.firstFailure.kind,reason);
    // Exercise runtime lease validation and durable writer, not just projection.
    await w.pageA.mergeProviderItems('epic',[{providerItemId:'old',title:'Earlier owned game',mediaType:'game',ownership:'owned'}],{profileLabel:'Personal'});

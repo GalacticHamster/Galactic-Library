@@ -43,6 +43,7 @@
   "src/lib/coverage-annual-context.js",
   "src/lib/collection-overlap.js",
   "src/lib/account-binding.js",
+  "src/lib/retirement-policy.js",
   "src/lib/comic-coverage.js",
   "src/lib/comic-series-merges.js",
   "src/lib/comic-series-names.js",

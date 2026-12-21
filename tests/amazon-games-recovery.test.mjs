@@ -16,7 +16,7 @@ const commit=(w,s,items,snapshot=receipt(items),mode='full',from=sender)=>w.disp
 
 test('Amazon Games partial saves 20 dates/identities, suppresses historical reactivation and preserves manual/unrelated evidence',()=>withWorker(async w=>{
   const seed=await rows([1,98,99]);await w.pageA.replaceProviderItems(provider,seed,{profileLabel:'Synthetic',fullSyncAt:'2026-10-01'},snapshotFixture(provider,seed));
-  const current=seed.filter(i=>i.title!=='Synthetic game 98');let db=await w.pageA.replaceProviderItems(provider,current,{profileLabel:'Synthetic'},snapshotFixture(provider,current));
+  const current=seed.filter(i=>i.title!=='Synthetic game 98');await w.pageA.replaceProviderItems(provider,current,{profileLabel:'Synthetic'},snapshotFixture(provider,current));let db=await w.pageA.replaceProviderItems(provider,current,{profileLabel:'Synthetic'},snapshotFixture(provider,current));
   const ref=Object.values(db.providerItems).find(i=>i.title==='Synthetic game 1').recordRef;await w.pageA.saveOwnershipReview(ref,{ownership:'unknown',note:'Keep review',evidenceDate:'2026-10-01'});
   await w.pageA.mergeProviderItems('steam',[{providerItemId:'7',title:'Other provider',mediaType:'game',ownership:'owned'}]);const before=await w.pageA.getDatabase();
   const items=await rows([...Array.from({length:20},(_,n)=>n+1),98]);const saved=await commit(w,await begin(w),items);assert(saved.ok,saved.error);assert.equal(saved.savedCount,20);

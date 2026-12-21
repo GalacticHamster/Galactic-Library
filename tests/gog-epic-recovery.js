@@ -24,7 +24,7 @@ for(const provider of ['gog','epic']){
  gogEpicRecoveryTests.push([`${provider} recovery: 499 validated records survive later HTTP failure; reload/restore/retry`,()=>withWorker(async w=>{
   const ids=Array.from({length:499},(_,i)=>i+1);
   const first=page(provider,ids,'next');if(provider==='gog')first.totalProducts=500;
-  const partial=await acquire(provider,n=>n===1?json(first):{ok:false,status:503});assert.equal(partial.items.length,499);assert.equal(partial.snapshot.complete,false);assert.equal(partial.requests,2);
+  const partial=await acquire(provider,n=>n===1?json(first):{ok:false,status:503});assert.equal(partial.items.length,499);assert.equal(partial.snapshot.complete,false);assert.equal(partial.requests,5,'Persistent 503: one initial request plus three retries');
   let s=await save(w,provider,partial);assert(s.result.ok,s.result.error);let db=await w.pageB.getDatabase();assert.equal(rows(db,provider).length,499);assert.equal(db.providers[provider].fullSyncAt,undefined);
   assert(rows(db,provider).every(i=>i.ownership==='owned'));assert(handleExternalApiRequest(db,{type:'MATCH_ITEMS',apiVersion:1,items:[{title:rows(db,provider)[0].title,mediaType:'game'}]}).results[0].owned);
   await w.pageA.restoreDatabase(parseBackup(createBackup(db)));db=await w.pageB.getDatabase();assert.equal(rows(db,provider).length,499);
@@ -44,6 +44,8 @@ for(const provider of ['gog','epic']){
  gogEpicRecoveryTests.push([`${provider} recovery: partial omissions, historical records, manual corrections and unrelated providers stay intact`,()=>withWorker(async w=>{
   assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[1,2]))))).result.ok);
   assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[1]))))).result.ok);
+  // Two distinct complete misses retire record 2 (F-P2-03).
+  assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[1]))))).result.ok);
   if(provider==='epic'){
    // A legacy backup may already contain an earlier historical transition.
    // Current Epic enumeration must preserve it during a partial retry.
@@ -54,7 +56,7 @@ for(const provider of ['gog','epic']){
   let db=await w.pageA.getDatabase();await w.pageA.saveOwnershipCorrections([ownershipCorrectionTarget(rows(db,provider)[0],db)],{ownership:'returned',note:'Synthetic correction'});
   await w.pageA.mergeProviderItems('steam',[{providerItemId:'42',title:'Unrelated game',mediaType:'game',ownership:'owned'}]);db=await w.pageA.getDatabase();const before=plain(db);
   const partial=await acquire(provider,n=>n===1?json(page(provider,[2,3],'next')):{ok:false,status:503});const saved=await save(w,provider,partial);assert(saved.result.ok,saved.result.error);db=await w.pageB.getDatabase();assert.deepEqual(rows(db,provider).map(i=>i.providerItemId).sort(),['1','3']);assert.deepEqual(db.providerHistory,before.providerHistory);assert.deepEqual(db.ownershipReviews,before.ownershipReviews);assert.deepEqual(db.providerItems['steam:42'],before.providerItems['steam:42']);assert.equal(db.providers[provider].fullSyncAt,before.providers[provider].fullSyncAt);
-  assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[3]))))).result.ok);db=await w.pageB.getDatabase();assert.deepEqual(rows(db,provider).map(i=>i.providerItemId).sort(),provider==='epic'?['1','3']:['3']);assert.equal(Object.values(db.providerHistory).some(entry=>entry.item.provider===provider&&entry.item.providerItemId==='1'),provider!=='epic');
+  assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[3]))))).result.ok);if(provider!=='epic'){db=await w.pageB.getDatabase();assert.deepEqual(rows(db,provider).map(i=>i.providerItemId).sort(),['1','3'],'First complete miss keeps record 1 active');assert((await save(w,provider,await acquire(provider,()=>json(page(provider,[3]))))).result.ok);}db=await w.pageB.getDatabase();assert.deepEqual(rows(db,provider).map(i=>i.providerItemId).sort(),provider==='epic'?['1','3']:['3']);assert.equal(Object.values(db.providerHistory).some(entry=>entry.item.provider===provider&&entry.item.providerItemId==='1'),provider!=='epic');
  })]);
  gogEpicRecoveryTests.push([`${provider} recovery: empty/all malformed remains safe; forged partial receipts rejected`,()=>withWorker(async w=>{
   await assert.rejects(acquire(provider,()=>json(page(provider,[]))));

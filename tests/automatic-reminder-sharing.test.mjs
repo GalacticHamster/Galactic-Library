@@ -33,6 +33,6 @@ test('a blank label alone or a forged account relationship cannot authorize a re
 test('automatic account assignment distinguishes a new GL receiver from an empty account with saved history',async()=>{
  const f=memory();await f.writer.ensurePurchaseAccount('humble');let accounts=await purchaseAccounts(await f.writer.getDatabase(),'humble');assert.equal(accounts[0].unassigned,true);assert.equal(accounts[0].historicalCount,0);
  await f.writer.mergeProviderItems('humble',[{providerItemId:'saved-book',title:'Previously saved purchase',mediaType:'book',ownership:'owned',metadata:{purchaseId:'saved-order'}}]);
- await f.writer.replaceProviderItems('humble',[],{fullSyncAt:'2026-11-01'},snapshotFixture('humble',[]));
+ for(let pass=0;pass<2;pass++)await f.writer.replaceProviderItems('humble',[],{fullSyncAt:'2026-11-01'},snapshotFixture('humble',[]));
  accounts=await purchaseAccounts(await f.writer.getDatabase(),'humble');assert.equal(accounts[0].count,0);assert.equal(accounts[0].historicalCount,1);assert.equal(accounts[0].unassigned,false);
 });

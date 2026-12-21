@@ -367,7 +367,10 @@ export const storageTests = [
       importItems('kindle', [kindleBooks[0]], 'incremental'),
       importItems('kindle', [kindleBooks[1]])
     ]);
-    assert.deepEqual(Object.keys((await pageA.getDatabase()).providerItems), [itemIds[1]]);
+    // The Full scan runs after the quick one: its miss is marked (F-P2-03), not cleared by the earlier quick import.
+    const ordered = await pageA.getDatabase();
+    assert.deepEqual(Object.keys(ordered.providerItems).sort(), itemIds);
+    assert.deepEqual(Object.keys(ordered.providers.kindle.missingCandidates), [ordered.providerItems[itemIds[0]].recordRef]);
   })],
   ['invalid enrichment batches and storage failures leave the queue usable', () => withWorker(async ({ memory, pageA, pageB, importItems }) => {
     await importItems('kindle', kindleBooks);

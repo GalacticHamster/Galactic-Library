@@ -188,7 +188,7 @@ export const providerPipelinePerformanceTests=[
    const records=Object.values(db.providerItems).filter(item=>item.profileId===profile),target=records.find(item=>item.mediaType==='game'),removed=records.at(-1);
    await h.writer.saveOwnershipCorrections([ownershipCorrectionTarget(target,db)],{ownership:'owned',note:'Synthetic correction'});
    const incoming=records.filter(item=>item.id!==removed.id).map(item=>({...item,ownership:item.id===target.id?'unknown':item.ownership}));
-   await measuredScan(h,{mode:'full',items:incoming});
+   await measuredScan(h,{mode:'full',items:incoming});assert(h.stored.galacticLibraryDatabase.providerItems[removed.id],'First complete miss keeps the record');await measuredScan(h,{mode:'full',items:incoming});
    const after=h.stored.galacticLibraryDatabase;
    assert.equal(effectiveOwnershipRecord(after.providerItems[target.id],after).ownership,'owned');
    assert(after.providerHistory[removed.recordRef]);assert(!after.providerItems[removed.id]);

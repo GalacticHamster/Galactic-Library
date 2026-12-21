@@ -627,7 +627,9 @@ test('Phase 2C account continuity policy: zero-friction single-account sync, int
     writer.replaceProviderItems('gog', [altItem], { profileId: mainProfileId, accountIdentity: 'acct-3', confirmAccountReplace: true }, gogSnap([altItem])),
     err => err.code === 'matched-other-profile' && err.userResolvable === true && err.matchedProfileId === altProfile.profileId
   );
-  // Main profile retains its own item untouched
+  // Main profile retains its own items untouched. Items saved before the intentional
+  // replacement stay active until two complete scans miss them (Phase 2F, F-P2-03).
   const mainItems = Object.values((await writer.getDatabase()).providerItems).filter(i => i.profileId === mainProfileId);
-  assert.deepEqual(mainItems.map(i => i.providerItemId), ['g-other']);
+  assert.deepEqual(mainItems.map(i => i.providerItemId).sort(), ['g-1', 'g-2', 'g-3', 'g-other']);
+  assert.equal(Object.values((await writer.getDatabase()).providerItems).some(i => i.profileId === mainProfileId && i.providerItemId === 'g-alt'), false);
 });

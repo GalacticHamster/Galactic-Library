@@ -37,7 +37,7 @@
       fetchEnd?.();
       status.textContent = items.length ? `Checking ${items.length} Kobo item${items.length === 1 ? '' : 's'} against saved books...` : 'No new Kobo titles; finishing the check...';
       const finishEnd=timing?.begin('save_message');
-      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kobo', mode: fullRescan ? 'full' : 'incremental', items, snapshot,diagnosticLookupId:timing?.id });
+      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kobo', mode: fullRescan ? 'full' : 'incremental', items, snapshot,scanDiagnostics:{retries:globalThis.GalacticKobo.takeRetries?.()??0},diagnosticLookupId:timing?.id });
       finishEnd?.();performanceApi?.merge(timing,response?.performance);
       if (!response?.ok) throw new Error(response?.error ?? 'Kobo import did not complete.');
       completed=true;

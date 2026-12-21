@@ -215,9 +215,26 @@
     reportProgress({ ...progress, books, audiobooks });
   }
 
+  // Retry parity (F-P2-03): identical in GOG, Epic and Kobo. Retries only
+  // transport failures and transient HTTP statuses for read-only requests;
+  // authentication and other client errors fail immediately.
+  let koboRetries=0;
+  const RETRY={maxRetries:3,baseBackoffMs:200,maxRetryAfterMs:30000,statuses:[429,500,502,503,504]};
+  async function retryingFetch(request,{onRetry=()=>{}}={}){
+    for(let attempt=0;;attempt++){
+      let response,transport=false;
+      try{response=await request();}catch(error){if(error?.name==='AbortError'&&!/timeout/iu.test(String(error?.message??'')))throw error;transport=true;if(attempt>=RETRY.maxRetries)throw error;}
+      if(!transport&&(!RETRY.statuses.includes(response.status)||attempt>=RETRY.maxRetries))return response;
+      const header=transport?null:response.headers?.get?.('retry-after');let delay=RETRY.baseBackoffMs*2**attempt;
+      if(header){const seconds=Number(header),at=Date.parse(header),wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(at)?at-Date.now():NaN;if(Number.isFinite(wait)){if(wait>RETRY.maxRetryAfterMs)return response;delay=Math.max(delay,wait);}}
+      try{response?.body?.cancel?.();}catch{}
+      onRetry(attempt+1);
+      await new Promise(resolve=>setTimeout(resolve,delay));
+    }
+  }
   async function fetchLibraryDocument(url,timing,recover=false) {
     let end=timing?.begin('fetch_headers'),response;
-    try{response=await fetch(url, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw acquisitionError('transport','Kobo could not load a library page. Retry Full rescan.');}finally{end?.();}
+    try{response=await retryingFetch(()=>fetch(url, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) }),{onRetry:()=>{koboRetries++;}});}catch{throw acquisitionError('transport','Kobo could not load a library page. Retry Full rescan.');}finally{end?.();}
     if (!response.ok) {const error=acquisitionError('http',`Kobo returned ${response.status} while loading your library.`);error.status=response.status;throw error;}
     end=timing?.begin('response_body');let body;
     try{body=await response.text();}catch{throw acquisitionError('transport','Kobo could not finish loading a library page. Retry Full rescan.');}finally{end?.();}
@@ -407,5 +424,7 @@
     return result;
   }
 
-  global.GalacticKobo = { validLibraryItem, koboItemIdFromValue, koboItemFromCardData, koboItemsFromDocument, newKoboItems, fetchKoboLibrary };
+  // Automatic retries since the last reset; reported with the scan.
+  const takeRetries=()=>{const n=koboRetries;koboRetries=0;return n;};
+  global.GalacticKobo = { validLibraryItem, koboItemIdFromValue, koboItemFromCardData, koboItemsFromDocument, newKoboItems, fetchKoboLibrary, takeRetries };
 }(globalThis));

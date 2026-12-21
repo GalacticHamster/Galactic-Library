@@ -60,6 +60,7 @@ import { date } from '../lib/validation.js';
 import { validateSyncHealth, snapshotDifferences, SYNC_FAILURE_CODES, providerScanDisplay } from '../lib/sync-health.js';
 import { PROVIDER_CHECKS_KEY, providerCheckDigest, validProviderChecks, providerCheckPatch, providerCheckBaseline, applyProviderChecks } from '../lib/provider-scan-checks.js';
 import { deriveStoredEntitlement } from '../lib/entitlement.js';
+import { commitCompleteness, planRetirement } from '../lib/retirement-policy.js';
 
 /**
  * Instantiate once in the service worker. Mutations and ordinary storage
@@ -1669,9 +1670,20 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }));
     if (provider === 'audible') incoming = enrichAudibleRecords(database, profile.profileId, incoming, audible.history, { full: true });
     const unique = new Map(incoming.map((item) => [item.id, item]));
-    for (const item of Object.values(database.providerItems)) if (item.profileId === profile.profileId && !unique.has(item.id)) database.providerHistory[item.recordRef] = { item, profileLabel: profile.nickname, reason: 'missing-from-complete-scan', missingSince: now };
+    // F-P2-03: only a complete, eligible Full scan is absence evidence; a record
+    // is retired after two distinct misses, and a large sudden shrink is held.
+    const completeness = commitCompleteness(provider, { full: true, diagnostics: syncDetails.scanDiagnostics ?? {} });
+    const runningAttempt = syncDetails.scanAttempt?.attemptRef || (profile.state.syncHealth?.status === 'running' ? profile.state.syncHealth.attemptRef : '');
+    const retirement = planRetirement({
+      active: Object.values(database.providerItems).filter(item => item.profileId === profile.profileId),
+      observed: new Set(unique.keys()), prior: profile.state.missingCandidates ?? {},
+      eligible: completeness.verdict === 'complete', attemptRef: runningAttempt || crypto.randomUUID(), now,
+    });
+    for (const { item, since } of retirement.retire) database.providerHistory[item.recordRef] = { item, profileLabel: profile.nickname, reason: 'missing-from-complete-scan', missingSince: since };
+    if (retirement.held) syncDetails = { ...syncDetails, scanDiagnostics: { ...syncDetails.scanDiagnostics, coverageLimit: 'shrink-hold' } };
     for (const [ref, entry] of Object.entries(database.providerHistory)) if (entry.item.profileId === profile.profileId && unique.get(entry.item.id)?.recordRef === ref) delete database.providerHistory[ref];
-    const records = [...unique.values()];
+    // Kept (not yet retired) records stay exactly as saved; they are not re-observed.
+    const records = [...unique.values(), ...retirement.keep];
     const gameCount = records.filter((item) => item.mediaType === 'game').length;
     const addOnCount = records.filter((item) => item.mediaType === 'game-addon').length;
     const softwareCount = records.filter(item => item.mediaType === 'software').length;
@@ -1683,9 +1695,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       const parentId = String(item.metadata?.parentProviderItemId ?? '').trim();
       return item.mediaType === 'game-addon' && parentId && unique.has(providerItemKey(item.provider, parentId, profile.keySpace));
     }).length;
-    const syncHealth = successfulSyncHealth(database, provider, records, true, syncDetails);
+    // Differences describe this scan: observed counts what was read; missing counts only retired records.
+    const syncHealth = successfulSyncHealth(database, provider, [...unique.values()], true, syncDetails);
+    if (syncHealth.differences) syncHealth.differences.missing = retirement.retire.length;
     reconcileMediaChanges(database, incoming);
-    database.providerItems = { ...retained, ...Object.fromEntries(unique) };
+    database.providerItems = { ...retained, ...Object.fromEntries(retirement.keep.map(item => [item.id, item])), ...Object.fromEntries(unique) };
     database.canonicalItems = timed('canonical_rebuild', () => rebuildCanonicalItems(database.providerItems, database.manualMatchDecisions, database.canonicalItems, database.editionSeparations));
     database.providers[provider] = {
       ...profile.state,
@@ -1697,13 +1711,14 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       movieCount,
       tvCount,
       linkedAddOnCount,
-      recordCount: unique.size,
+      recordCount: records.length,
       lastSync: now,
       lastError: null,
       ...syncDetails,
       syncHealth,
       snapshotValidation: { ...snapshot, validatedAt: now }
     };
+    if (Object.keys(retirement.candidates).length) database.providers[provider].missingCandidates = retirement.candidates; else delete database.providers[provider].missingCandidates;
     const jobs = provider === 'kindle' ? await kindleProfileTransition(database, priorActiveId, profile.profileId) : {};
     if (priorActiveId !== profile.profileId) profile.lastSelectedAt = now;
     profileState(database, profile, database.providers[provider]);
@@ -1822,6 +1837,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       lastError: null,
       ...syncDetails, syncHealth
     };
+    // A record observed again clears its pending miss; it needs two new misses to retire.
+    if (database.providers[provider].missingCandidates && incoming.length) {
+      const seen = new Set(incoming.map(item => item.recordRef)), candidates = Object.fromEntries(Object.entries(database.providers[provider].missingCandidates).filter(([ref]) => !seen.has(ref)));
+      if (Object.keys(candidates).length) database.providers[provider].missingCandidates = candidates; else delete database.providers[provider].missingCandidates;
+    }
     const jobs = provider === 'kindle' ? await kindleProfileTransition(database, priorActiveId, profile.profileId) : {};
     if (priorActiveId !== profile.profileId) profile.lastSelectedAt = now;
     profileState(database, profile, database.providers[provider]);

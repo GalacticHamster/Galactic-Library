@@ -46,7 +46,7 @@ export const providerProfileTests=[
    const {writer}=memory();let d=await full(writer,'A',[book(),book('B000000002')]);const a=activeRecord(d,'kindle','B000000001'),other=activeRecord(d,'kindle','B000000002');
    await writer.saveContentReview(a.id,review);await writer.saveManualMatchDecision({itemIds:[a.id,other.id]},'same-work');
    d=await writer.getDatabase();const sep=crypto.randomUUID();d.editionSeparations[sep]={itemId:a.id,otherItemIds:[other.id],updatedAt:'2026-10-01'};await writer.restoreDatabase(d);
-   await full(writer,'A',[book('B000000002')]);d=await full(writer,'B',[book()]);const b=activeRecord(d,'kindle','B000000001');
+   await full(writer,'A',[book('B000000002')]);await full(writer,'A',[book('B000000002')]);d=await full(writer,'B',[book()]);const b=activeRecord(d,'kindle','B000000001');
    assert.notEqual(a.id,b.id);assert.notEqual(a.recordRef,b.recordRef);assert.notEqual(a.profileId,b.profileId);
    assert(d.contentReviews[a.id]);assert(!d.contentReviews[b.id]);assert(!Object.values(d.manualMatchDecisions).some(r=>r.itemIds.includes(b.id)));assert.equal(d.editionSeparations[sep].itemId,a.id);
    assert.equal(d.providerHistory[a.recordRef].reason,'missing-from-complete-scan');
@@ -100,6 +100,7 @@ providerProfileTests.push(
  ['full scan missing inference and difference counts are restricted to the targeted profile',async()=>{
    const {writer}=memory();let d=await full(writer,'A',[book(),book('B000000002')]),a=activeRecord(d,'kindle','B000000001');
    d=await full(writer,'B',[book()]);const b=activeRecord(d,'kindle','B000000001');d=await full(writer,'B',[]);
+   assert(d.providerItems[b.id]&&d.providerProfiles[b.profileId].state.missingCandidates[b.recordRef]&&!d.providerProfiles[a.profileId].state.missingCandidates,'First miss is marked only for the scanned profile');d=await full(writer,'B',[]);
    assert(d.providerItems[a.id]);assert(!d.providerHistory[a.recordRef]);assert(d.providerHistory[b.recordRef]);assert.equal(d.providers.kindle.syncHealth.differences.missing,1);
    assert.equal(d.providerProfiles[a.profileId].state.recordCount,2);assert.equal(d.providerProfiles[b.profileId].state.recordCount,0);
  }],

@@ -21,6 +21,7 @@ export const relationshipTests = [
     await assert.rejects(writer.replaceProviderItems('steam',[],{},{}),/snapshot/);assert.equal(Object.keys((await writer.getDatabase()).providerHistory).length,0);
     await writer.mergeProviderItems('steam',[]);assert.equal(Object.keys((await writer.getDatabase()).providerHistory).length,0);
     const snapshot={version:1,provider:'steam',complete:true,itemCount:0,scopes:[{id:'library',readCount:0,expectedCount:0,end:'reported-count',pagesRead:1,complete:true,limitReached:false}]};
+    database=await writer.replaceProviderItems('steam',[],{},snapshot);assert.equal(Object.keys(database.providerItems).length,1,'First complete miss keeps the record');
     database=await writer.replaceProviderItems('steam',[],{},snapshot);assert.equal(Object.keys(database.providerItems).length,0);assert.equal(Object.keys(database.providerHistory).length,1);
     const response=handleExternalApiRequest(database,{type:'MATCH_ITEMS',apiVersion:1,items:[{title:'History Game',mediaType:'game'}]}).results[0];
     assert.equal(response.owned,false);assert.equal(response.possibleMatches.length,1);assert.equal(response.possibleMatches[0].ownership,'unknown');assert.equal(response.possibleMatches[0].evidence.availability,'not-observed-in-last-full-scan');

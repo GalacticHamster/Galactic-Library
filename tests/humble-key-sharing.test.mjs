@@ -41,7 +41,7 @@ test('HB dated observation negotiates backward compatibility without changing pu
 test('HB observation transfer preserves real GL history and the complete source dataset',async()=>{
  const f=memory();await f.writer.ensurePurchaseAccount('humble');
  await f.writer.mergeProviderItems('humble',[{providerItemId:'earlier-book',title:'Earlier synthetic purchase',mediaType:'book',ownership:'owned',metadata:{purchaseId:'earlier-order'}}]);
- await f.writer.replaceProviderItems('humble',[],{fullSyncAt:'2026-11-01'},snapshotFixture('humble',[]));
+ for(let pass=0;pass<2;pass++)await f.writer.replaceProviderItems('humble',[],{fullSyncAt:'2026-11-01'},snapshotFixture('humble',[]));
  const db=await f.writer.getDatabase(),history=structuredClone(db.providerHistory),source={...state([item]),historicalLibraryItems:[{...item,title:'Earlier HB purchase',purchaseKey:'earlier-hb-order'}]},before=structuredClone(source);
  const data=await A.snapshot('hb',source,(await A.accounts('hb',source))[0].accountRef);
  await applyPurchaseSnapshot(db,data,(await purchaseAccounts(db,'humble'))[0]);

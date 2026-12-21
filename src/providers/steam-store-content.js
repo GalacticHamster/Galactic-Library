@@ -52,7 +52,7 @@
       if(timing&&result.diagnostics)timing.steamDiagnostics={...result.diagnostics,saveState:'pending'};
       status.textContent = items.length ? 'Saving Steam games and DLC locally...' : 'Recording the Steam check; existing saved items are retained...';
       finishEnd=timing?.begin('save_message');
-      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'steam', mode: fullRescan ? 'full' : 'incremental', items, snapshot: result.snapshot,syncState:{applications:result.applications},diagnosticLookupId:timing?.id,scanDiagnostics:{failedRequestCount:0,incomplete:false} });
+      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'steam', mode: fullRescan ? 'full' : 'incremental', items, snapshot: result.snapshot,syncState:{applications:result.applications},diagnosticLookupId:timing?.id,scanDiagnostics:{failedRequestCount:result.failedRequestCount??0,incomplete:false} });
       finishEnd?.();P?.merge(timing,response?.performance);
       if (!response?.ok){if(timing?.steamDiagnostics){Object.assign(timing.steamDiagnostics,{saveState:response?.ok===false?'rejected':'unconfirmed',...(response?.ok===false?{savedCount:0,saveRejectedCount:items.length}:{})});timing.steamDiagnostics.firstFailure??={stage:'save',kind:'other'};}throw new Error(response?.error ?? 'Steam import did not complete.');}
       if(timing?.steamDiagnostics)Object.assign(timing.steamDiagnostics,{saveState:'committed',savedCount:items.length,saveRejectedCount:0});

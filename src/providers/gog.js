@@ -52,6 +52,23 @@
     return (Array.isArray(items) ? items : []).filter((item) => !known.has(String(item?.providerItemId ?? '').trim()));
   }
 
+  // Retry parity (F-P2-03): identical in GOG, Epic and Kobo. Retries only
+  // transport failures and transient HTTP statuses for read-only requests;
+  // authentication and other client errors fail immediately.
+  let gogRetries=0;
+  const RETRY={maxRetries:3,baseBackoffMs:200,maxRetryAfterMs:30000,statuses:[429,500,502,503,504]};
+  async function retryingFetch(request,{onRetry=()=>{}}={}){
+    for(let attempt=0;;attempt++){
+      let response,transport=false;
+      try{response=await request();}catch(error){if(error?.name==='AbortError'&&!/timeout/iu.test(String(error?.message??'')))throw error;transport=true;if(attempt>=RETRY.maxRetries)throw error;}
+      if(!transport&&(!RETRY.statuses.includes(response.status)||attempt>=RETRY.maxRetries))return response;
+      const header=transport?null:response.headers?.get?.('retry-after');let delay=RETRY.baseBackoffMs*2**attempt;
+      if(header){const seconds=Number(header),at=Date.parse(header),wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(at)?at-Date.now():NaN;if(Number.isFinite(wait)){if(wait>RETRY.maxRetryAfterMs)return response;delay=Math.max(delay,wait);}}
+      try{response?.body?.cancel?.();}catch{}
+      onRetry(attempt+1);
+      await new Promise(resolve=>setTimeout(resolve,delay));
+    }
+  }
   async function fetchLibraryPage(hiddenFlag, page) {
     const parameters = new URLSearchParams({
       mediaType: '1',
@@ -61,7 +78,7 @@
       sortBy: 'date_purchased'
     });
     let response;
-    try{response=await fetch(`/account/getFilteredProducts?${parameters}`, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}
+    try{response=await retryingFetch(()=>fetch(`/account/getFilteredProducts?${parameters}`, { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) }),{onRetry:()=>{gogRetries++;}});}
     catch{throw new Error('GL could not connect to GOG. Check your connection and retry.');}
     if (!response.ok) {
       const auth=response.status===401||response.status===403;
@@ -78,6 +95,7 @@
   }
 
   async function fetchGogGames(reportProgress = () => {}, knownItemIds = null, recover = false) {
+    gogRetries=0;
     const itemsById = new Map(),allItems = new Map();
     let incomplete=false,failedItems=0;
     const incremental = Array.isArray(knownItemIds);
@@ -139,7 +157,7 @@
     if (!allItems.size && (incomplete||!incremental)) throw new Error('GOG returned no readable games. Confirm that this signed-in account has games in its library.');
     const items = [...(incomplete?allItems:itemsById).values()];
     const snapshot=incomplete?{version:1,provider:'gog',complete:false,itemCount:items.length,scopes:[{id:'library',readCount:items.length,expectedCount:null,end:'partial-acquisition',pagesRead,complete:false,limitReached:false}],recovery:{failedItems}}:incremental?undefined:global.GalacticProviderSnapshot.completeProviderSnapshot('gog',items,scopes);
-    return {items,snapshot,incomplete,failedItems};
+    return {items,snapshot,incomplete,failedItems,retries:gogRetries};
   }
 
   global.GalacticGog = { gogItemsFromProducts, newGogItems, pageCount, fetchGogGames };

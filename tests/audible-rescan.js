@@ -47,6 +47,7 @@ export const audibleRescanTests=[
  }],
  ['Audible complete rescan preserves curated relationships, metadata, account scope and historical source records',async()=>{
    const {writer,profile,a,missing,before,items}=await fixture();
+   const first=await writer.replaceProviderItems('audible',items,{profileId:profile,syncMode:'full'},snapshot(items));assert.deepEqual(first.providerItems[missing.id],before.providerItems[missing.id],'First complete miss keeps the record unchanged');
    const after=await writer.replaceProviderItems('audible',items,{profileId:profile,syncMode:'full'},snapshot(items));
    assert.equal(Object.values(after.providerItems).filter(x=>x.profileId===profile).length,2);
    assert.equal(after.providerItems[missing.id],undefined);assert.deepEqual(after.providerHistory[missing.recordRef].item,before.providerItems[missing.id]);
@@ -57,7 +58,8 @@ export const audibleRescanTests=[
    assert.deepEqual(after.providerItems[a.id].metadata.enrichment,before.providerItems[a.id].metadata.enrichment);
    assert.equal(after.providerItems[a.id].title,'Updated source title');assert.deepEqual(after.providerItems[a.id].metadata.authors,['Writer']);assert.deepEqual(after.providerItems[a.id].metadata.narrators,['Narrator 1']);assert.deepEqual(after.providerItems[a.id].metadata.series,['Series']);
    assert.equal(after.providerItems[a.id].ownership,'unknown');assert.equal(effectiveOwnershipRecord(after.providerItems[a.id],after).ownership,'owned');
-   assert.deepEqual(after.providers.audible.syncHealth.differences,{added:0,missing:1,ownershipChanged:2,observed:2,updated:2,unchanged:0,gamesAdded:0,gamesUpdated:0,addOnsAdded:0,addOnsUpdated:0});
+   assert.deepEqual(first.providers.audible.syncHealth.differences,{added:0,missing:0,ownershipChanged:2,observed:2,updated:2,unchanged:0,gamesAdded:0,gamesUpdated:0,addOnsAdded:0,addOnsUpdated:0});
+   assert.deepEqual(after.providers.audible.syncHealth.differences,{added:0,missing:1,ownershipChanged:0,observed:2,updated:0,unchanged:2,gamesAdded:0,gamesUpdated:0,addOnsAdded:0,addOnsUpdated:0});
    const restored=parseBackup(createBackup(after));assert.deepEqual(restored.contentReviews,before.contentReviews);assert.deepEqual(restored.ownershipReviews,before.ownershipReviews);assert.equal(group(restored,a.id).id,group(after,a.id).id);
    const repeated=await writer.replaceProviderItems('audible',items,{profileId:profile,syncMode:'full'},snapshot(items));assert.equal(repeated.providers.audible.syncHealth.differences.updated,0);assert.equal(repeated.providers.audible.syncHealth.differences.added,0);
  }],

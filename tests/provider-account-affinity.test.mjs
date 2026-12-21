@@ -78,8 +78,10 @@ const candidateGL=vm.runInNewContext((await candidateFiles('GL',new Map())).get(
 
 for(const useCandidate of [false,true])test('GL real writer: Full empty then Quick empty preserves purchases/history/corrections/checkpoint '+useCandidate,()=>fanaticalWorker(async h=>{
   if(useCandidate){const execute=chrome.scripting.executeScript;chrome.scripting.executeScript=args=>execute({...args,func:candidateGL});}
+  // A small second order: a normal-sized removal retires after two complete misses (F-P2-03).
+  const b=fanaticalOrder(2,Array(4).fill('book'));
   h.setOrders([a,b]);h.setHeaders({'x-total-count':'2'});assert((await h.commit(await h.acquire())).result.ok);
-  h.setOrders([a]);h.setHeaders({'x-total-count':'1'});assert((await h.commit(await h.acquire())).result.ok);
+  h.setOrders([a]);h.setHeaders({'x-total-count':'1'});assert((await h.commit(await h.acquire())).result.ok);assert((await h.commit(await h.acquire())).result.ok);
   let db=await h.pageA.getDatabase();const item=Object.values(db.providerItems)[0];
   await h.pageA.saveOwnershipCorrections([ownershipCorrectionTarget(item,db)],{ownership:'returned',note:'Synthetic correction'});
   db=await h.pageA.getDatabase();await h.pageA.restoreDatabase(parseBackup(createBackup(db)));
@@ -95,7 +97,7 @@ for(const useCandidate of [false,true])test('GL real writer: Full empty then Qui
       assert.equal(acquired.projection.ok,false);assert.equal(acquired.projection.diagnostic.category,'continuation');assert.equal(acquired.projection.diagnostic.acquisitionFinished,false);
     }
     db=await h.pageB.getDatabase();for(const key of ['providerItems','providerHistory','ownershipReviews'])assert.deepEqual(db[key],before[key]);
-    assert.equal(Object.keys(db.providerItems).length,47);assert.equal(Object.keys(db.providerHistory).length,47);
+    assert.equal(Object.keys(db.providerItems).length,47);assert.equal(Object.keys(db.providerHistory).length,4);
     assert.equal(db.providers.fanatical.fullSyncAt,before.providers.fanatical.fullSyncAt);assert.deepEqual(db.providers.fanatical.syncState.knownOrderFingerprints,before.providers.fanatical.syncState.knownOrderFingerprints);
   }
   h.setOrders([foreign]);const rejected=await h.acquire('incremental');assert.equal(rejected.projection.ok,false);db=await h.pageA.getDatabase();assert.deepEqual(db.providerItems,before.providerItems);assert.deepEqual(db.providerHistory,before.providerHistory);

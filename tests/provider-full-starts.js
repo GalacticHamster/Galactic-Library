@@ -72,7 +72,12 @@ export const providerFullStartTests=[
    s=await begin(h,p);await finish(h,p,s,[added]);assert.equal(h.counts.databaseWrites,2);
    const missing=await h.writer.getDatabase();
    if(consoleProvider(p)||['epic','manning'].includes(p)){assert(missing.providerItems[prior.id]);assert.equal(missing.providerItems[prior.id].observedAt,prior.observedAt);}
-   else{assert(!missing.providerItems[prior.id]);assert.equal(missing.providerHistory[prior.recordRef].item.observedAt,prior.observedAt);}
+   else{
+     // F-P2-03: one complete miss marks the record but keeps it active; a second distinct miss retires it.
+     assert(missing.providerItems[prior.id]);assert.equal(missing.providerItems[prior.id].observedAt,prior.observedAt);assert(missing.providers[p].missingCandidates?.[prior.recordRef]);
+     s=await begin(h,p);await finish(h,p,s,[added]);const retired=await h.writer.getDatabase();
+     assert(!retired.providerItems[prior.id]);assert.equal(retired.providerHistory[prior.recordRef].item.observedAt,prior.observedAt);assert.equal(retired.providerHistory[prior.recordRef].missingSince,missing.providers[p].missingCandidates[prior.recordRef].since);assert(!retired.providers[p].missingCandidates);
+   }
    s=await begin(h,p);await finish(h,p,s,[{...raw,title:'Changed metadata'},added]);
    const restored=await h.writer.getDatabase();
    if(p==='amazon-games'){assert(Object.values(restored.providerItems).some(item=>item.title==='Changed metadata'));assert(restored.providerHistory[prior.recordRef]);}

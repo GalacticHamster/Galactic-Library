@@ -44,7 +44,7 @@ export const fanaticalPartialTests=[
  })],
  ['Fanatical partial: established omissions, history, reviews and other providers stay intact',()=>fanaticalWorker(async h=>{
    await h.importItems('gog',[{providerItemId:'other',title:'Other provider',ownership:'owned'}]);h.setOrders([one(1),one(2)]);h.setHeaders({'x-total-count':'2'});await acquired(h);
-   h.setOrders([one(1)]);h.setHeaders({'x-total-count':'1'});await acquired(h);let before=await h.pageA.getDatabase(),item=records(before)[0];
+   h.setOrders([one(1)]);h.setHeaders({'x-total-count':'1'});await acquired(h);await acquired(h);let before=await h.pageA.getDatabase(),item=records(before)[0];
    await h.pageA.saveOwnershipCorrections([ownershipCorrectionTarget(item,before)],{ownership:'returned',note:'Synthetic correction'});before=await h.pageA.getDatabase();const other=Object.values(before.providerItems).find(i=>i.provider==='gog');
    const orders=[one(2),one(3),one(4)];h.setReply(p=>p==='/api/user/orders'?{status:200,data:orders}:p.endsWith('000004')?{status:404,data:null}:{status:200,data:details(p,orders)});
    await acquired(h);const after=await h.pageA.getDatabase();assert.equal(records(after).length,2);assert.deepEqual(after.providerHistory,before.providerHistory);assert.deepEqual(after.ownershipReviews,before.ownershipReviews);assert.deepEqual(after.providerItems[other.id],other);assert.equal(after.providers.fanatical.fullSyncAt,before.providers.fanatical.fullSyncAt);
@@ -84,7 +84,7 @@ export const fanaticalPartialTests=[
  ['Fanatical partial: complete Full after recovery retains reconciliation and clean empty behavior',()=>fanaticalWorker(async h=>{
    const orders=[one(1),one(2)];h.setReply(p=>p==='/api/user/orders'?{status:200,data:orders,headers:{'x-total-count':'2'}}:p.endsWith('000002')?{status:404,data:null}:{status:200,data:orders[0]});await acquired(h);
    h.setReply(null);h.setOrders([orders[0]]);h.setHeaders({'x-total-count':'1'});await acquired(h);let db=await h.pageA.getDatabase();assert(db.providers.fanatical.fullSyncAt);
-   h.setOrders([]);h.setHeaders({'x-total-count':'0'});await acquired(h);db=await h.pageA.getDatabase();assert.equal(records(db).length,0);assert.equal(Object.keys(db.providerHistory).length,1);
+   h.setOrders([]);h.setHeaders({'x-total-count':'0'});await acquired(h);db=await h.pageA.getDatabase();assert.equal(records(db).length,1,'One complete empty scan only marks the record');await acquired(h);db=await h.pageA.getDatabase();assert.equal(records(db).length,0);assert.equal(Object.keys(db.providerHistory).length,1);
  })]
 ];
 fanaticalPartialTests.push(

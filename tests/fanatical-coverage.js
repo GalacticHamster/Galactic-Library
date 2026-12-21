@@ -107,11 +107,12 @@ fanaticalCoverageTests.push(
    const reload=await h.acquire('incremental');assert(!reload.full);assert.equal(reload.projection.result.ordersScanned,0);assert((await h.commit(reload)).result.ok);
  })],
  ['Fanatical explicit coverage retains reconciliation while subsequent unverified acquisitions cannot advance it',()=>fanaticalWorker(async h=>{
-   h.setOrders([fanaticalOrder(1),fanaticalOrder(2)]);h.setHeaders({'x-total-count':'2'});
+   h.setOrders([fanaticalOrder(1),fanaticalOrder(2,Array(4).fill('book'))]);h.setHeaders({'x-total-count':'2'});
    assert((await h.commit(await h.acquire())).result.ok);let db=await h.pageA.getDatabase();const fullAt=db.providers.fanatical.fullSyncAt;assert(fullAt);
-   // A genuine complete Full retires a missing purchase as before.
+   // Genuine complete Full scans retire a missing purchase after two distinct misses (F-P2-03).
    h.setOrders([fanaticalOrder(1)]);h.setHeaders({'x-total-count':'1'});assert((await h.commit(await h.acquire())).result.ok);
-   db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerHistory).length,47);const history=structuredClone(db.providerHistory),at=db.providers.fanatical.fullSyncAt;
+   assert.equal(Object.keys((await h.pageA.getDatabase()).providerHistory).length,0);assert((await h.commit(await h.acquire())).result.ok);
+   db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerHistory).length,4);const history=structuredClone(db.providerHistory),at=db.providers.fanatical.fullSyncAt;
    h.setHeaders({});h.setOrders([]);const a=await h.acquire();assert(a.projection.ok);assert((await h.commit(a)).result.ok);
    db=await h.pageA.getDatabase();assert.equal(Object.keys(db.providerItems).length,47);assert.deepEqual(db.providerHistory,history);assert.equal(db.providers.fanatical.fullSyncAt,at);
    assert.equal(db.providers.fanatical.syncHealth.status,'succeeded');

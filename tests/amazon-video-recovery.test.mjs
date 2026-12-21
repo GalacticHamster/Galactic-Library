@@ -15,6 +15,7 @@ const commit=(w,start,items,snapshot=receipt(items),from=sender)=>w.dispatch({ty
 
 test('Amazon Video partial receipt preserves 20 purchases, history, corrections and unrelated records; normal retry clears marker',()=>withWorker(async w=>{
   const old=[item(1),item(98),item(99)];await w.pageA.replaceProviderItems(provider,old,{profileLabel:'Synthetic',fullSyncAt:'2026-10-01'},snapshotFixture(provider,old));
+  await w.pageA.replaceProviderItems(provider,[old[0],old[2]],{profileLabel:'Synthetic'},snapshotFixture(provider,[old[0],old[2]]));
   let d=await w.pageA.replaceProviderItems(provider,[old[0],old[2]],{profileLabel:'Synthetic'},snapshotFixture(provider,[old[0],old[2]]));
   const ref=Object.values(d.providerItems).find(i=>i.providerItemId===old[0].providerItemId).recordRef;
   await w.pageA.saveOwnershipReview(ref,{ownership:'unknown',note:'Keep review',evidenceDate:'2026-10-01'});

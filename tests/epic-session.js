@@ -4,7 +4,7 @@ import vm from 'node:vm';
 export const epicPage=(cursor=null)=>({data:{Library:{libraryItems:{records:[{catalogItemId:'fixture-123',namespace:'store',catalogItem:{id:'fixture-123',title:'Test epic'}}],responseMetadata:{nextCursor:cursor}}}}});
 export function epicHarness(responses){
  let count=0,challenge=false,visible=true;
- const ctx=vm.createContext({document:{readyState:'complete',querySelector:()=>challenge?{getClientRects:()=>visible?[{}]:[],getAttribute:()=>null}:null},fetch:async()=>{const response=responses[count++];if(response instanceof Error)throw response;if(typeof response==='function')return response();return {ok:response.status<400,status:response.status,json:async()=>response.body};}});
+ const ctx=vm.createContext({setTimeout:callback=>{callback();return 0;},document:{readyState:'complete',querySelector:()=>challenge?{getClientRects:()=>visible?[{}]:[],getAttribute:()=>null}:null},fetch:async()=>{const response=responses[count++];if(response instanceof Error)throw response;if(typeof response==='function')return response();return {ok:response.status<400,status:response.status,json:async()=>response.body};}});
  for(const file of ['provider-snapshot','epic'])vm.runInContext(readFileSync(new URL('../src/providers/'+file+'.js',import.meta.url),'utf8'),ctx);
  return {api:ctx.GalacticEpic,count:()=>count,challenge:value=>{challenge=value;},visible:value=>{visible=value;}};
 }
@@ -43,10 +43,13 @@ export const epicSessionTests=[
  }],
  ['Epic unknown GraphQL, unreadable and network failures stay distinct and sanitized',async()=>{
    for(const [response,kind]of [[{status:200,body:{errors:[{message:'PRIVATE_ERROR'}]}},'graphql'],[{status:200,body:null},'validation'],[Error('PRIVATE_NETWORK'),'network']]){
-     const h=epicHarness([response]);await assert.rejects(h.api.fetchEpicGames(),e=>!e.message.includes('PRIVATE'));assert.equal(h.api.getDiagnostics().firstFailure.kind,kind);assert.equal(h.count(),1);
+     // Transport failures are retried three times (F-P2-03 parity); response-level failures are not.
+     const retried=kind==='network',h=epicHarness(retried?Array(4).fill(response):[response]);await assert.rejects(h.api.fetchEpicGames(),e=>!e.message.includes('PRIVATE'));assert.equal(h.api.getDiagnostics().firstFailure.kind,kind);assert.equal(h.count(),retried?4:1);assert.equal(h.api.getDiagnostics().automaticRetries,retried?3:0);
    }
-   for(const response of [{status:429},{status:200,body:{errors:[{extensions:{code:'FORBIDDEN'}}]}}]){
-     const h=epicHarness([response]);await assert.rejects(h.api.fetchEpicGames(),e=>!e.message.includes('My Achievements'));assert.equal(h.count(),1);
+   for(const [response,attempts] of [[{status:429},4],[{status:200,body:{errors:[{extensions:{code:'FORBIDDEN'}}]}},1]]){
+     const h=epicHarness(Array(attempts).fill(response));await assert.rejects(h.api.fetchEpicGames(),e=>!e.message.includes('My Achievements'));assert.equal(h.count(),attempts);
    }
+   // Authentication failures are never retried.
+   {const h=epicHarness([{status:200,body:{data:{Library:{libraryItems:{records:[{namespace:'store',catalogItemId:'1',catalogItem:{id:'1',title:'Synthetic'}}],responseMetadata:{nextCursor:'next'}}}}}},{status:401},{status:200,body:null}]);await assert.rejects(h.api.fetchEpicGames());assert.equal(h.count(),2);assert.equal(h.api.getDiagnostics().automaticRetries,0);}
  }]
 ];

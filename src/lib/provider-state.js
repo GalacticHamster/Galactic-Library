@@ -3,6 +3,7 @@ import { object, text, strings, date, count } from './validation.js';
 import {audibleHistoryFailures,audibleHistoryYears,audibleGiftHistory} from './audible-ownership.js';
 import {validateSyncHealth} from './sync-health.js';
 import {normalizeGameTitle} from './normalization.js';
+import {validateMissingCandidates} from './retirement-policy.js';
 
 // Steam's classic collector delegates to the model's existing text/key rules.
 // This is metadata admission only: it grants no account or ownership authority.
@@ -69,6 +70,7 @@ export function validateProviderStates(value = {}) {
     }
     if(result.syncMode && !['full','incremental'].includes(result.syncMode))throw new Error('Invalid provider scan mode.');
     if(state.syncHealth!==undefined)result.syncHealth=validateSyncHealth(state.syncHealth);
+    if(state.missingCandidates!==undefined){const candidates=validateMissingCandidates(state.missingCandidates);if(Object.keys(candidates).length)result.missingCandidates=candidates;}
     if(state.syncState!==undefined){
       object(state.syncState,'Provider sync state');result.syncState={};
       if(provider==='amazon-games'&&(state.syncState.listingIncomplete!==undefined||state.syncState.pendingWindows!==undefined)){

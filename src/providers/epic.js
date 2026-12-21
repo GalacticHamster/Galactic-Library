@@ -114,16 +114,32 @@
       ?? null;
   }
 
+  // Retry parity (F-P2-03): identical in GOG, Epic and Kobo. Retries only
+  // transport failures and transient HTTP statuses for read-only requests;
+  // authentication and other client errors fail immediately.
+  const RETRY={maxRetries:3,baseBackoffMs:200,maxRetryAfterMs:30000,statuses:[429,500,502,503,504]};
+  async function retryingFetch(request,{onRetry=()=>{}}={}){
+    for(let attempt=0;;attempt++){
+      let response,transport=false;
+      try{response=await request();}catch(error){if(error?.name==='AbortError'&&!/timeout/iu.test(String(error?.message??'')))throw error;transport=true;if(attempt>=RETRY.maxRetries)throw error;}
+      if(!transport&&(!RETRY.statuses.includes(response.status)||attempt>=RETRY.maxRetries))return response;
+      const header=transport?null:response.headers?.get?.('retry-after');let delay=RETRY.baseBackoffMs*2**attempt;
+      if(header){const seconds=Number(header),at=Date.parse(header),wait=Number.isFinite(seconds)?seconds*1000:Number.isFinite(at)?at-Date.now():NaN;if(Number.isFinite(wait)){if(wait>RETRY.maxRetryAfterMs)return response;delay=Math.max(delay,wait);}}
+      try{response?.body?.cancel?.();}catch{}
+      onRetry(attempt+1);
+      await new Promise(resolve=>setTimeout(resolve,delay));
+    }
+  }
   async function fetchLibraryPage(cursor) {
     let response;
     diagnostics.requestsMade++;
-    try{response = await fetch('/graphql', {
+    try{response = await retryingFetch(() => fetch('/graphql', {
       method: 'POST',
       credentials: 'include',
       cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000),
       headers: { 'content-type': 'application/json', accept: 'application/json' },
       body: JSON.stringify({ operationName: 'getUserLibrary', query: USER_LIBRARY_QUERY, variables: { cursor, locale: 'en-US' } })
-    });}catch{throw failure('network');}
+    }), { onRetry: () => { diagnostics.automaticRetries++; diagnostics.requestsMade++; } });}catch{throw failure('network');}
     diagnostics.httpStatuses[response.status]=(diagnostics.httpStatuses[response.status]??0)+1;
     if (!response.ok) throw failure(response.status===401?'authorization':response.status===403?'forbidden':'http',response.status);
     let body;

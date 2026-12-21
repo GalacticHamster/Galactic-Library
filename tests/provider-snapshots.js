@@ -59,8 +59,10 @@ export const providerSnapshotTests = [
     await pageA.mergeProviderItems('audible',prior);
     const items=[{...prior[0],metadata:{authors:['Writer'],narrators:['Narrator'],asin:'B000000001'}}];
     const snapshot=completeProviderSnapshot('audible',items,[completedScope('library',1,1,'pagination-end',1)]);
+    const firstResponse=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'audible',mode:'full',items,snapshot},{id:kindleSender.id,url:'https://www.audible.com/library/titles'});
+    assert.equal(firstResponse.ok,true,firstResponse.error);assert.equal(firstResponse.changes.missing,0,'First complete miss retires nothing');
     const response=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'audible',mode:'full',items,snapshot},{id:kindleSender.id,url:'https://www.audible.com/library/titles'});
-    assert.equal(response.ok,true,response.error);assert.equal(response.audiobookCount,1);assert.equal(response.changes.added,0);assert.equal(response.changes.updated,1);assert.equal(response.changes.missing,1);
+    assert.equal(response.ok,true,response.error);assert.equal(response.audiobookCount,1);assert.equal(response.changes.added,0);assert.equal(response.changes.updated,0);assert.equal(response.changes.missing,1);
   })],
   ['Kindle 1,000-item response then malformed page leaves the entire saved snapshot intact', () => withWorker(async (worker) => {
     const before = await seed(worker);
@@ -137,6 +139,8 @@ export const providerSnapshotTests = [
     validateProviderSnapshot('kindle', plain(result.items), plain(result.snapshot));
     const response = await worker.dispatch({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kindle', mode: 'full', ...plain(result) }, kindleSender);
     assert.equal(response.ok, true, response.error);
+    assert.deepEqual(Object.keys((await worker.pageA.getDatabase()).providerItems).sort(), ['gog:10', 'kindle:DOC1', 'kindle:NEW1', 'kindle:OLD1', 'kindle:OLD2'], 'First complete miss keeps OLD2');
+    assert.equal((await worker.dispatch({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kindle', mode: 'full', ...plain(result) }, kindleSender)).ok, true);
     const database = await worker.pageA.getDatabase();
     assert.deepEqual(Object.keys(database.providerItems).sort(), ['gog:10', 'kindle:DOC1', 'kindle:NEW1', 'kindle:OLD1']);
     assert.equal(database.providerItems['kindle:OLD1'].metadata.enrichment.openLibrary.workKey, '/works/OL1W');
@@ -160,7 +164,11 @@ export const providerSnapshotTests = [
   })],
   ['explicit validated zero count can remove only the selected provider', () => withWorker(async (worker) => {
     await seed(worker);
-    const response = await worker.dispatch({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kindle', mode: 'full', items: [], snapshot: snapshotFixture('kindle', []) }, kindleSender);
+    const empty = () => worker.dispatch({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'kindle', mode: 'full', items: [], snapshot: snapshotFixture('kindle', []) }, kindleSender);
+    let response = await empty();
+    assert.equal(response.ok, true, response.error);
+    assert.deepEqual(Object.keys((await worker.pageA.getDatabase()).providerItems).sort(), ['gog:10', 'kindle:OLD1', 'kindle:OLD2'], 'One explicit zero count only marks the records');
+    response = await empty();
     assert.equal(response.ok, true, response.error);
     assert.deepEqual(Object.keys((await worker.pageA.getDatabase()).providerItems), ['gog:10']);
     assert.throws(() => completeProviderSnapshot('gog', [], [completedScope('library', 0)]), /empty without an explicit zero count/u);
@@ -228,7 +236,7 @@ export const providerSnapshotTests = [
     assert.equal(after.providerProfiles[scan.profileId].state.syncHealth.coverageLimit,'inferred-scroll-convergence-preserve-unseen');
     assert.equal(Object.values(after.providerItems).filter(item=>item.profileId===scan.profileId).length,3);
     const stale=await commit(scan,inferred,snapshot);assert.equal(stale.ok,false);assert.deepEqual((await pageA.getDatabase()).providerItems,after.providerItems);
-    const countedScan=await begin('Personal');const counted=await commit(countedScan,[inferred[1]],snapshotFixture('amazon-video',[inferred[1]]));assert.equal(counted.ok,true,counted.error);
+    for(let pass=0;pass<2;pass++){const countedScan=await begin('Personal');const counted=await commit(countedScan,[inferred[1]],snapshotFixture('amazon-video',[inferred[1]]));assert.equal(counted.ok,true,counted.error);if(!pass)assert.equal(Object.values((await pageA.getDatabase()).providerItems).filter(item=>item.profileId===scan.profileId).length,3,'First counted miss only marks');}
     const confirmed=await pageA.getDatabase();assert.equal(Object.values(confirmed.providerItems).filter(item=>item.profileId===scan.profileId).length,1);
     assert(Object.values(confirmed.providerHistory).some(entry=>entry.item.providerItemId==='unseen'&&entry.item.profileId===scan.profileId));
   })],

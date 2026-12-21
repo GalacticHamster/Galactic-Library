@@ -50,7 +50,7 @@ test('alias resolution preserves the existing media classification and does not 
 test('a positive Humble handoff restores a unique earlier native record without a new durable identity',async()=>{
  const writer=createStorageWriter(memory());await writer.importPurchaseSnapshot(snapshot(key),{newLabel:'Test',expectedActiveId:null});
  const original=Object.values((await writer.getDatabase()).providerItems)[0];
- await writer.replaceProviderItems('humble',[],{syncMode:'full'},completeProviderSnapshot('humble',[],[completedScope('purchases',0,0,'index-complete',1)]));
+ for(let pass=0;pass<2;pass++)await writer.replaceProviderItems('humble',[],{syncMode:'full'},completeProviderSnapshot('humble',[],[completedScope('purchases',0,0,'index-complete',1)]));
  let db=await writer.getDatabase();assert.equal(Object.keys(db.providerItems).length,0);assert.equal(Object.keys(db.providerHistory).length,1);
  const wrongPurchase=snapshot(key);wrongPurchase.records[0].metadata.purchaseId='another-order';
  await assert.rejects(writer.importPurchaseSnapshot(wrongPurchase,(await purchaseAccounts(db,'humble'))[0]),/No compatible records/);assert.deepEqual(await writer.getDatabase(),db);
@@ -60,7 +60,7 @@ test('a positive Humble handoff restores a unique earlier native record without 
 });
 test('ambiguous earlier observations are retained for review rather than collapsed or recreated',async()=>{
  const writer=createStorageWriter(memory());await writer.importPurchaseSnapshot(snapshot(key),{newLabel:'Test',expectedActiveId:null});
- await writer.replaceProviderItems('humble',[],{syncMode:'full'},completeProviderSnapshot('humble',[],[completedScope('purchases',0,0,'index-complete',1)]));
+ for(let pass=0;pass<2;pass++)await writer.replaceProviderItems('humble',[],{syncMode:'full'},completeProviderSnapshot('humble',[],[completedScope('purchases',0,0,'index-complete',1)]));
  let db=await writer.getDatabase();const entry=structuredClone(Object.values(db.providerHistory)[0]);entry.item.recordRef=crypto.randomUUID();db.providerHistory[entry.item.recordRef]=entry;
  await writer.restoreDatabase(db);db=await writer.getDatabase();
  await assert.rejects(writer.importPurchaseSnapshot(snapshot(key),(await purchaseAccounts(db,'humble'))[0]),/No compatible records/);
