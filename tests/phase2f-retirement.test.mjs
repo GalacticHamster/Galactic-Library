@@ -110,3 +110,21 @@ test('Phase 2F: quick updates and other accounts are never absence evidence', as
   assert.deepEqual(ids(db), ['1', '2', '9']);
   for (const profile of Object.values(db.providerProfiles)) assert.equal(profile.state.missingCandidates, undefined);
 });
+
+test('Phase 2F (F-P2-07): changed or malformed provider responses cannot trigger destructive commits', async () => {
+  const { providerContext } = await import('./provider-snapshots.js');
+  const page = products => ({ ok: true, status: 200, json: async () => products });
+  const acquire = async payload => { const c = providerContext('gog', async () => page(payload), { setTimeout: cb => { cb(); return 0; } }); try { return await c.GalacticGog.fetchGogGames(() => {}); } catch (error) { return { error }; } };
+  // Unknown response structure: the parser refuses before any save.
+  const renamed = await acquire({ items: [{ id: 1, title: 'Synthetic game 1' }], pages: 1 });
+  assert.match(String(renamed.error?.message), /structure/);
+  // Rows whose identity fields changed are rejected individually and mark the scan incomplete.
+  const drifted = await acquire({ products: [{ productId: 1, name: 'Synthetic game 1' }, { id: 2, title: 'Synthetic game 2' }], totalPages: 1, totalProducts: 2 });
+  assert.equal(drifted.incomplete, true); assert.equal(drifted.snapshot.complete, false);
+  // A response that still validates but silently drops most rows is held, never retired.
+  const { writer } = writerFor();
+  await full(writer, games(...Array.from({ length: 10 }, (_, n) => n + 1)));
+  const db = await full(writer, games(1, 2));
+  assert.equal(ids(db).length, 10); assert.equal(Object.keys(db.providerHistory).length, 0);
+  assert.equal(db.providers.gog.syncHealth.coverageLimit, 'shrink-hold');
+});
