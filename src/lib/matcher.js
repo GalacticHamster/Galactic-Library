@@ -5,7 +5,7 @@ import { canonicalItemsSteps } from './models.js';
 import {finishWork,finishWorkAsync} from './cooperative-work.js';
 import {isCommittedSnapshot,committedCatalogSnapshot,committedIdentityKey} from './committed-snapshot.js';
 import { editionBarriers, pairKey } from './relationships.js';
-import { entitlementEvidence,effectiveOwnershipRecord } from './ownership.js';
+import { entitlementEvidence, effectiveOwnershipRecord, effectiveEntitlementSummary } from './ownership.js';
 import { candidateTitleKeys, possibleTitleRelation, presentationTitle } from './title-candidates.js';
 import { createBoundedCache } from './normalization-cache.js';
 const acronymCache = createBoundedCache();
@@ -288,8 +288,16 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
     for(const match of [...(historicalResults[index]?.matches??[]),...(historicalResults[index]?.possibleMatches??[])])possible.set(`history:${match.itemRef}`,{
       ...match,reason:'Previously recorded; not observed in the last complete scan. Current access needs review.',
       evidence:{...match.evidence,availability:'not-observed-in-last-full-scan'}});
+    const contradictions = [...new Set(
+      anchorConflicts
+        .flatMap(({ conflicts }) => conflicts)
+        .filter(c => DEGRADABLE_CONTRADICTIONS.has(c))
+    )];
+    const primaryMatchId = [...exact.keys()].find(id => owned(items[id])) ?? [...exact.keys()][0] ?? null;
+    const primaryEntitlement = primaryMatchId ? effectiveEntitlementSummary(items[primaryMatchId], context) : null;
     results.push({requestId:request.requestId??null,owned:[...exact.keys()].some(id=>owned(items[id])),confidence:exact.size?1:0,
-      matches:[...exact.values()],possibleMatches:[...possible.values()],partialMatches:[...partialMatches.values()],coverage});
+      matches:[...exact.values()],possibleMatches:[...possible.values()],partialMatches:[...partialMatches.values()],coverage,
+      contradictions, primaryEntitlement});
   }
   return results;
 }

@@ -20,7 +20,7 @@ export const companionIdentityTests=[
    assert.equal((await dispatchExternal({type:'GET_STATUS'},{id})).apiVersion,1);
    assert.equal((await dispatchExternal({type:'MATCH_ITEMS',apiVersion:1,items:[{title:'Synthetic',mediaType:'book'}]},{id})).ok,true);
    assert.equal((await dispatchExternal({type:'RESTORE_DATABASE',apiVersion:1},{id})).ok,false);
-   assert.equal((await dispatchExternal({type:'MATCH_ITEMS',apiVersion:2,items:[{title:'Synthetic'}]},{id})).ok,false);
+   assert.equal((await dispatchExternal({type:'MATCH_ITEMS',apiVersion:99,items:[{title:'Synthetic'}]},{id})).ok,false);
   }
   assert.equal(JSON.stringify(memory.values.galacticLibraryAllowedExternalClientIds),stored);
   assert.equal((await dispatchExternal({type:'PING'},{id:'d'.repeat(32)})).ok,false);
@@ -38,7 +38,7 @@ export const companionIdentityTests=[
   for(const type of ['APPEND_ENTITLEMENT_FEED','COMMIT_ENTITLEMENT_FEED','REMOVE_ENTITLEMENT_FEED'])assert.equal(allowedCompanionOperation(fan,type,chromeRuntime),false);
  })],
  ['version-1 legacy handshake stays valid; incompatible versions and missing/disabled targets are truthful',async()=>{
-  const db=createEmptyDatabase();for(const type of ['PING','GET_STATUS']){assert.equal(handleExternalApiRequest(db,{type}).ok,true);assert.equal(handleExternalApiRequest(db,{type,apiVersion:1}).ok,true);assert.equal(handleExternalApiRequest(db,{type,apiVersion:2}).ok,false);}
+  const db=createEmptyDatabase();for(const type of ['PING','GET_STATUS']){assert.equal(handleExternalApiRequest(db,{type}).ok,true);assert.equal(handleExternalApiRequest(db,{type,apiVersion:1}).ok,true);assert.equal(handleExternalApiRequest(db,{type,apiVersion:2}).ok,true);assert.equal(handleExternalApiRequest(db,{type,apiVersion:99}).ok,false);}
   assert.match(await checkCompanionConnection({sendMessage:async()=>{throw Error('No receiving end');}},hb),/not verified/);
   assert.match(await checkCompanionConnection({sendMessage:async()=>({ok:true,apiVersion:2})},hb),/Incompatible/);
   assert.match(await checkCompanionConnection({sendMessage:async()=>({ok:true,apiVersion:1})},hb),/Connected/);

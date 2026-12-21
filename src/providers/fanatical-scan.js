@@ -1,4 +1,4 @@
-// Pinned acquisition fanatical-v1-7b885e18f335a7c6; contract 1; SHA-256 04e8383604d6744a62640c905cbd80c71a144e6f33142d7315c645efc16be587
+// Pinned acquisition fanatical-v1-f3ae75c0c5e5a2ee; contract 1; SHA-256 b385b8f3b9dfc87137442c1747926d5a2bfbb91883880772745c2de3e82da22d
 export async function readFanaticalOrdersInPage(options={}){
 /* Self-contained: Chrome serializes this exact function into the Fanatical page. */
 async function importFanaticalOrdersInPage({ fullScan = false, knownOrderFingerprints = [], scanHistoryMissing = false, progressId = '', operation = 'import', orderSummaries = [], orderDetails = [], returnFailure = false, allowPartial = false, accountOrderFingerprints = [], progressFormat = 'fan', detailLimit = 0, retryLaterOrderFingerprints = [], orderNavigationRefs } = {}) {
@@ -225,9 +225,11 @@ async function importFanaticalOrdersInPage({ fullScan = false, knownOrderFingerp
   const projectLeafInPage = (leaf, parent, order, purchaseRef) => {
     const sourceItemId = safeIdInPage(leaf?._id); const title = safeTextInPage(leaf?.name);
     if (!sourceItemId || !title) return null;
-    const steam = leaf?.steam?.id === undefined || leaf?.steam?.id === null ? '' : String(leaf.steam.id);
+    const steamType = safeTextInPage(leaf?.steam?.type, 40).toLowerCase();
+    const steamRaw = leaf?.steam?.id === undefined || leaf?.steam?.id === null ? '' : String(leaf.steam.id).trim();
+    const steam = steamType === 'app' && /^\d{1,16}$/u.test(steamRaw) ? steamRaw : '';
     const isbn = safeTextInPage(leaf?.isbn, 32).replace(/[^0-9X]/giu, '');
-    const externalIds = { ...(steam ? { steamAppId: steam } : {}), ...(isbn ? { isbn } : {}) };
+    const externalIds = { ...(steam ? { steamAppId: steam, steamAppIdVerified: true } : {}), ...(isbn ? { isbn } : {}) };
     const catalog = {};
     for (const name of ['language', 'edition', 'series', 'run', 'volume', 'issue', 'publisher']) {
       if (safeTextInPage(leaf?.[name])) catalog[name] = safeTextInPage(leaf[name]);

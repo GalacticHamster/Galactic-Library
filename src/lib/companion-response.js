@@ -49,3 +49,83 @@ export function companionResult(value) {
       covered:covered(coverage.covered), possibleCovered:covered(coverage.possibleCovered), missing:coverage.missing.map(unit)} : null
   };
 }
+
+function publicEntitlementV2(summary) {
+  if (!summary || typeof summary !== 'object') return null;
+  const ent = summary.entitlement ?? summary;
+  return {
+    access: typeof ent.access === 'string' ? ent.access : 'unknown',
+    status: typeof ent.status === 'string' ? ent.status : 'unknown',
+    method: typeof ent.method === 'string' ? ent.method : 'unknown',
+    legacyState: OWNERSHIP_STATES.includes(normalizeOwnership(summary.legacyState ?? summary.ownership))
+      ? normalizeOwnership(summary.legacyState ?? summary.ownership)
+      : 'unknown',
+    subscriptionService: ent.subscriptionService && ent.subscriptionService !== 'none' ? String(ent.subscriptionService) : null,
+    expiresAt: publicDate(ent.expiresAt),
+  };
+}
+
+/**
+ * MATCH_ITEMS v2 result projection: preserves v1 compatibility fields alongside
+ * separated identity, relationship, entitlement, and practical badge status.
+ * Never exposes raw provider IDs, URLs, account fingerprints, or secrets.
+ */
+export function companionResultV2(value) {
+  const base = companionResult(value);
+  const badgeOwned = base.owned === true;
+  const hasPartial = base.partialMatches.length > 0 || Boolean(base.coverage && base.coverage.owned > 0 && !base.coverage.complete);
+  const indicator = badgeOwned
+    ? 'Owned'
+    : hasPartial
+      ? 'Partial'
+      : base.possibleMatches.length > 0
+        ? 'Possible'
+        : base.matches.length > 0
+          ? 'Check ownership'
+          : 'New';
+  const identityConfidence = base.matches.length > 0
+    ? 'exact'
+    : base.partialMatches.length > 0
+      ? 'high'
+      : base.possibleMatches.length > 0
+        ? 'medium'
+        : 'none';
+  const relationship = base.matches[0]?.relationship
+    ?? base.partialMatches[0]?.relationship
+    ?? base.possibleMatches[0]?.relationship
+    ?? 'none';
+  const contradictions = Array.isArray(value.contradictions)
+    ? [...new Set(value.contradictions.map(c => compact(c, 80)).filter(Boolean))]
+    : [];
+  return {
+    ...base,
+    status: 'ok',
+    indicator,
+    badgeOwned,
+    identity: {
+      confidence: identityConfidence,
+      relationship,
+      contradictions,
+    },
+    ownership: base.matches.length > 0 ? publicEntitlementV2(value.primaryEntitlement) : null,
+  };
+}
+
+export function companionErrorResultV2(requestId, errorCode, error) {
+  return {
+    requestId: typeof requestId === 'string' && requestId.length <= 500 ? requestId : null,
+    status: 'error',
+    errorCode: compact(errorCode, 60) || 'invalid-item',
+    error: compact(error, 200) || 'Invalid match request item.',
+    indicator: 'Check incomplete',
+    owned: false,
+    badgeOwned: false,
+    confidence: 0,
+    identity: { confidence: 'none', relationship: 'none', contradictions: [] },
+    ownership: null,
+    matches: [],
+    possibleMatches: [],
+    partialMatches: [],
+    coverage: null,
+  };
+}

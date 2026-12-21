@@ -28,6 +28,7 @@
       const mediaType = fanaticalMediaType(source?.mediaType);
       if (!providerItemId || !title || !mediaType) continue;
       const steamAppId = compactText(source?.externalIds?.steamAppId);
+      const steamAppIdVerified = source?.externalIds?.steamAppIdVerified === true && Boolean(steamAppId);
       const isbn = compactText(source?.externalIds?.isbn);
       itemsById.set(providerItemId, {
         providerItemId,
@@ -48,6 +49,7 @@
           formats: safeList(source?.formats),
           ...(Array.isArray(source?.purchaseOrigins)?{purchaseOrigins:source.purchaseOrigins}:{}),
           ...(steamAppId ? { steamAppId } : {}),
+          ...(steamAppIdVerified ? { steamAppIdVerified: true } : {}),
           ...(isbn ? { isbn } : {})
         }
       });

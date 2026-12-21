@@ -65,7 +65,7 @@ test('S3: Steam AppID matches renamed games across Steam/Humble/Fanatical, block
   assert.equal(hbRename.owned, true);
   assert.match(hbRename.matches[0].reason, /Steam AppID/u);
 
-  const fanCs = normalizeProviderItem({ provider: 'fanatical', providerItemId: 'fan-csgo', title: 'Counter-Strike: Global Offensive', mediaType: 'game', ownership: 'owned', metadata: { steamAppId: '730' } });
+  const fanCs = normalizeProviderItem({ provider: 'fanatical', providerItemId: 'fan-csgo', title: 'Counter-Strike: Global Offensive', mediaType: 'game', ownership: 'owned', metadata: { steamAppId: '730', steamAppIdVerified: true } });
   const cs2 = matchItems({ [fanCs.id]: fanCs }, [{ title: 'Counter-Strike 2', mediaType: 'game', identifiers: { steamAppId: '730' } }])[0];
   assert.equal(cs2.owned, true);
 

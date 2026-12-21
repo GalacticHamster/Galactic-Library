@@ -112,7 +112,10 @@ export function identityEvidence(item) {
   // Work-level Open Library ISBN lists must never identify the owned edition.
   const hasIsbn = metadata.isbn || metadata.isbns?.length || google.isbn?.length || local.isbn?.length;
   const isbn = hasIsbn ? [...new Set(names([...(names(metadata.isbn)), ...(names(metadata.isbns)), ...(names(google.isbn)),...names(local.isbn)]).map(validIsbn).filter(Boolean))] : EMPTY_LIST;
-  const explicitSteamAppId = metadata.steamAppId && /^\d{1,16}$/u.test(String(metadata.steamAppId)) ? String(metadata.steamAppId) : '';
+  const explicitSteamAppId = metadata.steamAppId && /^\d{1,16}$/u.test(String(metadata.steamAppId))
+    && (item?.provider !== 'fanatical' || metadata.steamAppIdVerified === true)
+    ? String(metadata.steamAppId)
+    : '';
   const steamAppId = explicitSteamAppId
     || (item?.provider === 'steam' && item?.mediaType === 'game' && !metadata.parentProviderItemId && item?.providerItemId && /^\d{1,16}$/u.test(String(item.providerItemId)) ? String(item.providerItemId) : '');
   const rawYear = metadata.releaseYear ?? metadata.publicationYear ?? metadata.firstAired ?? metadata.publicationDate ?? google.publishedDate ?? local.publishedDate;
@@ -199,6 +202,7 @@ export function sameEditionEvidence(left, right) {
   if (policy.presentationTitle(left.title, left.mediaType) !== policy.presentationTitle(right.title, right.mediaType)) return '';
   if (['game','software'].includes(left.mediaType)) return 'matching product title and compatible edition';
   if (policy.authorRelation(a.authors, b.authors) === 'same') return 'matching title and author';
+  if (['movie', 'tv'].includes(left.mediaType) && policy.authorRelation(a.directors, b.directors) === 'same') return 'matching title and director';
   return '';
 }
 

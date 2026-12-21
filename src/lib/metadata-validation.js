@@ -11,7 +11,7 @@ const FIELDS = {
   steam:['parentProviderItemId','ownershipBasis','steamAppId'],gog:[],epic:['parentProviderItemId','epicNamespace'],'amazon-games':['delivery','collectedOn','claimKey','claimProductKey','claimBasis','observationIds','deliveryDestination'],
   audible:['libraryAction','libraryAvailability','audibleOwnershipBasis','audiblePurchaseEvidence','audibleRefundDates','audibleAcquiredOn'],kindle:['collections','originType','contentType','itemStatus','libraryCategory','ownershipBasis'],
   'amazon-video':['entityType','libraryView','ownershipEvidence'],'fandango-at-home':['cardType'],kobo:['librarySection','ownershipBasis','titleEvidence','genres'],manning:['formats'],
-  fanatical:['bundleId','bundleTitle','bundleSlug','slug','drm','formats','steamAppId','purchaseOrigins','keyStatus','keyCheckedAt'],humble:['sourceBundle','purchaseId','entitlement','keyType','keyStatus','keyCheckedAt','expiresAt','steamAppId'],
+  fanatical:['bundleId','bundleTitle','bundleSlug','slug','drm','formats','steamAppId','steamAppIdVerified','purchaseOrigins','keyStatus','keyCheckedAt'],humble:['sourceBundle','purchaseId','entitlement','keyType','keyStatus','keyCheckedAt','expiresAt','steamAppId'],
   xbox:['productId','accessBasis','accessTypes','productKind','supportedPlatforms'],
   playstation:['productId','titleId','conceptId','accessBasis','membership','subscriptionService','isActive','isTrial'],
   nintendo:['cardId','applicationId','accessBasis','productKind','lendingExpiresAt','isHidden','isLending','isPartialLending','hasApplication','hasAddOnContents','hasReleasedApplication','hasReleasedAddOnContents','hasReleasedUpgrade']
@@ -87,6 +87,7 @@ export function validateMetadata(provider, value, {allowEnrichment = true} = {})
     if(provider==='xbox'&&['accessTypes','supportedPlatforms'].includes(key)){if(!Array.isArray(value[key])||value[key].length>64||value[key].some(n=>!Number.isSafeInteger(n)||n<1||n>2147483647))throw Error('Invalid Xbox access/platform flags.');result[key]=[...new Set(value[key])].sort((a,b)=>a-b);}
     else if(key==='purchaseOrigins')result[key]=validatePurchaseOrigins(value[key]);
     else if(provider==='playstation'&&['isActive','isTrial'].includes(key)){if(typeof value[key]!=='boolean')throw Error('Invalid PlayStation access flag.');result[key]=value[key];}
+    else if(provider==='fanatical'&&key==='steamAppIdVerified'){if(typeof value[key]!=='boolean')throw Error('Invalid Fanatical Steam AppID verification flag.');if(value[key]===true)result[key]=true;}
     else if(provider==='nintendo'&&['isHidden','isLending','isPartialLending','hasApplication','hasAddOnContents','hasReleasedApplication','hasReleasedAddOnContents','hasReleasedUpgrade'].includes(key)){if(typeof value[key]!=='boolean')throw Error('Invalid Nintendo card flag.');result[key]=value[key];}
     else if (LISTS.has(key)) result[key]=strings(value[key],50,500,key);
     else if (['isbn','isbns'].includes(key)) result[key]=Array.isArray(value[key])?strings(value[key],50,32,key):text(value[key],32,key);
