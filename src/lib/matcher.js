@@ -211,7 +211,7 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
     }
     for(const item of compatible){
       if(ambiguous){candidate(item,'Matching signals refer to multiple distinct editions or works.');continue;}
-      if(!bookTitle&&!['game','software'].includes(query.mediaType)&&!identifierRequired&&!sameEditionEvidence(query,item)){
+      if(!bookTitle&&!['game','game-addon','software'].includes(query.mediaType)&&!identifierRequired&&!sameEditionEvidence(query,item)){
         const group=editionByRecord.get(item.id);
         const reviewed=(graph.get(item.id)??[]).some(edge=>edge.decision==='same-edition'&&group?.providerItemIds.includes(edge.id));
         if(!reviewed){candidate(item,'Title identity needs an identifier, compatible creator evidence, or a reviewed same-edition relationship.');continue;}

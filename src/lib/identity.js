@@ -200,7 +200,7 @@ export function sameEditionEvidence(left, right) {
   if (a.asin && a.asin === b.asin) return 'shared ASIN';
   if (left.mediaType === 'game' && right.mediaType === 'game' && a.steamAppId && a.steamAppId === b.steamAppId) return 'shared validated Steam AppID';
   if (policy.presentationTitle(left.title, left.mediaType) !== policy.presentationTitle(right.title, right.mediaType)) return '';
-  if (['game','software'].includes(left.mediaType)) return 'matching product title and compatible edition';
+  if (['game', 'game-addon', 'software'].includes(left.mediaType)) return 'matching product title and compatible edition';
   if (policy.authorRelation(a.authors, b.authors) === 'same') return 'matching title and author';
   if (['movie', 'tv'].includes(left.mediaType) && policy.authorRelation(a.directors, b.directors) === 'same') return 'matching title and director';
   return '';

@@ -42,7 +42,30 @@ Only implemented, tested capabilities are advertised. Speculative or unverified 
 | New GL (Phase 2E) | Finalized `HB 1.2.2` / `FAN 1.1.1` | v1 | GL serves exact v1 contract; companions ignore additive `apiVersions` field |
 | New GL (Phase 2E) | New HB / FAN (Phase 2E) | v2 | Automatic v2 negotiation with zero user setup; FAN storefront catalog products with `steam.type === 'app'` send verified `identifiers.steamAppId`; per-item v2 errors isolate to the failing item without downgrading the batch to v1 |
 
-## 5. Preserved Phase 2F Release Gates
+## 5. Reconciled Identity Benchmark & 10k Matching Performance
+
+### Benchmark Reconciliation (`GL 1.2.0` vs. `Phase 2D` vs. `Phase 2E`)
+
+Controlled runs of `scripts/benchmark-identity.mjs` (unchanged since GL `1.2.0`, identical corpus & metric definitions) across `f105abc` (`GL 1.2.0`), `9ce8a06` (`Phase 2D`), and `Phase 2E`:
+
+| Checkpoint / Mode | `n` | Agreement | Owned Precision | Owned Recall | False Owned | False New | Possible | Designated Contradictions FO |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `GL 1.2.0` (`f105abc`) — `current` (v1) | `426` | `0.5211` | `0.2525` | `0.3333` | `74` | `73` | `163` | `31 / 31` |
+| `Phase 2D` (`9ce8a06`) — `current` (v1) | `426` | `0.5563` | `0.3672` | `0.6267` | `81` | `73` | `134` | `31 / 31` |
+| `Phase 2E` — `current` (v1) | `426` | `0.5563` | `0.3672` | `0.6267` | `81` | `73` | `134` | `31 / 31` |
+| `GL 1.2.0` (`f105abc`) — `phase1d` (full) | `538` | `0.5446` | `0.4342` | `0.4074` | `43` | `90` | `263` | `0 / 31` |
+| `Phase 2D` (`9ce8a06`) — `phase1d` (full) | `538` | `0.5855` | `0.5612` | `0.6790` | `43` | `90` | `241` | `0 / 31` |
+| `Phase 2E` — `phase1d` (full) | `538` | `0.5855` | `0.5612` | `0.6790` | `43` | `90` | `241` | `0 / 31` |
+| `Phase 2E` — **Production v2** (Steam `developers`, Fanatical `type === 'app'` AppIDs, v2 media types) | `538` | `0.5669` | `0.3929` | `0.6790` | `85` | `80` | `210` | **`25 / 31`** (`6/6` Steam AppID conflicts resolved) |
+| `Phase 2E` — **Full-metadata v2** (through `handleExternalApiRequest` v2) | `538` | `0.5836` | `0.5093` | `0.6790` | `53` | `80` | `242` | **`0 / 31`** |
+
+- **Root cause of the `GL 1.2.0 → Phase 2D` shift (`false_owned 74→81`, `owned_recall 0.333→0.627`):** Entirely attributable to **Phase 2C Presumption of Ownership** (zero cases changed between `Phase 2D` and `Phase 2E`). Promoting unlabelled Kindle/Audible/Kobo personal library records from `unknown` to `owned` recovered `+22` true Owned cases (`+29.3 pt` recall, `+11.5 pt` precision in `current`; `+27.2 pt` recall, `+12.7 pt` precision in `phase1d` with `+0` false Owned). The `+7` Possible→Owned shift in `current` occurs only where v1 lacks offer-side contradiction metadata; under full metadata all `7` remain Possible (`43 → 43`).
+- **10k large-library matching performance & v1 vs. v2 IPC overhead (20-item batch):**
+  - Cold: `v1 = 4,360.4 ms` vs. `v2 = 4,246.9 ms`
+  - Warm median (`n=5`): `v1 = 4,268.1 ms` vs. `v2 = 4,302.7 ms` (`+0.8%`, noise)
+  - Response payload: `v1 = 10,244 B` vs. `v2 = 15,144 B` (`+245 B/item` for separated `identity`/`ownership`/`indicator`/`badgeOwned`)
+
+## 6. Preserved Phase 2F Release Gates
 
 Phase 2E does not alter or bypass any Phase 2F release gate:
 - Interactive Options UI for `confirmAccountReplace` / `confirmedProfileSelection` (required before activating new provider `accountIdentity` mismatch detection).

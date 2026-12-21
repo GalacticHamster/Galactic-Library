@@ -273,3 +273,56 @@ test('Phase 2E (F-P2-11): Fanatical steam.id requires type "app"; historical unv
     if (origLocation === undefined) delete globalThis.location; else globalThis.location = origLocation;
   }
 });
+
+test('Phase 2E closure: E2E backup/restore persistence of steamAppIdVerified, game-addon v2 matching, and negative controls', async () => {
+  const { createBackup, parseBackup } = await import('../src/lib/storage.js');
+  const db = seedDb([
+    {
+      provider: 'fanatical', providerItemId: 'fan-ver-1', title: 'Counter-Strike: Global Offensive', mediaType: 'game', ownership: 'owned',
+      metadata: { steamAppId: '730', steamAppIdVerified: true },
+    },
+    {
+      provider: 'fanatical', providerItemId: 'fan-hist-1', title: 'Historical Unverified Game', mediaType: 'game', ownership: 'owned',
+      metadata: { steamAppId: '578080' },
+    },
+    {
+      provider: 'steam', providerItemId: '999001', title: 'Cyberpunk 2077: Phantom Liberty', mediaType: 'game-addon', ownership: 'owned',
+      metadata: { parentProviderItemId: '1091500' },
+    },
+  ]);
+
+  // Survives createBackup -> parseBackup -> validateDatabase -> rebuildCanonicalItems
+  const restored = validateDatabase(parseBackup(createBackup(db)));
+  const verRec = Object.values(restored.providerItems).find(i => i.providerItemId === 'fan-ver-1');
+  const histRec = Object.values(restored.providerItems).find(i => i.providerItemId === 'fan-hist-1');
+  assert.equal(verRec.metadata.steamAppId, '730');
+  assert.equal(verRec.metadata.steamAppIdVerified, true);
+  assert.equal(histRec.metadata.steamAppId, '578080');
+  assert.equal(histRec.metadata.steamAppIdVerified, undefined);
+  assert.equal(identityEvidence(verRec).steamAppId, '730');
+  assert.equal(identityEvidence(histRec).steamAppId, '');
+
+  // Positive E2E v2 checks: verified Fanatical AppID matches renamed game; game-addon matches in v2
+  const res = handleExternalApiRequest(restored, {
+    type: 'MATCH_ITEMS', apiVersion: 2,
+    items: [
+      { requestId: 'cs2', title: 'Counter-Strike 2', mediaType: 'game', identifiers: { steamAppId: '730' } },
+      { requestId: 'pubg-hist', title: 'PUBG: BATTLEGROUNDS', mediaType: 'game', identifiers: { steamAppId: '578080' } },
+      { requestId: 'dlc', title: 'Cyberpunk 2077: Phantom Liberty', mediaType: 'game-addon' },
+    ],
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.results[0].owned, true, 'Verified Fanatical steamAppId must survive backup/restore and match renamed game');
+  assert.equal(res.results[1].owned, false, 'Historical unverified Fanatical steamAppId must stay inert after backup/restore');
+  assert.equal(res.results[2].owned, true, 'Advertised v2 game-addon mediaType must actually match');
+
+  // Negative control: removing steamAppIdVerified makes the renamed-game match fail
+  const stripped = structuredClone(restored);
+  const targetKey = Object.keys(stripped.providerItems).find(k => stripped.providerItems[k].providerItemId === 'fan-ver-1');
+  delete stripped.providerItems[targetKey].metadata.steamAppIdVerified;
+  const neg = handleExternalApiRequest(validateDatabase(stripped), {
+    type: 'MATCH_ITEMS', apiVersion: 2,
+    items: [{ requestId: 'cs2', title: 'Counter-Strike 2', mediaType: 'game', identifiers: { steamAppId: '730' } }],
+  });
+  assert.equal(neg.results[0].owned, false, 'Negative control: without steamAppIdVerified, Fanatical record must not match by AppID');
+});
