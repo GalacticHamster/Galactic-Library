@@ -25,9 +25,15 @@
     const nonce=[...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('');
     return new Promise((resolve,reject)=>{
       const timer=setTimeout(()=>{removeEventListener('message',receive);reject(Error('Nintendo did not provide a complete loaded list. Reload this page and try again.'));},20000);
+      // F-P2-08: the capture script answers exactly once per nonce. A second answer means another
+      // page script saw the request and replied; treat it as interference and save nothing.
+      let first=null,extra=false;
       function receive(event){
         const r=event.data;if(event.source!==window||event.origin!==location.origin||r?.channel!=='gl-nintendo-response'||r.nonce!==nonce)return;
-        clearTimeout(timer);removeEventListener('message',receive);
+        if(first){extra=true;return;}first=r;clearTimeout(timer);
+        setTimeout(()=>{removeEventListener('message',receive);if(extra){reject(Error('Another script on this page answered the Galactic Library request. Nothing was saved; reload the page and retry.'));return;}handle(first);},50);
+      }
+      function handle(r){
         if(r.ok!==true){reject(Error(typeof r.error==='string'?r.error.slice(0,500):'Could not read the loaded card list.'));return;}
         if(action==='diagnostics'){resolve(r);return;}
         if(typeof r.sourceAccountFingerprint!=='string'||!/^[a-f0-9]{64}$/u.test(r.sourceAccountFingerprint)||!Number.isSafeInteger(r.captureVersion)||r.captureVersion<0||action==='prepare'&&(!Array.isArray(r.items)||r.items.length>50000||r.snapshot?.provider!=='nintendo')){reject(Error('Nintendo returned an invalid library result. Saved items are unchanged.'));return;}
