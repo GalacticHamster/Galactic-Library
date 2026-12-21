@@ -1,6 +1,6 @@
 # Phase 2A Architecture & Data Contracts Summary
 
-> **Status:** Phase 2A design specification (accepted). Phases 2B and 2C are accepted; Phase 2D is at its closure review. Where this summary and a later phase document differ, the later document and `AGENTS.md` take precedence. This document changes no runtime code, protocols, release archives, tags, or companion repositories.
+> **Status:** Phase 2A design specification (accepted). Phases 2B, 2C, 2D and 2E are accepted; Phase 2F is at its acceptance review (see [phase2f-sync-account-release.md](phase2f-sync-account-release.md)). Where this summary and a later phase document differ, the later document and `AGENTS.md` take precedence. This document changes no runtime code, protocols, release archives, tags, or companion repositories.
 
 ## Baseline
 

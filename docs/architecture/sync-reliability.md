@@ -13,3 +13,7 @@ Commit still reads the latest validated database inside the writer queue; it doe
 An incremental scan can promote itself to a validated full scan when a provider needs it (for example, an old Amazon Games baseline). A required full scan cannot be downgraded to incremental. Fandango carries the profile context through its tab-local navigation workflow.
 
 Already-open pages running an older importer can import only while the provider remains unassigned. Once a profile is established they must reload and use the confirmed scan protocol. Labels cannot detect switching website accounts while retaining the same declared label: re-check the signed-in account before each import.
+
+## Completeness and retirement (Phase 2F)
+
+Only a complete, eligible Full scan is absence evidence. A record missing from one such scan stays active and is marked; a later distinct eligible miss moves it to Earlier imports. A scan that would retire at least 5 records and 20% of an account is held and reported as partial. Quick updates and partial, failed or capped scans never mark or retire records. See [Phase 2F](phase2f-sync-account-release.md) §3.

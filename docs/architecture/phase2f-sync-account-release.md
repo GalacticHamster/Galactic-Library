@@ -1,0 +1,161 @@
+# Phase 2F — Sync Reliability, Account Safety, Privacy and Release Acceptance
+
+Phase 2F completes the Phase 2 cycle on `feat/phase2f-sync-account-release` in Galactic Library (GL), Humble Library (HB) and Fanatical Library (FAN), based on the accepted Phase 2E checkpoints (GL `69df332`, HB `6dafdc1`, FAN `b56e34c`). It implements the Phase 2F release gates and prepares, but does not perform, coordinated release-candidate preparation. Versions, tags, packages and extension IDs are unchanged.
+
+## 1. Account resolution (release gate)
+
+The account-binding verdicts from Phase 2C (`account-mismatch`, `matched-other-profile`, `ambiguous-multi-account`, `needs-reverify`) are now user-resolvable in the provider panel, where scans start.
+
+- **Before Phase 2F:** the worker dropped `confirmAccountReplace` and replied with only an error message. The console "replace" outcome could not be reached.
+- **What the worker replies:** for user-resolvable errors only, `resolution: {code, options, matchedProfileId?, profileLabel?}`. It never includes account identifiers or keyed values. Replacement is forwarded only for explicitly confirmed starts and is stored on that one scan lease.
+- **Different account** (`account-mismatch`): the panel offers *Save as a separate account*, *Use "name" for this account* (replace) and *Cancel*.
+- **Account already saved under another name** (`matched-other-profile`): the panel offers *Update "name" instead*.
+- **Ambiguous destination:** the panel offers *Choose account*, which opens the account selector without starting a scan.
+- **How a choice runs:** each choice restarts the same action once, with one explicit change. Cancel changes nothing.
+- **Unchanged rules:**
+  - Missing identity, restored backups and regenerated secrets assume continuity; ordinary single-account Quick and Full Updates stay automatic.
+  - Overlapping purchases never establish identity.
+  - An account change between scan start and save always aborts that scan.
+- **No new detection:** no new provider mismatch detection was enabled. Only the console providers supply account evidence.
+
+## 2. Console account binding (HMAC migration)
+
+Nintendo, PlayStation and Xbox profiles stored an unsalted SHA-256 account hash (`sourceAccountFingerprint`), and backups exported it.
+
+| Aspect | Phase 2F behavior |
+|---|---|
+| Saved form | `accountBinding {status: 'verified', strength: 'legacy-console', hmac: HMAC(installSecret, provider, fingerprint), secretId}`; the raw page fingerprint is never persisted |
+| Leases, completions, observation entries | Carry the keyed value (`consoleBindingKey`) |
+| Migration | Queued writer operation `migrateConsoleAccountBindings` after an extension update and at browser startup. The install secret is persisted first, then one atomic database write. A completion flag is recorded only after that save; a failed or interrupted run leaves the legacy value and retries with the same secret |
+| Restore | Older backups that still hold raw fingerprints are keyed under this installation's secret before they reach storage |
+| Backups and views | Carry no console account value (backups: `needs-reverify`; views: keyed fields nulled, legacy value omitted) |
+| Unknown relation (restored, never bound, or secret regenerated) | Continuity: the scan proceeds and the next commit rebinds |
+| Affirmative mismatch | User-resolvable (§1); single-use replacement confirmation |
+| Pre-upgrade leases | A lease holding a raw fingerprint still commits for the same account |
+| Account-ID binding path | Consoles bypass it, so multi-profile console scans keep their fingerprint guard |
+
+`STORAGE_OPERATIONS` stays at 98: `saveKoboOwnershipAssumption` was removed (§5) and `migrateConsoleAccountBindings` added (logical stores `accounts`, `meta`).
+
+## 3. Sync completeness and retirement (F-P2-03)
+
+`src/lib/retirement-policy.js` defines the shared verdicts `complete | partial | failed | aborted` with reason codes. They are derived from commit diagnostics (`commitCompleteness`) and from saved sync health (`healthCompleteness`), with no stored schema change.
+
+- **Absence evidence:** only a complete, eligible Full scan counts. That means a validated complete snapshot with no failed requests, no reported incompleteness and no coverage limit; the Fanatical array-only index is informational. Partial, failed, capped and reported-incomplete scans and Quick updates never mark or retire records. Before Phase 2F, a Full replace archived omissions even when its diagnostics reported failed requests or a coverage limit.
+- **Two-miss retirement:** a record missing from one eligible scan stays active, unchanged, and is marked in provider state as `missingCandidates` (recordRef → `{since, attemptRef}`; validated, bounded, kept in backups). A later, distinct eligible miss moves it to Earlier imports with its first-missed date. Observing the record again in any scan clears the mark.
+- **Shrink hold:** a scan that would retire at least 5 records and at least 20% of the account's records retires nothing and counts no misses. It is reported as partial (`coverageLimit: 'shrink-hold'`).
+- **Reporting:** `syncHealth.differences.missing` counts records actually retired.
+- **Sync details:** they explain every coverage limitation in plain language (previously the Fanatical index text was shown for every provider), the completeness verdict, and pending records.
+- **Retry parity:** GOG, Epic and Kobo use one identical helper.
+  - Three retries with 200/400/800 ms backoff; `Retry-After` is honoured up to 30 s, and a longer wait is not retried.
+  - Only transport errors and HTTP 429/500/502/503/504 are retried; 401/403 never are.
+  - Retries are reported with the scan.
+- **Steam:** reports its real failed metadata-request count. Steam ownership enumeration remains additive.
+- **Page and scroll caps:** these already end scans as incomplete (`limitReached`, `page-limit`) and need no change. **Manning** keeps stripping `fullSyncAt` until pagination is verified live.
+- **Known limitation:** a genuine removal of at least 5 records and at least 20% of an account in one step stays held. Those records remain listed as owned until corrected individually.
+
+## 4. Purchase synchronization: CONFIRM, epoch and collisions
+
+The coordinator's existing safeguards were verified and left unchanged:
+
+- a monotonic `epoch` per relationship;
+- relationship ID and peer checks on every message;
+- `inFlight` recovery that inspects the destination before replaying;
+- stale-relationship rejection for DISCONNECT, CONFIRM and APPLY.
+
+Investigation of the intermittent Firefox `--collision` failure (reproduced in 4 of 8 runs) found a production defect, not harness timing:
+
+1. A manual import held the writer lock.
+2. The automatic sync's "already importing" failure was classified `operation-failed` (non-retryable). GL stopped with *Needs attention* and cleared the peer confirmation.
+3. When the companion re-handshook meanwhile, the next library change moved the state to `confirmation`, which nothing re-confirmed.
+
+The lock collision is now `source-busy` (retryable). The relationship stays confirmed and the sync resumes after the import commits. The harness asserts that automatic sharing is not stopped. Results after the fix:
+
+- Firefox `--collision` passed 5 of 5 runs and Chrome 2 of 2;
+- `--native`, `--native-upgrade` and `--automatic` pass in Chrome and Firefox.
+
+The shared file is mirrored byte-identically to HB and FAN.
+
+## 5. Provider reliability (F-P2-06, F-P2-13)
+
+| Item | Disposition |
+|---|---|
+| Kobo `assumeUnconfirmedOwned` (F-P2-13) | Control, storage operation and misleading panel/guide text removed. Stored preference stays valid and inert for backups |
+| Retry parity (GOG, Epic, Kobo) | Implemented (§3) |
+| Steam failed-request reporting | Implemented (§3) |
+| Nintendo/PlayStation/Xbox account binding | Implemented (§2) |
+| Epic `200`-wrapping-`401` | Existing authorization handling verified; not retried |
+| Epic removal detection | Not implemented. Epic keeps unseen purchases (no live evidence of removal semantics) |
+| Kindle `KIN-a..e`, Steam `rgOwnedPackages`/`E-S7`, Audible `AudibleDiscovery`, Kobo labels `E-K1..4`, Manning `MAN-1`, GOG DLC, Fandango labels, Prime Video background scroll, Nintendo >300 cards | Not changed: no authorized validation session. These remain explicit validation limitations |
+| Amazon Games non-Amazon claim contradiction | Not changed: no evidence the current exclusion is wrong |
+| Fanatical array-only label, pre-scan switch guard | Array-only is informational in the completeness verdict; account-switch guards are covered by the existing affinity suite |
+
+## 6. Privacy, diagnostics and security
+
+- **HB backup privacy (F-P2-10, D11):** exported HB backups replace Library-entitlement scope identities (scopes and every observation row, including archived accounts) with HMAC-SHA-256 values keyed by a local installation secret that is never exported.
+  - Restoring on the same installation maps them back.
+  - Keys from another installation map to the same saved account's current scope when one exists. Otherwise the next Library check for that saved account re-establishes them.
+  - A same-installation key that does not match the signed-in Library is rejected.
+- **Schema contracts and quarantine (F-P2-07):**
+  - Unknown response structures are refused before saving.
+  - Rows with changed identity fields mark the scan incomplete.
+  - A response that validates but silently drops most rows is held by the shrink hold (§3).
+  - A structural response fingerprint (`shapeOf`) for diagnostics is not implemented: the per-provider structure checks and the shrink hold already prevent destructive commits.
+- **Privacy canaries:** a worker-level test checks backups, committed views, scan replies, `GET_STATUS`, `MATCH_ITEMS` v1/v2 replies, storage-change notifications and all stored keys for raw console fingerprints, the install secret and keyed binding values. HB has equivalent backup canaries for raw Humble account IDs.
+- **Page bridges (F-P2-08):** console content scripts now treat a second answer for the same request nonce as interference and save nothing.
+- **Optional host permissions (F-P2-08):** not changed. A move of provider hosts to `optional_host_permissions` needs a per-provider grant prompt at first import and a migration for existing installations, which would prompt existing users. It requires separate approval and store-listing updates. No permission or manifest change was made.
+
+## 7. Matching acceptance and S5
+
+- **Benchmark reconciliation:** `scripts/benchmark-identity.mjs --mode=v2-full` sends the full-metadata request through `MATCH_ITEMS` v2. Its decisions equal the direct matcher case for case: 43 false Owned, the identical case set, 0/31 designated contradictions. The 53 reported in Phase 2E came from an uncommitted harness. No request-validation, metadata-filtering or matcher defect exists.
+- **Production v2 requests:** HB and FAN send `series` as a single string, which v2 accepts.
+- **S5 counterfactual:** each run reports `s5_title_only_downgrade`, the Owned decisions supported only by title-only exact matches, recomputed as Possible.
+
+| Request metadata | Policy | False Owned | Owned recall | Possible |
+|---|---|---:|---:|---:|
+| Current production (v1, `n = 426`) | current | 81 | 0.627 | 134 |
+| Current production (v1, `n = 426`) | title-only downgrade | 8 | 0.427 | 222 |
+| Full metadata (v2, `n = 538`) | current | 43 | 0.679 | 241 |
+| Full metadata (v2, `n = 538`) | title-only downgrade | 0 | 0.494 | 299 |
+
+The benchmark is deliberately homonym-heavy, so these Possible rates are upper bounds. No consenting realistic library sample was available.
+
+**Recommendation:** keep `S5` deferred. Do not adopt a blanket title-only downgrade.
+
+- It removes about 20 points of Owned recall and raises Possible past half of the cases.
+- Both Owned and Possible already warn before a duplicate purchase.
+- The measured false-Owned cases need offer-side metadata (developers, verified AppIDs, years), which v2 now carries where providers supply it.
+
+## 8. HB storefront badge placement (issue #3)
+
+On Humble game bundle pages, the ownership badge covered the native Steam review rating and other artwork labels in the upper-left corner.
+
+- **How placement is chosen:** measured per card from visible, non-extension elements in the artwork's upper band.
+  - Upper-left when free (unchanged).
+  - Upper-right when only the upper-left is used.
+  - Otherwise just below the native label row.
+- **When it is re-measured:** after late rendering and on resize, without rebuilding badges.
+- **Unchanged:** colors, borders, tooltips and matching.
+- **Verification:**
+  - Fixtures cover Chrome and Firefox; a negative control fails without the fix.
+  - With the installed unpacked HB and a synthetic library on a live public bundle, all three labelled tiles overlapped before the fix and none overlapped after, in Chrome and Firefox.
+- **FAN:** public Fanatical bundle pages have no corner labels over the artwork, so no confirmed collision exists and FAN is unchanged.
+
+## 9. Logical storage interface
+
+All 98 operations are classified:
+
+| Category | Operations |
+|---|---:|
+| `logical-store` | 57 |
+| `orchestration` | 18 |
+| `settings-auxiliary` | 14 |
+| `staging-ipc` | 9 |
+
+The operations are still implemented against the `storage.local` monolith through the writer (direct area access remains in `storage-writer.js`). The logical adapter is used for account-binding helpers. Physical IndexedDB migration and monolith-specific optimizations remain out of scope.
+
+## 10. Known limitations at Phase 2F
+
+- **Authenticated live provider evidence:** still unavailable for the providers in §5 (no authorized validation sessions).
+- **Held shrinks:** they are never retired automatically (§3).
+- **Pre-existing failures:** `tests/nintendo-refresh-native.mjs` (diagnostic export step) fails at the accepted Phase 2E checkpoint as well; so does the HB `--game` browser mode.
+- **S5:** remains deferred (§7).

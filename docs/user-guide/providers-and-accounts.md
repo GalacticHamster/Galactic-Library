@@ -155,9 +155,15 @@ without an update. Fandango quick updates run from Recently Purchased View All
 grids; full scans check My Library. The provider panel remains authoritative
 about coverage and any additional restrictions.
 
-Full rescan reconciles that account's complete supported listing. Missing records can
-move to earlier imports. It preserves acquired contents and reviews and does
-not replace another remembered account.
+Full rescan reconciles that account's complete supported listing. A saved record
+that a complete Full rescan does not find stays saved and owned; it moves to
+earlier imports only if the next complete Full rescan misses it too. Quick
+updates, unfinished scans and scans with failed pages never move records. If one
+scan is missing many saved records at once (at least 5, and at least a fifth of
+the account), GL keeps everything and reports the scan as incomplete, because
+that usually means the website did not show the whole library. Moving records
+preserves acquired contents and reviews and does not replace another remembered
+account.
 
 Fandango Full rescan finishes checking the movie and TV grids and requires the
 number of distinct eligible titles to agree with each reported total. Hidden
@@ -187,8 +193,9 @@ Full rescan is safe; do not repeat a failed Full rescan just to collect a report
 
 **Full rescan** reads the complete Audible library and all available calendar
 **Your orders**, **Refund history**, and **Gift received** years. It refreshes source metadata and reconciles
-supported ownership and acquisition dates. Missing library records move to
-**Earlier imports**; transaction history never creates extra audiobook records.
+supported ownership and acquisition dates. Library records missing from two
+complete Full rescans move to **Earlier imports**; transaction history never
+creates extra audiobook records.
 
 **Quick update** uses the existing Date added discovery and stops at a page of
 already saved titles. It checks only the current and previous calendar years of
