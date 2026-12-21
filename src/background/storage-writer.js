@@ -27,7 +27,7 @@ import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeU
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
 import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
 import { createMonolithStoreAdapter } from '../lib/storage-interface.js';
-import { INSTALL_SECRET_META_KEY, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding } from '../lib/account-binding.js';
+import { INSTALL_SECRET_META_KEY, ACCOUNT_BINDING_VERSION, generateInstallSecretRecord, isValidInstallSecretRecord, validateAccountBinding, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding } from '../lib/account-binding.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
 import { supportedKindleContentsBook, contentsParseState, kindleContentsPlan, KINDLE_CONTENTS_EXTRACTOR_VERSION } from '../lib/kindle-contents.js';
 import { KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, bindKindleRefresh, KINDLE_REFRESH_VERSION, validateKindleRefresh, kindleRefreshSummary } from '../lib/kindle-contents-refresh.js';
@@ -59,6 +59,7 @@ import { fanaticalKeyOrigins, libraryReminders } from '../lib/reminders.js';
 import { date } from '../lib/validation.js';
 import { validateSyncHealth, snapshotDifferences, SYNC_FAILURE_CODES, providerScanDisplay } from '../lib/sync-health.js';
 import { PROVIDER_CHECKS_KEY, providerCheckDigest, validProviderChecks, providerCheckPatch, providerCheckBaseline, applyProviderChecks } from '../lib/provider-scan-checks.js';
+import { deriveStoredEntitlement } from '../lib/entitlement.js';
 
 /**
  * Instantiate once in the service worker. Mutations and ordinary storage
@@ -96,46 +97,46 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
   const certificates = createValidationCertificates(certificateArea);
   let activeTiming = null;
-  let activeOperation=null;
-  let activeResponseMode='full';
-  let activeSenderContext=null;
-  const MAX_BACKUP_BYTES=200*1024*1024;
-  const RESTORE_SESSION_TTL_MS=10*60*1000;
-  const READ_SESSION_TTL_MS=2*60*1000;
-  const restoreSessions=new Map();
-  const readSessions=new Map();
-  const utf8Encoder=new TextEncoder();
-  const compactDatabaseResult=(validated,delta)=>activeResponseMode==='delta'?{format:MUTATION_DELTA_FORMAT,delta}:validated;
-  const activity=(stage,details)=>diagnostics?.begin(stage,details)??(()=>{});
-  const snapshotEvent=(reason,source,previousSnapshot=0)=>diagnostics?.event('snapshot_change',{reason,source,operation:activeOperation,epoch:querySnapshotEpoch,snapshot:committedSnapshotSequence(querySnapshot),previousSnapshot});
-  const storageKey=keys=>{const list=Array.isArray(keys)?keys:Object.keys(keys??{});return list.includes(DATABASE_STORAGE_KEY)?'database':list.length===1?diagnosticStorageKey(list[0]):'settings';};
-  const committedArea=storageArea;
-  let querySnapshot=null,querySnapshotEpoch=0,querySnapshotPending=null,querySnapshotsUsed=false;
-  let providerChecksPresent=false;
-  const checkDigests=new WeakMap();
-  const checkBases=new WeakMap();
-  const certifiedBases=new WeakSet();
-  const providerChecksApplied=new WeakSet();
-  let observationEpoch=0,observationCache=null,observationPending=null;
-  let activeObservationRead=null;
-  let retiringObservation=null;
-  const effectivePackets=new WeakMap();
-  const observationVersions=new Map();
-  const effectiveTokens=new WeakMap();
-  let activeEnvelope=null,recoveryChecked=false,recoveryPending=null;
-  let pendingScanCompletion=null;
-  let pendingAdmission=null;
-  let pendingIdentityCatalog=null;
-  function invalidateObservationSnapshot(){observationEpoch++;observationCache=null;recoveryChecked=false;invalidateRefreshPreflight();}
-  async function recoverObservations(){
-    if(recoveryChecked||retiringObservation)return;
-    if(recoveryPending)return recoveryPending;
-    recoveryPending=(async()=>{
-      const saved=await committedArea.get({[OBSERVATION_KEY]:null,[OBSERVATION_HEAD_KEY]:null}),value=saved[OBSERVATION_KEY];
-      if(saved[OBSERVATION_HEAD_KEY]&&![1,2].includes(saved[OBSERVATION_HEAD_KEY].format))observationCorruption();
-      if(saved[OBSERVATION_HEAD_KEY]?.format===2&&!equalDatabaseData(saved[OBSERVATION_HEAD_KEY],OBSERVATION_REGISTRATION))observationCorruption();
-      if(saved[OBSERVATION_HEAD_KEY]?.format===2&&!isObservationTransaction(value))observationCorruption();
-      if(isObservationTransaction(value)&&value.kind==='saving'){
+  let activeOperation = null;
+  let activeResponseMode = 'full';
+  let activeSenderContext = null;
+  const MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+  const RESTORE_SESSION_TTL_MS = 10 * 60 * 1000;
+  const READ_SESSION_TTL_MS = 2 * 60 * 1000;
+  const restoreSessions = new Map();
+  const readSessions = new Map();
+  const utf8Encoder = new TextEncoder();
+  const compactDatabaseResult = (validated, delta) => activeResponseMode === 'delta' ? { format: MUTATION_DELTA_FORMAT, delta } : validated;
+  const activity = (stage, details) => diagnostics?.begin(stage, details) ?? (() => { });
+  const snapshotEvent = (reason, source, previousSnapshot = 0) => diagnostics?.event('snapshot_change', { reason, source, operation: activeOperation, epoch: querySnapshotEpoch, snapshot: committedSnapshotSequence(querySnapshot), previousSnapshot });
+  const storageKey = keys => { const list = Array.isArray(keys) ? keys : Object.keys(keys ?? {}); return list.includes(DATABASE_STORAGE_KEY) ? 'database' : list.length === 1 ? diagnosticStorageKey(list[0]) : 'settings'; };
+  const committedArea = storageArea;
+  let querySnapshot = null, querySnapshotEpoch = 0, querySnapshotPending = null, querySnapshotsUsed = false;
+  let providerChecksPresent = false;
+  const checkDigests = new WeakMap();
+  const checkBases = new WeakMap();
+  const certifiedBases = new WeakSet();
+  const providerChecksApplied = new WeakSet();
+  let observationEpoch = 0, observationCache = null, observationPending = null;
+  let activeObservationRead = null;
+  let retiringObservation = null;
+  const effectivePackets = new WeakMap();
+  const observationVersions = new Map();
+  const effectiveTokens = new WeakMap();
+  let activeEnvelope = null, recoveryChecked = false, recoveryPending = null;
+  let pendingScanCompletion = null;
+  let pendingAdmission = null;
+  let pendingIdentityCatalog = null;
+  function invalidateObservationSnapshot() { observationEpoch++; observationCache = null; recoveryChecked = false; invalidateRefreshPreflight(); }
+  async function recoverObservations() {
+    if (recoveryChecked || retiringObservation) return;
+    if (recoveryPending) return recoveryPending;
+    recoveryPending = (async () => {
+      const saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null }), value = saved[OBSERVATION_KEY];
+      if (saved[OBSERVATION_HEAD_KEY] && ![1, 2].includes(saved[OBSERVATION_HEAD_KEY].format)) observationCorruption();
+      if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !equalDatabaseData(saved[OBSERVATION_HEAD_KEY], OBSERVATION_REGISTRATION)) observationCorruption();
+      if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !isObservationTransaction(value)) observationCorruption();
+      if (isObservationTransaction(value) && value.kind === 'saving') {
         validateObservationJournal(value);
         const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY], digest = raw ? await providerCheckDigest(raw) : null;
         const forward = digest === value.afterDigest, backward = digest === value.before.baseDigest;
@@ -521,6 +522,88 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const stored = await committedArea.get({ [EXTERNAL_CLIENT_IDS_STORAGE_KEY]: [] });
     return effectiveExternalClientIds(normaliseExternalClientIds(stored[EXTERNAL_CLIENT_IDS_STORAGE_KEY]));
   }
+  function sanitizeProfilesForView(database) {
+    const profiles = database?.providerProfiles;
+    if (!profiles) return database;
+    let changed = false;
+    const nextProfiles = {};
+    for (const [id, profile] of Object.entries(profiles)) {
+      if (profile?.accountBinding && (profile.accountBinding.hmac !== null || profile.accountBinding.secretId !== null)) {
+        changed = true;
+        nextProfiles[id] = {
+          ...profile,
+          accountBinding: {
+            version: profile.accountBinding.version,
+            hmac: null,
+            secretId: null,
+            status: profile.accountBinding.status,
+            strength: profile.accountBinding.strength,
+            boundAt: profile.accountBinding.boundAt,
+          },
+        };
+      } else {
+        nextProfiles[id] = profile;
+      }
+    }
+    return changed ? { ...database, providerProfiles: nextProfiles } : database;
+  }
+  async function enforceAccountBinding(database, provider, profile, syncDetails = {}, { mode = 'merge', snapshot = null } = {}) {
+    const rawAccountId = typeof syncDetails.accountIdentity === 'string' && syncDetails.accountIdentity.trim()
+      ? syncDetails.accountIdentity.trim()
+      : null;
+    const legacyConsoleFingerprint = syncDetails.sourceAccountFingerprint ?? snapshot?.sourceAccountFingerprint ?? null;
+    const reliableIdentityProof = syncDetails.reliableIdentityProof === true;
+    const purchaseOverlapCount = Number.isInteger(syncDetails.purchaseOverlapCount) ? syncDetails.purchaseOverlapCount : 0;
+    const providerProfiles = Object.values(database.providerProfiles ?? {}).filter(p => p?.provider === provider);
+    const hasAnyBinding = providerProfiles.some(p => p?.accountBinding && p.accountBinding.status !== 'unbound');
+    // Strip transient binding fields so raw account IDs never enter provider state.
+    const { accountIdentity: _aid, reliableIdentityProof: _rip, purchaseOverlapCount: _poc, ...cleanDetails } = syncDetails;
+    if (!rawAccountId && !hasAnyBinding) return cleanDetails;
+
+    let secret = (await committedArea.get({ [INSTALL_SECRET_META_KEY]: null }))[INSTALL_SECRET_META_KEY];
+    if (rawAccountId && !isValidInstallSecretRecord(secret)) {
+      // Step 1 of crash-safe protocol: persist installSecret to meta alone first (idempotent).
+      secret = generateInstallSecretRecord();
+      await committedArea.set({ [INSTALL_SECRET_META_KEY]: secret });
+    }
+    const verdict = await evaluateAccountBinding({
+      provider,
+      profiles: providerProfiles,
+      activeProfileId: profile.profileId,
+      rawAccountId,
+      legacyConsoleFingerprint,
+      reliableIdentityProof,
+      purchaseOverlapCount,
+      installSecret: secret,
+    });
+    if (verdict.decision === 'account-mismatch' || verdict.decision === 'matched-other-profile') {
+      throw new Error('This provider account does not match the saved account profile. Switch accounts or create a separate profile before syncing.');
+    }
+    if (mode === 'replace') {
+      if (verdict.decision === 'needs-reverify' && !verdict.allowReplace) {
+        throw new Error('This saved account needs identity reverification before a replacing sync can run. Existing ownership is preserved; run an additive sync or confirm your account first.');
+      }
+      if (verdict.decision === 'missing-identity-on-bound-profile' && !verdict.allowReplace) {
+        throw new Error('This saved account is bound to a verified identity that was not returned by the provider. Existing ownership is preserved.');
+      }
+      if (verdict.decision === 'ambiguous-multi-account' && !verdict.allowReplace && (rawAccountId || hasAnyBinding)) {
+        throw new Error('Multiple saved accounts exist for this provider and account identity could not be verified. Select or bind the intended account before replacing.');
+      }
+    } else if (verdict.decision === 'ambiguous-multi-account' && !verdict.allowAdditive && (rawAccountId || hasAnyBinding)) {
+      throw new Error('Multiple saved accounts exist for this provider and account identity could not be verified. Select the intended account before syncing.');
+    }
+    if (verdict.needsBind && verdict.computedHmac && isValidInstallSecretRecord(secret)) {
+      profile.accountBinding = validateAccountBinding({
+        version: ACCOUNT_BINDING_VERSION,
+        hmac: verdict.computedHmac,
+        secretId: secret.secretId,
+        status: 'verified',
+        strength: 'account-id',
+        boundAt: new Date().toISOString(),
+      });
+    }
+    return cleanDetails;
+  }
   async function getCommittedLibraryView(diagnosticLookupId) {
     const endActivity = activity('options_view');
     const timing = globalThis.GalacticContentsPerformance.trace(diagnosticLookupId, 'options');
@@ -534,7 +617,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       database = await providerCheckView(database);
     }
     finally { end?.(); endActivity(); }
-    return { database: providerScanDisplay(database, scans[SCANS]), preferences, ...(timing ? { performance: globalThis.GalacticContentsPerformance.clean(timing.finish('reparsed')) } : {}) };
+    return { database: sanitizeProfilesForView(providerScanDisplay(database, scans[SCANS])), preferences, ...(timing ? { performance: globalThis.GalacticContentsPerformance.clean(timing.finish('reparsed')) } : {}) };
   }
   // Private, bounded read-only eligibility answers. No database/source snapshot
   // is reused for a write. Only the worker with change observation enables this.
@@ -822,12 +905,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (database.providers[profile.provider]?.activeProfileId === profileId) profileState(database, profile, profile.state);
     return persistDatabase(database, null, extra);
   }
-  async function saveKoboOwnershipAssumption(profileId,enabled){
-    const database=await getDatabase(),profile=database.providerProfiles[profileId];
-    if(!profile||profile.provider!=='kobo'||typeof enabled!=='boolean')throw Error('Choose a saved Kobo account and a valid ownership preference.');
-    if(enabled)profile.assumeUnconfirmedOwned=true;else delete profile.assumeUnconfirmedOwned;
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{providerProfiles:{[profileId]:saved.providerProfiles[profileId]}});
+  async function saveKoboOwnershipAssumption(profileId, enabled) {
+    const database = await getDatabase(), profile = database.providerProfiles[profileId];
+    if (!profile || profile.provider !== 'kobo' || typeof enabled !== 'boolean') throw Error('Choose a saved Kobo account and a valid ownership preference.');
+    if (enabled) profile.assumeUnconfirmedOwned = true; else delete profile.assumeUnconfirmedOwned;
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { providerProfiles: { [profileId]: saved.providerProfiles[profileId] } });
   }
   async function getProviderProfiles(provider = null) { return enumerateProviderProfiles(await getDatabase(), provider); }
   async function invalidateProfileScan(database, profileId) {
@@ -926,11 +1009,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const incomplete = failedRequestCount > 0 || diagnostics.incomplete === true || Boolean(diagnostics.coverageLimit) && !informationalCoverage;
     return validateSyncHealth({ attemptRef: details.scanAttempt || prior?.status === 'running' ? prior.attemptRef : '', status: incomplete ? 'partial' : 'succeeded', mode: full ? 'full' : 'incremental', attemptedProfileLabel: details.profileLabel ?? database.providers[provider]?.profileLabel ?? '', startedAt: details.scanAttempt || prior?.status === 'running' ? prior.startedAt : new Date().toISOString(), finishedAt: new Date().toISOString(), retryable: incomplete, failedRequestCount, retries: diagnostics.retries ?? null, coverageLimit: diagnostics.coverageLimit ?? '', differences: { ...snapshotDifferences(Object.values(database.providerItems).filter(item => item.profileId === profile?.profileId), records, full, ['steam', 'epic', 'audible', 'nintendo'].includes(provider)), ...(provider === 'kobo' ? { updated: records.filter(item => koboObservationChanged(database.providerItems[item.id], item)).length } : {}) } });
   }
-  async function commitValidatedRestore(restored,preferences){
-    const retirement=await GalacticPurchaseSync.restorationPatch(storageArea,Object.fromEntries(['humble','fanatical'].map(p=>[p,Object.values(restored.providerProfiles).filter(a=>a.provider===p).map(a=>a.profileId)]))),extra={...retirement.patch,[PROVIDER_CHECKS_KEY]:null};
-    if(preferences!==undefined){
-      if(!preferences||Object.keys(preferences).some(key=>!['comicCoverageStarts','comicCoverageTransitions','comicCoverageMerges','comicCoverageNames'].includes(key))||!Object.keys(preferences).length)throw Error('Invalid backup display preferences.');
-      extra[UI_PREFERENCES_KEY]=validateUiPreferences({...await getUiPreferences(),...preferences});
+  async function commitValidatedRestore(restored, preferences) {
+    const retirement = await GalacticPurchaseSync.restorationPatch(storageArea, Object.fromEntries(['humble', 'fanatical'].map(p => [p, Object.values(restored.providerProfiles).filter(a => a.provider === p).map(a => a.profileId)]))), extra = { ...retirement.patch, [PROVIDER_CHECKS_KEY]: null };
+    if (preferences !== undefined) {
+      if (!preferences || Object.keys(preferences).some(key => !['comicCoverageStarts', 'comicCoverageTransitions', 'comicCoverageMerges', 'comicCoverageNames'].includes(key)) || !Object.keys(preferences).length) throw Error('Invalid backup display preferences.');
+      extra[UI_PREFERENCES_KEY] = validateUiPreferences({ ...await getUiPreferences(), ...preferences });
     }
     // Explicit replacement must not revive a receipt when restoring an exactly
     // identical old value. Failure here aborts replacement, before its DB set.
@@ -938,122 +1021,122 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     certifiedBases.add(restored);
     const result = await persistDatabase(restored, 'all', extra, null, { skipFullValidation: true }); Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { }); return result;
   }
-  async function restoreDatabase(database,preferences){
-    return commitValidatedRestore(validateDatabase(database),preferences);
+  async function restoreDatabase(database, preferences) {
+    return commitValidatedRestore(validateDatabase(database), preferences);
   }
-  async function getLibraryRevisionDigest(){
-    await ready;await recoverObservations();
-    const base=await getRawQueryDatabase();
-    const observations=await readObservations(base);
-    const digest=await checkDigest(base);
-    return {digest:`${digest}:${observations.token??'none'}`,itemCount:Object.keys(base.providerItems).length,profileCount:Object.keys(base.providerProfiles).length};
+  async function getLibraryRevisionDigest() {
+    await ready; await recoverObservations();
+    const base = await getRawQueryDatabase();
+    const observations = await readObservations(base);
+    const digest = await checkDigest(base);
+    return { digest: `${digest}:${observations.token ?? 'none'}`, itemCount: Object.keys(base.providerItems).length, profileCount: Object.keys(base.providerProfiles).length };
   }
-  function pruneRestoreSessions(){
-    const now=Date.now();
-    for(const [token,session]of restoreSessions)if(session.expiresAt<=now)restoreSessions.delete(token);
+  function pruneRestoreSessions() {
+    const now = Date.now();
+    for (const [token, session] of restoreSessions) if (session.expiresAt <= now) restoreSessions.delete(token);
   }
-  function activeRestoreSession(token,owner=activeSenderContext){
+  function activeRestoreSession(token, owner = activeSenderContext) {
     pruneRestoreSessions();
-    if(typeof token!=='string'||!restoreSessions.has(token))throw Error('Backup restore session expired or worker restarted. Select the backup again.');
-    const session=restoreSessions.get(token);
-    if(session.owner!==null&&owner!==session.owner)throw Error('Backup restore session belongs to another page context.');
+    if (typeof token !== 'string' || !restoreSessions.has(token)) throw Error('Backup restore session expired or worker restarted. Select the backup again.');
+    const session = restoreSessions.get(token);
+    if (session.owner !== null && owner !== session.owner) throw Error('Backup restore session belongs to another page context.');
     return session;
   }
-  async function beginBackupRestore(meta,owner=activeSenderContext){
-    if(replacementPending)throw Error('A library replacement is already in progress. Wait for it to finish.');
-    if(!meta||typeof meta!=='object'||!Number.isInteger(meta.totalBytes)||meta.totalBytes<=0||meta.totalBytes>MAX_BACKUP_BYTES)throw Error('Choose a Galactic Library backup of 200 MiB or less.');
-    if(meta.chunkCount!==undefined&&(!Number.isInteger(meta.chunkCount)||meta.chunkCount<1||meta.chunkCount>2000))throw Error('Invalid backup chunk count.');
+  async function beginBackupRestore(meta, owner = activeSenderContext) {
+    if (replacementPending) throw Error('A library replacement is already in progress. Wait for it to finish.');
+    if (!meta || typeof meta !== 'object' || !Number.isInteger(meta.totalBytes) || meta.totalBytes <= 0 || meta.totalBytes > MAX_BACKUP_BYTES) throw Error('Choose a Galactic Library backup of 200 MiB or less.');
+    if (meta.chunkCount !== undefined && (!Number.isInteger(meta.chunkCount) || meta.chunkCount < 1 || meta.chunkCount > 2000)) throw Error('Invalid backup chunk count.');
     // Keep at most one staged backup in worker memory at a time.
     restoreSessions.clear();
-    const restoreToken=crypto.randomUUID();
-    restoreSessions.set(restoreToken,{restoreToken,owner:owner??null,totalBytes:meta.totalBytes,chunkCount:meta.chunkCount??null,expectedIndex:0,receivedBytes:0,chunks:[],validated:null,expiresAt:Date.now()+RESTORE_SESSION_TTL_MS});
-    return {restoreToken,maxChunkBytes:BACKUP_RESTORE_CHUNK_BYTES};
+    const restoreToken = crypto.randomUUID();
+    restoreSessions.set(restoreToken, { restoreToken, owner: owner ?? null, totalBytes: meta.totalBytes, chunkCount: meta.chunkCount ?? null, expectedIndex: 0, receivedBytes: 0, chunks: [], validated: null, expiresAt: Date.now() + RESTORE_SESSION_TTL_MS });
+    return { restoreToken, maxChunkBytes: BACKUP_RESTORE_CHUNK_BYTES };
   }
-  async function appendBackupRestoreChunk(restoreToken,index,chunk,owner=activeSenderContext){
-    const session=activeRestoreSession(restoreToken,owner);
-    if(session.validated)throw Error('Backup has already been staged for validation.');
-    if(!Number.isInteger(index)||index!==session.expectedIndex||session.expectedIndex>=2000||session.chunkCount!==null&&index>=session.chunkCount)throw Error('Backup chunk arrived out of order.');
-    if(typeof chunk!=='string')throw Error('Backup chunk exceeds its allowed size.');
-    const byteLength=utf8Encoder.encode(chunk).length;
-    if(byteLength>BACKUP_RESTORE_CHUNK_BYTES||session.receivedBytes+byteLength>MAX_BACKUP_BYTES)throw Error('Backup chunk exceeds its allowed size.');
-    session.chunks.push(chunk);session.expectedIndex++;session.receivedBytes+=byteLength;session.expiresAt=Date.now()+RESTORE_SESSION_TTL_MS;
-    return {restoreToken,index,receivedChunks:session.expectedIndex,totalChunks:session.chunkCount};
+  async function appendBackupRestoreChunk(restoreToken, index, chunk, owner = activeSenderContext) {
+    const session = activeRestoreSession(restoreToken, owner);
+    if (session.validated) throw Error('Backup has already been staged for validation.');
+    if (!Number.isInteger(index) || index !== session.expectedIndex || session.expectedIndex >= 2000 || session.chunkCount !== null && index >= session.chunkCount) throw Error('Backup chunk arrived out of order.');
+    if (typeof chunk !== 'string') throw Error('Backup chunk exceeds its allowed size.');
+    const byteLength = utf8Encoder.encode(chunk).length;
+    if (byteLength > BACKUP_RESTORE_CHUNK_BYTES || session.receivedBytes + byteLength > MAX_BACKUP_BYTES) throw Error('Backup chunk exceeds its allowed size.');
+    session.chunks.push(chunk); session.expectedIndex++; session.receivedBytes += byteLength; session.expiresAt = Date.now() + RESTORE_SESSION_TTL_MS;
+    return { restoreToken, index, receivedChunks: session.expectedIndex, totalChunks: session.chunkCount };
   }
-  async function validateBackupRestore(restoreToken,owner=activeSenderContext){
-    const session=activeRestoreSession(restoreToken,owner);
-    if(session.validated)return {valid:true,itemCount:Object.keys(session.validated.database.providerItems).length,profileCount:Object.keys(session.validated.database.providerProfiles).length,canonicalCount:Object.keys(session.validated.database.canonicalItems).length,exportedAt:session.validated.exportedAt};
-    if(!session.expectedIndex||session.chunkCount!==null&&session.expectedIndex!==session.chunkCount){restoreSessions.delete(restoreToken);throw Error('Backup upload is incomplete.');}
-    const rawText=session.chunks.join('');session.chunks=null;
-    try{
-      const parsed=JSON.parse(rawText);
-      const preferences=parseBackupPreferences(parsed);
-      const database=parseBackup(parsed);
-      const exportedAt=typeof parsed?.exportedAt==='string'?parsed.exportedAt:null;
-      session.validated={database,preferences,exportedAt};session.expiresAt=Date.now()+RESTORE_SESSION_TTL_MS;
-      return {valid:true,itemCount:Object.keys(database.providerItems).length,profileCount:Object.keys(database.providerProfiles).length,canonicalCount:Object.keys(database.canonicalItems).length,exportedAt};
-    }catch(error){restoreSessions.delete(restoreToken);throw error;}
+  async function validateBackupRestore(restoreToken, owner = activeSenderContext) {
+    const session = activeRestoreSession(restoreToken, owner);
+    if (session.validated) return { valid: true, itemCount: Object.keys(session.validated.database.providerItems).length, profileCount: Object.keys(session.validated.database.providerProfiles).length, canonicalCount: Object.keys(session.validated.database.canonicalItems).length, exportedAt: session.validated.exportedAt };
+    if (!session.expectedIndex || session.chunkCount !== null && session.expectedIndex !== session.chunkCount) { restoreSessions.delete(restoreToken); throw Error('Backup upload is incomplete.'); }
+    const rawText = session.chunks.join(''); session.chunks = null;
+    try {
+      const parsed = JSON.parse(rawText);
+      const preferences = parseBackupPreferences(parsed);
+      const database = parseBackup(parsed);
+      const exportedAt = typeof parsed?.exportedAt === 'string' ? parsed.exportedAt : null;
+      session.validated = { database, preferences, exportedAt }; session.expiresAt = Date.now() + RESTORE_SESSION_TTL_MS;
+      return { valid: true, itemCount: Object.keys(database.providerItems).length, profileCount: Object.keys(database.providerProfiles).length, canonicalCount: Object.keys(database.canonicalItems).length, exportedAt };
+    } catch (error) { restoreSessions.delete(restoreToken); throw error; }
   }
-  async function commitBackupRestore(restoreToken,options={}){
-    const session=activeRestoreSession(restoreToken,activeSenderContext);
-    if(!session.validated)await validateBackupRestore(restoreToken,activeSenderContext);
-    const {database,preferences}=session.validated;
+  async function commitBackupRestore(restoreToken, options = {}) {
+    const session = activeRestoreSession(restoreToken, activeSenderContext);
+    if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
+    const { database, preferences } = session.validated;
     restoreSessions.delete(restoreToken);
-    if(typeof options?.expectedDigest==='string'){
-      const current=await getLibraryRevisionDigest();
-      if(current.digest!==options.expectedDigest)throw Error('Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.');
+    if (typeof options?.expectedDigest === 'string') {
+      const current = await getLibraryRevisionDigest();
+      if (current.digest !== options.expectedDigest) throw Error('Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.');
     }
-    const result=await commitValidatedRestore(database,preferences);
-    return {restored:true,itemCount:Object.keys(result.providerItems).length,profileCount:Object.keys(result.providerProfiles).length,canonicalCount:Object.keys(result.canonicalItems).length};
+    const result = await commitValidatedRestore(database, preferences);
+    return { restored: true, itemCount: Object.keys(result.providerItems).length, profileCount: Object.keys(result.providerProfiles).length, canonicalCount: Object.keys(result.canonicalItems).length };
   }
-  async function abortBackupRestore(restoreToken,owner=activeSenderContext){
-    if(typeof restoreToken==='string'&&restoreSessions.has(restoreToken)){
-      const session=restoreSessions.get(restoreToken);
-      if(session.owner!==null&&owner!==session.owner)throw Error('Backup restore session belongs to another page context.');
+  async function abortBackupRestore(restoreToken, owner = activeSenderContext) {
+    if (typeof restoreToken === 'string' && restoreSessions.has(restoreToken)) {
+      const session = restoreSessions.get(restoreToken);
+      if (session.owner !== null && owner !== session.owner) throw Error('Backup restore session belongs to another page context.');
       restoreSessions.delete(restoreToken);
     }
-    return {aborted:true};
+    return { aborted: true };
   }
-  function pruneReadSessions(){
-    const now=Date.now();
-    for(const [token,session]of readSessions)if(session.expiresAt<=now)readSessions.delete(token);
+  function pruneReadSessions() {
+    const now = Date.now();
+    for (const [token, session] of readSessions) if (session.expiresAt <= now) readSessions.delete(token);
   }
-  async function beginChunkedRead(kind,arg=null,owner=activeSenderContext){
+  async function beginChunkedRead(kind, arg = null, owner = activeSenderContext) {
     pruneReadSessions();
-    if(!['committedView','backupExport'].includes(kind))throw Error('Unsupported chunked read kind.');
-    const payload=kind==='committedView'
-      ?await getCommittedLibraryView(arg)
-      :createBackup(await getDatabase(),await getUiPreferences());
-    const json=JSON.stringify(payload);
+    if (!['committedView', 'backupExport'].includes(kind)) throw Error('Unsupported chunked read kind.');
+    const payload = kind === 'committedView'
+      ? await getCommittedLibraryView(arg)
+      : createBackup(await getDatabase(), await getUiPreferences());
+    const json = JSON.stringify(payload);
     // Small libraries (<= 2 MiB chars, guaranteed <= 6 MiB UTF-8 even for dense Unicode) return inline in one IPC round-trip.
-    const step=Math.floor(BACKUP_RESTORE_CHUNK_BYTES/2);
-    if(json.length<=step)return {inline:true,payload};
+    const step = Math.floor(BACKUP_RESTORE_CHUNK_BYTES / 2);
+    if (json.length <= step) return { inline: true, payload };
     // Bound worker RAM to at most two concurrent chunked read buffers.
-    while(readSessions.size>=2){const oldest=readSessions.keys().next().value;readSessions.delete(oldest);}
-    const readToken=crypto.randomUUID();
-    const chunkCount=Math.ceil(json.length/step);
-    readSessions.set(readToken,{readToken,owner:owner??null,json,step,chunkCount,expiresAt:Date.now()+READ_SESSION_TTL_MS});
-    return {inline:false,readToken,totalChars:json.length,chunkCount,maxChunkBytes:step};
+    while (readSessions.size >= 2) { const oldest = readSessions.keys().next().value; readSessions.delete(oldest); }
+    const readToken = crypto.randomUUID();
+    const chunkCount = Math.ceil(json.length / step);
+    readSessions.set(readToken, { readToken, owner: owner ?? null, json, step, chunkCount, expiresAt: Date.now() + READ_SESSION_TTL_MS });
+    return { inline: false, readToken, totalChars: json.length, chunkCount, maxChunkBytes: step };
   }
-  async function readChunkedSlice(readToken,index,owner=activeSenderContext){
+  async function readChunkedSlice(readToken, index, owner = activeSenderContext) {
     pruneReadSessions();
-    if(typeof readToken!=='string'||!readSessions.has(readToken))throw Error('Chunked read session expired or worker restarted. Retry the operation.');
-    const session=readSessions.get(readToken);
-    if(session.owner!==null&&owner!==session.owner)throw Error('Chunked read session belongs to another page context.');
-    if(!Number.isInteger(index)||index<0||index>=session.chunkCount)throw Error('Chunked read index out of range.');
-    const offset=index*session.step;
-    const chunk=session.json.slice(offset,offset+session.step);
-    const done=index===session.chunkCount-1;
-    session.expiresAt=Date.now()+READ_SESSION_TTL_MS;
-    if(done)readSessions.delete(readToken);
-    return {chunk,index,done};
+    if (typeof readToken !== 'string' || !readSessions.has(readToken)) throw Error('Chunked read session expired or worker restarted. Retry the operation.');
+    const session = readSessions.get(readToken);
+    if (session.owner !== null && owner !== session.owner) throw Error('Chunked read session belongs to another page context.');
+    if (!Number.isInteger(index) || index < 0 || index >= session.chunkCount) throw Error('Chunked read index out of range.');
+    const offset = index * session.step;
+    const chunk = session.json.slice(offset, offset + session.step);
+    const done = index === session.chunkCount - 1;
+    session.expiresAt = Date.now() + READ_SESSION_TTL_MS;
+    if (done) readSessions.delete(readToken);
+    return { chunk, index, done };
   }
-  async function closeChunkedRead(readToken,owner=activeSenderContext){
-    if(typeof readToken==='string'&&readSessions.has(readToken)){
-      const session=readSessions.get(readToken);
-      if(session.owner!==null&&owner!==session.owner)throw Error('Chunked read session belongs to another page context.');
+  async function closeChunkedRead(readToken, owner = activeSenderContext) {
+    if (typeof readToken === 'string' && readSessions.has(readToken)) {
+      const session = readSessions.get(readToken);
+      if (session.owner !== null && owner !== session.owner) throw Error('Chunked read session belongs to another page context.');
       readSessions.delete(readToken);
     }
-    return {closed:true};
+    return { closed: true };
   }
   async function importUnscopedProviderItems(provider, values, details, snapshot) {
     if (['nintendo', 'playstation', 'xbox'].includes(provider)) throw Error('Console imports require a confirmed account-bound scan.');
@@ -1160,12 +1243,14 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     // Validate before reading or writing. Merge patches inside the shared queue
     // so changes from two windows cannot overwrite each other's provider flags.
     validateOwnershipPolicy(patch);
-    if(patch===undefined)throw Error('Choose an ownership preference to save.');
-    const database=await getDatabase();
-    database.ownershipPolicy=validateOwnershipPolicy({...database.ownershipPolicy,...patch,
-      providers:{...database.ownershipPolicy.providers,...patch.providers}});
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{ownershipPolicy:saved.ownershipPolicy});
+    if (patch === undefined) throw Error('Choose an ownership preference to save.');
+    const database = await getDatabase();
+    database.ownershipPolicy = validateOwnershipPolicy({
+      ...database.ownershipPolicy, ...patch,
+      providers: { ...database.ownershipPolicy.providers, ...patch.providers }
+    });
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { ownershipPolicy: saved.ownershipPolicy });
   }
 
   async function ensurePurchaseAccount(provider) {
@@ -1180,6 +1265,14 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     return new Map([...groups].filter(([, items]) => items.length === 1).map(([id, items]) => [id, items[0]]));
   }
   function preserveEnrichment(incoming, previous, stableSparse = false) {
+    const initialOwnership = incoming.ownership;
+    const initialKeyStatus = incoming.metadata?.keyStatus;
+    const initialBasis = incoming.metadata?.audibleOwnershipBasis ?? incoming.metadata?.ownershipBasis;
+    const syncEntitlement = (record) => (
+      record.ownership !== initialOwnership
+      || record.metadata?.keyStatus !== initialKeyStatus
+      || (record.metadata?.audibleOwnershipBasis ?? record.metadata?.ownershipBasis) !== initialBasis
+    ) ? { ...record, entitlement: deriveStoredEntitlement(record) } : record;
     if (incoming.provider === 'audible' && previous?.mediaType === incoming.mediaType) {
       const metadata = { ...incoming.metadata };
       for (const key of ['authors', 'narrators', 'series', 'edition', 'language', 'publisher', 'isbn', 'volume', 'run']) if (!metadata[key]?.length && previous.metadata?.[key]?.length) metadata[key] = previous.metadata[key];
@@ -1268,16 +1361,16 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       Object.assign(incoming.metadata, keyObservationSummary(incoming.metadata.purchaseOrigins ?? []));
       const dates = [previous?.acquiredAt, incoming.acquiredAt, ...(incoming.metadata.purchaseOrigins ?? []).map(entry => entry.purchasedAt)].filter(Boolean).sort(); incoming.acquiredAt = dates[0] ?? null;
     }
-    if (previous && previous.mediaType !== incoming.mediaType) return incoming;
+    if (previous && previous.mediaType !== incoming.mediaType) return syncEntitlement(incoming);
     const existing = previous?.metadata?.enrichment;
-    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return incoming;
-    return {
+    if (!existing || typeof existing !== 'object' || Array.isArray(existing)) return syncEntitlement(incoming);
+    return syncEntitlement({
       ...incoming,
       metadata: {
         ...incoming.metadata,
         enrichment: { ...existing, ...(incoming.metadata?.enrichment ?? {}) }
       }
-    };
+    });
   }
 
   function reconcileMediaChanges(database, incoming) {
@@ -1467,6 +1560,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const now = new Date().toISOString();
     const priorActiveId = database.providers[provider]?.activeProfileId;
     const profile = importProfile(database, provider, syncDetails.profileLabel, syncDetails.profileId);
+    syncDetails = await enforceAccountBinding(database, provider, profile, syncDetails, { mode: 'replace', snapshot });
     if (provider === 'fanatical') {
       const isolated = isolateFanaticalOriginOverflow(database, profile, values, syncDetails);
       if (isolated) return mergeIntoDatabase(provider, isolated.items, isolated.details, database, null, beforeSave, completion);
@@ -1549,6 +1643,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const database = authoritativeDatabase ?? await getDatabase();
     const priorActiveId = database.providers[provider]?.activeProfileId;
     const profile = importProfile(database, provider, syncDetails.profileLabel, syncDetails.profileId);
+    syncDetails = await enforceAccountBinding(database, provider, profile, syncDetails, { mode: 'merge' });
     if (provider === 'fanatical') {
       const isolated = isolateFanaticalOriginOverflow(database, profile, values, syncDetails);
       if (isolated) { values = isolated.items; syncDetails = isolated.details; preparedIncoming = null; }
@@ -1816,17 +1911,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (refs && (!Array.isArray(refs) || refs.length !== ids.length || ids.some((id, index) => database.providerItems[id]?.recordRef !== refs[index]))) throw new Error('These records changed during enrichment. Reload and review the current profile.');
   }
 
-  async function saveTitleAliases(recordRef,titles,note=''){
-    const database=await getDatabase();
-    if(!Object.values(database.providerItems).some(item=>item.recordRef===recordRef))throw new Error('This record is no longer in the active library.');
-    if(!Array.isArray(titles))throw new Error('Alternate titles must be a list.');
-    if(!titles.length)delete database.titleAliases[recordRef];
+  async function saveTitleAliases(recordRef, titles, note = '') {
+    const database = await getDatabase();
+    if (!Object.values(database.providerItems).some(item => item.recordRef === recordRef)) throw new Error('This record is no longer in the active library.');
+    if (!Array.isArray(titles)) throw new Error('Alternate titles must be a list.');
+    if (!titles.length) delete database.titleAliases[recordRef];
     else {
-      database.titleAliases[recordRef]=validateTitleAliases({[recordRef]:{titles,note,updatedAt:new Date().toISOString()}})[recordRef];
-      if(Object.keys(database.titleAliases).length>50000)throw new Error('Too many title aliases.');
+      database.titleAliases[recordRef] = validateTitleAliases({ [recordRef]: { titles, note, updatedAt: new Date().toISOString() } })[recordRef];
+      if (Object.keys(database.titleAliases).length > 50000) throw new Error('Too many title aliases.');
     }
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{titleAliases:{[recordRef]:saved.titleAliases[recordRef]??null}});
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { titleAliases: { [recordRef]: saved.titleAliases[recordRef] ?? null } });
   }
 
   function currentOwnershipRecord(database, ref, expected = null) {
@@ -1835,17 +1930,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if ((database.ownershipReviews[ref]?.reviewRef ?? null) !== expected) throw new Error('Ownership evidence changed. Reload this record before reviewing it.');
     return item;
   }
-  async function saveOwnershipReview(ref,value,expected=null){
-    const database=await getDatabase();currentOwnershipRecord(database,ref,expected);
-    database.ownershipReviews[ref]=validateOwnershipReview({...value,source:'manual-confirmation',reviewRef:crypto.randomUUID(),confirmedAt:new Date().toISOString()});
-    if(Object.keys(database.ownershipReviews).length>100000)throw new Error('Too many ownership confirmations.');
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{ownershipReviews:{[ref]:saved.ownershipReviews[ref]}});
+  async function saveOwnershipReview(ref, value, expected = null) {
+    const database = await getDatabase(); currentOwnershipRecord(database, ref, expected);
+    database.ownershipReviews[ref] = validateOwnershipReview({ ...value, source: 'manual-confirmation', reviewRef: crypto.randomUUID(), confirmedAt: new Date().toISOString() });
+    if (Object.keys(database.ownershipReviews).length > 100000) throw new Error('Too many ownership confirmations.');
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { ownershipReviews: { [ref]: saved.ownershipReviews[ref] } });
   }
-  async function removeOwnershipReview(ref,expected){
-    const database=await getDatabase();currentOwnershipRecord(database,ref,expected);delete database.ownershipReviews[ref];
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{ownershipReviews:{[ref]:null}});
+  async function removeOwnershipReview(ref, expected) {
+    const database = await getDatabase(); currentOwnershipRecord(database, ref, expected); delete database.ownershipReviews[ref];
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { ownershipReviews: { [ref]: null } });
   }
   async function saveOwnershipCorrections(targets, value) {
     if (!Array.isArray(targets) || !targets.length || targets.length > 500 || new Set(targets.map(t => t?.recordRef)).size !== targets.length) throw Error('Choose 1–500 distinct account records.');
@@ -1860,9 +1955,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (item.provider !== target.provider || item.profileId !== target.profileId) throw Error('A selected account changed. Reload before changing access.');
     }
     for (const target of targets) { if (review) database.ownershipReviews[target.recordRef] = { ...review, reviewRef: crypto.randomUUID() }; else delete database.ownershipReviews[target.recordRef]; }
-    if(Object.keys(database.ownershipReviews).length>100000)throw new Error('Too many ownership confirmations.');
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{ownershipReviews:Object.fromEntries(targets.map(t=>[t.recordRef,saved.ownershipReviews[t.recordRef]??null]))});
+    if (Object.keys(database.ownershipReviews).length > 100000) throw new Error('Too many ownership confirmations.');
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { ownershipReviews: Object.fromEntries(targets.map(t => [t.recordRef, saved.ownershipReviews[t.recordRef] ?? null])) });
   }
   async function importPurchaseEvidence(entries) {
     if (!Array.isArray(entries) || !entries.length || entries.length > 1000) throw new Error('Import 1–1,000 purchase evidence entries.');
@@ -2263,12 +2358,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     database.contentReviews[itemId] = validateContentReview({ ...value, referenceDecisions: database.contentReviews[itemId]?.referenceDecisions, sourceBaseline: contentsSourceBaseline(database.providerItems[itemId]), verifiedAt: new Date().toISOString() });
   }
   async function saveContentReview(itemId, value) {
-    const database=await getDatabase();
-    if(typeof itemId!=='string'||itemId.length>600)throw new Error('Contents review ID exceeds its bounds.');
-    setContentReview(database,itemId,value);
-    if(Object.keys(database.contentReviews).length>500000)throw new Error('Too many contents reviews.');
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{contentReviews:{[itemId]:saved.contentReviews[itemId]}});
+    const database = await getDatabase();
+    if (typeof itemId !== 'string' || itemId.length > 600) throw new Error('Contents review ID exceeds its bounds.');
+    setContentReview(database, itemId, value);
+    if (Object.keys(database.contentReviews).length > 500000) throw new Error('Too many contents reviews.');
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { contentReviews: { [itemId]: saved.contentReviews[itemId] } });
   }
 
   async function confirmContentsSuggestions(requests) {
@@ -2309,8 +2404,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (typeof itemId !== 'string' || itemId.length > 600) throw new Error('Contents review ID exceeds its bounds.');
       database.contentReviews[itemId] = validateContentReview({ referenceOnly: true, entries: [], referenceDecisions: decisions, statement: '', source: 'coverage-reference-decisions' });
     }
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{contentReviews:{[itemId]:saved.contentReviews[itemId]??null}});
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { contentReviews: { [itemId]: saved.contentReviews[itemId] ?? null } });
   }
 
   async function addAllowedExternalClientId(id) {
@@ -2367,18 +2462,18 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
 
 
-  async function saveReminderReview(ref,action,basis,until=null){
-    const database=await getDatabase(),entry=libraryReminders(database,Date.now(),true).find(item=>item.reminderRef===ref);
-    if(!entry||entry.basis!==basis)throw new Error('This reminder changed. Refresh before reviewing.');
-    const native=Object.values(database.providerItems).find(i=>i.recordRef===entry.itemRef),origins=native?.provider==='fanatical'&&entry.kind==='activation'?fanaticalKeyOrigins(native,database):[];
-    if(origins?.some(o=>o.keyCheckedAt)){
-      if(!['restore','dismissed','snoozed'].includes(action))throw Error('Invalid reminder action.');
-      const deadline=date(until);if(action==='snoozed'&&(!deadline||Date.parse(deadline)<=Date.now()||Date.parse(deadline)>Date.now()+366*86400000))throw Error('Snooze must end within the next year.');
-      const stamp=new Date(Math.max(Date.now(),...origins.map(o=>Date.parse(o.keyReview?.updatedAt??'')+1||0))).toISOString();
-      native.metadata.purchaseOrigins=origins.map(o=>!o.keyCheckedAt?o:{...o,keyReview:globalThis.GalacticPurchaseSnapshot.keyReview({action:action==='restore'?'active':action,basis:o.keyStatus,until:action==='snoozed'?deadline:null,updatedAt:stamp})});
+  async function saveReminderReview(ref, action, basis, until = null) {
+    const database = await getDatabase(), entry = libraryReminders(database, Date.now(), true).find(item => item.reminderRef === ref);
+    if (!entry || entry.basis !== basis) throw new Error('This reminder changed. Refresh before reviewing.');
+    const native = Object.values(database.providerItems).find(i => i.recordRef === entry.itemRef), origins = native?.provider === 'fanatical' && entry.kind === 'activation' ? fanaticalKeyOrigins(native, database) : [];
+    if (origins?.some(o => o.keyCheckedAt)) {
+      if (!['restore', 'dismissed', 'snoozed'].includes(action)) throw Error('Invalid reminder action.');
+      const deadline = date(until); if (action === 'snoozed' && (!deadline || Date.parse(deadline) <= Date.now() || Date.parse(deadline) > Date.now() + 366 * 86400000)) throw Error('Snooze must end within the next year.');
+      const stamp = new Date(Math.max(Date.now(), ...origins.map(o => Date.parse(o.keyReview?.updatedAt ?? '') + 1 || 0))).toISOString();
+      native.metadata.purchaseOrigins = origins.map(o => !o.keyCheckedAt ? o : { ...o, keyReview: globalThis.GalacticPurchaseSnapshot.keyReview({ action: action === 'restore' ? 'active' : action, basis: o.keyStatus, until: action === 'snoozed' ? deadline : null, updatedAt: stamp }) });
       delete database.reminderReviews[ref];
-      const saved=await persistDatabase(database);
-      return compactDatabaseResult(saved,{reminderReviews:{[ref]:null},providerItems:{[native.id]:saved.providerItems[native.id]}});
+      const saved = await persistDatabase(database);
+      return compactDatabaseResult(saved, { reminderReviews: { [ref]: null }, providerItems: { [native.id]: saved.providerItems[native.id] } });
     }
     if (action === 'restore') delete database.reminderReviews[ref];
     else {
@@ -2387,8 +2482,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       database.reminderReviews[ref] = { action, basis, until: action === 'snoozed' ? deadline : null, updatedAt: new Date().toISOString() };
       if (Object.keys(database.reminderReviews).length > 500000) throw new Error('Too many reminder reviews.');
     }
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{reminderReviews:{[ref]:saved.reminderReviews[ref]??null}});
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { reminderReviews: { [ref]: saved.reminderReviews[ref] ?? null } });
   }
   async function getReminderNotificationSettings() {
     const stored = await storageArea.get({ [NOTIFICATIONS]: null }), value = stored[NOTIFICATIONS];
@@ -2412,33 +2507,33 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (!item) throw new Error('This reading record is not in the current library.');
     if ((database.readingStates[ref]?.revisionRef ?? null) !== expected) throw new Error('Reading state changed. Refresh before saving.'); return item;
   }
-  async function saveReadingState(ref,value,expected=null){
-    const database=await getDatabase();currentReadingRecord(database,ref,expected);
-    database.readingStates[ref]=validateReadingState({...value,revisionRef:crypto.randomUUID(),accessCheckedAt:value.access==='unknown'?null:new Date().toISOString(),updatedAt:new Date().toISOString()});
-    if(Object.keys(database.readingStates).length>100000)throw new Error('Too many reading states.');
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{readingStates:{[ref]:saved.readingStates[ref]}});
+  async function saveReadingState(ref, value, expected = null) {
+    const database = await getDatabase(); currentReadingRecord(database, ref, expected);
+    database.readingStates[ref] = validateReadingState({ ...value, revisionRef: crypto.randomUUID(), accessCheckedAt: value.access === 'unknown' ? null : new Date().toISOString(), updatedAt: new Date().toISOString() });
+    if (Object.keys(database.readingStates).length > 100000) throw new Error('Too many reading states.');
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { readingStates: { [ref]: saved.readingStates[ref] } });
   }
-  async function removeReadingState(ref,expected){
-    const database=await getDatabase();currentReadingRecord(database,ref,expected);delete database.readingStates[ref];
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{readingStates:{[ref]:null}});
+  async function removeReadingState(ref, expected) {
+    const database = await getDatabase(); currentReadingRecord(database, ref, expected); delete database.readingStates[ref];
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { readingStates: { [ref]: null } });
   }
-  async function saveReadingOrder(ref,title,recordRefs,expected=null){
-    const database=await getDatabase(),previous=ref?database.readingOrders[ref]:null;
-    if(ref&&!previous||(previous?.revisionRef??null)!==expected)throw new Error('Reading order changed. Refresh before saving.');
-    const order=validateReadingOrder({title,recordRefs,revisionRef:crypto.randomUUID(),updatedAt:new Date().toISOString()});
-    const active=new Set(Object.values(database.providerItems).filter(item=>READING_MEDIA.includes(item.mediaType)).map(item=>item.recordRef));
-    if(order.recordRefs.some(itemRef=>!active.has(itemRef)&&!previous?.recordRefs.includes(itemRef)))throw new Error('New order entries must be current books or audiobooks.');
-    const orderRef=ref??crypto.randomUUID();database.readingOrders[orderRef]=order;
-    if(Object.keys(database.readingOrders).length>10000)throw new Error('Too many reading orders.');
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return activeResponseMode==='delta'?{format:MUTATION_DELTA_FORMAT,delta:{readingOrders:{[orderRef]:saved.readingOrders[orderRef]}},orderRef}:{database:saved,orderRef};
+  async function saveReadingOrder(ref, title, recordRefs, expected = null) {
+    const database = await getDatabase(), previous = ref ? database.readingOrders[ref] : null;
+    if (ref && !previous || (previous?.revisionRef ?? null) !== expected) throw new Error('Reading order changed. Refresh before saving.');
+    const order = validateReadingOrder({ title, recordRefs, revisionRef: crypto.randomUUID(), updatedAt: new Date().toISOString() });
+    const active = new Set(Object.values(database.providerItems).filter(item => READING_MEDIA.includes(item.mediaType)).map(item => item.recordRef));
+    if (order.recordRefs.some(itemRef => !active.has(itemRef) && !previous?.recordRefs.includes(itemRef))) throw new Error('New order entries must be current books or audiobooks.');
+    const orderRef = ref ?? crypto.randomUUID(); database.readingOrders[orderRef] = order;
+    if (Object.keys(database.readingOrders).length > 10000) throw new Error('Too many reading orders.');
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return activeResponseMode === 'delta' ? { format: MUTATION_DELTA_FORMAT, delta: { readingOrders: { [orderRef]: saved.readingOrders[orderRef] } }, orderRef } : { database: saved, orderRef };
   }
-  async function removeReadingOrder(ref,expected){
-    const database=await getDatabase(),order=database.readingOrders[ref];if(!order||order.revisionRef!==expected)throw new Error('Reading order changed. Refresh before deleting.');delete database.readingOrders[ref];
-    const saved=await persistDatabase(database,null,{},null,{skipFullValidation:true});
-    return compactDatabaseResult(saved,{readingOrders:{[ref]:null}});
+  async function removeReadingOrder(ref, expected) {
+    const database = await getDatabase(), order = database.readingOrders[ref]; if (!order || order.revisionRef !== expected) throw new Error('Reading order changed. Refresh before deleting.'); delete database.readingOrders[ref];
+    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
+    return compactDatabaseResult(saved, { readingOrders: { [ref]: null } });
   }
 
   async function feedUploads() { return (await storageArea.get({ [FEED_UPLOAD_KEY]: {} }))[FEED_UPLOAD_KEY]; }
@@ -2475,18 +2570,18 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     database.companionFeeds[feedKey] = { profileId: upload.profileId, profileLabel: database.providerProfiles[upload.profileId].nickname, coverage: upload.coverage, sentAt: upload.sentAt, receivedAt: new Date().toISOString(), revisionRef: crypto.randomUUID(), entries: upload.entries.map(entry => ({ ...entry, localRef: refs.get(entry.itemRef) ?? crypto.randomUUID() })) };
     delete uploads[client]; await storageArea.set({ [DATABASE_STORAGE_KEY]: validateDatabase(database), [FEED_UPLOAD_KEY]: uploads }); return { count: upload.entries.length };
   }
-  async function removeCompanionFeed(key,external=false){
-    const client=String(key).split(':')[0];await feedClient(client,external);
-    const database=await getDatabase(),uploads=await feedUploads(),removedKeys=[];
-    if(external){for(const [feedKey,feed]of Object.entries(database.companionFeeds))if(feedKey.split(':')[0]===client&&feed.profileId===database.providers.humble?.activeProfileId){delete database.companionFeeds[feedKey];removedKeys.push(feedKey);}}
-    else if(Object.hasOwn(database.companionFeeds,key)){delete database.companionFeeds[key];removedKeys.push(key);}
-    delete uploads[client];await storageArea.set({[DATABASE_STORAGE_KEY]:validateDatabase(database),[FEED_UPLOAD_KEY]:uploads});
-    return activeResponseMode==='delta'?{format:MUTATION_DELTA_FORMAT,count:0,delta:{companionFeeds:Object.fromEntries(removedKeys.map(k=>[k,null]))}}:{count:0};
+  async function removeCompanionFeed(key, external = false) {
+    const client = String(key).split(':')[0]; await feedClient(client, external);
+    const database = await getDatabase(), uploads = await feedUploads(), removedKeys = [];
+    if (external) { for (const [feedKey, feed] of Object.entries(database.companionFeeds)) if (feedKey.split(':')[0] === client && feed.profileId === database.providers.humble?.activeProfileId) { delete database.companionFeeds[feedKey]; removedKeys.push(feedKey); } }
+    else if (Object.hasOwn(database.companionFeeds, key)) { delete database.companionFeeds[key]; removedKeys.push(key); }
+    delete uploads[client]; await storageArea.set({ [DATABASE_STORAGE_KEY]: validateDatabase(database), [FEED_UPLOAD_KEY]: uploads });
+    return activeResponseMode === 'delta' ? { format: MUTATION_DELTA_FORMAT, count: 0, delta: { companionFeeds: Object.fromEntries(removedKeys.map(k => [k, null])) } } : { count: 0 };
   }
   const operations = {
     getLibraryRevisionDigest,
-    beginChunkedRead,readChunkedSlice,closeChunkedRead,
-    beginBackupRestore,appendBackupRestoreChunk,validateBackupRestore,commitBackupRestore,abortBackupRestore,
+    beginChunkedRead, readChunkedSlice, closeChunkedRead,
+    beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
     saveOwnershipPolicy,
     saveKoboOwnershipAssumption,
     beginCompanionFeed, appendCompanionFeed, commitCompanionFeed, removeCompanionFeed,
@@ -2506,16 +2601,16 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   let tail = Promise.resolve();
   let replacementPending = false;
 
-  async function runOperation(operation,values,responseMode='full',senderContext=null){
-    if(operation!=='checkKindleContentsRefreshItem')invalidateRefreshPreflight();
-    const end=activity('operation',{operation});activeOperation=operation;
-    activeResponseMode=responseMode==='delta'?'delta':'full';
-    activeSenderContext=senderContext??null;
-    activeObservationRead=null;
-    pendingScanCompletion=null;
-    pendingAdmission=null;
-    pendingIdentityCatalog=null;
-    try{await recoverObservations();return await operations[operation](...values);}finally{activeObservationRead=null;pendingScanCompletion=null;pendingAdmission=null;pendingIdentityCatalog=null;activeOperation=null;activeResponseMode='full';activeSenderContext=null;end();}
+  async function runOperation(operation, values, responseMode = 'full', senderContext = null) {
+    if (operation !== 'checkKindleContentsRefreshItem') invalidateRefreshPreflight();
+    const end = activity('operation', { operation }); activeOperation = operation;
+    activeResponseMode = responseMode === 'delta' ? 'delta' : 'full';
+    activeSenderContext = senderContext ?? null;
+    activeObservationRead = null;
+    pendingScanCompletion = null;
+    pendingAdmission = null;
+    pendingIdentityCatalog = null;
+    try { await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
   }
 
   function execute(operation, args = [], timing = null, options = {}) {
@@ -2523,33 +2618,33 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       return Promise.reject(new Error('Unsupported Galactic Library storage operation.'));
     }
     // Cross-page admission guard; persistence transactions/order are unchanged.
-    const replacement=operation==='restoreDatabase'||operation==='clearDatabase'||operation==='commitBackupRestore';
-    if(replacementPending&&(replacement||operation==='removeProviderProfile'))return Promise.reject(Error('A library replacement is already in progress. Wait for it to finish.'));
+    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore';
+    if (replacementPending && (replacement || operation === 'removeProviderProfile')) return Promise.reject(Error('A library replacement is already in progress. Wait for it to finish.'));
     // Capture the request at admission, before callers can mutate it.
     let values;
     const captureEnd = timing?.begin('writer_capture');
     try { values = structuredClone(args); }
     catch { return Promise.reject(new Error('Invalid Galactic Library storage arguments.')); }
     finally { captureEnd?.(); }
-    const senderContext=typeof options?.senderContext==='string'?options.senderContext:null;
+    const senderContext = typeof options?.senderContext === 'string' ? options.senderContext : null;
     // Read-only views and worker-only staging/chunked reads do not block the writer queue.
     // Mutations, commitBackupRestore, backupExport, and authoritative reads retain queue order.
-    if(operation==='getCommittedLibraryView')return getCommittedLibraryView(...values);
-    if(operation==='getLibraryRevisionDigest')return getLibraryRevisionDigest();
-    if(operation==='beginChunkedRead'&&values[0]==='committedView')return beginChunkedRead(values[0],values[1],senderContext);
-    if(operation==='readChunkedSlice')return readChunkedSlice(values[0],values[1],senderContext);
-    if(operation==='closeChunkedRead')return closeChunkedRead(values[0],senderContext);
-    if(operation==='beginBackupRestore')return beginBackupRestore(values[0],senderContext);
-    if(operation==='appendBackupRestoreChunk')return appendBackupRestoreChunk(values[0],values[1],values[2],senderContext);
-    if(operation==='validateBackupRestore')return validateBackupRestore(values[0],senderContext);
-    if(operation==='abortBackupRestore')return abortBackupRestore(values[0],senderContext);
-    const responseMode=options?.responseMode==='delta'?'delta':'full';
-    if(replacement)replacementPending=true;
-    const queueEnd=timing?.begin('writer_queue');
+    if (operation === 'getCommittedLibraryView') return getCommittedLibraryView(...values);
+    if (operation === 'getLibraryRevisionDigest') return getLibraryRevisionDigest();
+    if (operation === 'beginChunkedRead' && values[0] === 'committedView') return beginChunkedRead(values[0], values[1], senderContext);
+    if (operation === 'readChunkedSlice') return readChunkedSlice(values[0], values[1], senderContext);
+    if (operation === 'closeChunkedRead') return closeChunkedRead(values[0], senderContext);
+    if (operation === 'beginBackupRestore') return beginBackupRestore(values[0], senderContext);
+    if (operation === 'appendBackupRestoreChunk') return appendBackupRestoreChunk(values[0], values[1], values[2], senderContext);
+    if (operation === 'validateBackupRestore') return validateBackupRestore(values[0], senderContext);
+    if (operation === 'abortBackupRestore') return abortBackupRestore(values[0], senderContext);
+    const responseMode = options?.responseMode === 'delta' ? 'delta' : 'full';
+    if (replacement) replacementPending = true;
+    const queueEnd = timing?.begin('writer_queue');
     const result = tail.then(() => ready).then(timing ? async () => {
-      queueEnd();activeTiming=timing;
-      try{return await runOperation(operation,values,responseMode,senderContext);}catch(error){invalidateRefreshPreflight();throw error;}finally{activeTiming=null;}
-    } : async () => {try{return await runOperation(operation,values,responseMode,senderContext);}catch(error){invalidateRefreshPreflight();throw error;}});
+      queueEnd(); activeTiming = timing;
+      try { return await runOperation(operation, values, responseMode, senderContext); } catch (error) { invalidateRefreshPreflight(); throw error; } finally { activeTiming = null; }
+    } : async () => { try { return await runOperation(operation, values, responseMode, senderContext); } catch (error) { invalidateRefreshPreflight(); throw error; } });
     // A rejected operation never poisons the queue; later requests still run.
     tail = result.catch(() => { });
     return replacement ? result.finally(() => { replacementPending = false; }) : result;

@@ -114,7 +114,7 @@ test('F-P1-01 service worker persists certificates in dedicated IndexedDB store 
   const sw = await readFile(join(ROOT, 'src/background/service-worker.js'), 'utf8');
   assert.match(sw, /createPersistentCertificateArea\(globalThis\.indexedDB\)/u);
   assert.doesNotMatch(sw, /certificateArea:chrome\.storage\.session/u);
-  assert.match(sw, /notifyKeys\s*=\s*keys\.filter\(key\s*=>\s*key\s*!==\s*VALIDATION_CERTIFICATE_KEY\)/u);
+  assert.match(sw, /notifyKeys\s*=\s*keys\.filter\(key\s*=>\s*key\s*!==\s*VALIDATION_CERTIFICATE_KEY\s*&&\s*key\s*!==\s*INSTALL_SECRET_META_KEY\)/u);
 
   const seedDb = sampleDb();
   const dbArea = makeArea({ [DATABASE_STORAGE_KEY]: structuredClone(seedDb) });

@@ -71,6 +71,12 @@ export const SUBSCRIPTION_SERVICES = Object.freeze([
   'unknown',
 ]);
 
+const ACCESS_SET = new Set(ENTITLEMENT_ACCESS);
+const STATUS_SET = new Set(ENTITLEMENT_STATUS);
+const METHOD_SET = new Set(ENTITLEMENT_METHOD);
+const CONFIDENCE_SET = new Set(ENTITLEMENT_CONFIDENCE);
+const SUB_SERVICE_SET = new Set(SUBSCRIPTION_SERVICES);
+
 const ALLOWED_KEYS = new Set([
   'version',
   'access',
@@ -85,22 +91,29 @@ const ALLOWED_KEYS = new Set([
 
 export function validateEntitlement(value) {
   object(value, 'Entitlement');
-  for (const key of Object.keys(value)) {
-    if (!ALLOWED_KEYS.has(key)) throw new Error(`Unsupported entitlement field: ${key}.`);
+  // Fast validation path for canonical objects (still checks every field strictly)
+  const keys = Object.keys(value);
+  for (let i = 0; i < keys.length; i += 1) {
+    if (!ALLOWED_KEYS.has(keys[i])) throw new Error(`Unsupported entitlement field: ${keys[i]}.`);
   }
   const version = value.version ?? ENTITLEMENT_VERSION;
   if (version !== ENTITLEMENT_VERSION) throw new Error(`Unsupported entitlement version: ${version}.`);
-  const access = text(value.access ?? 'unknown', 40, 'Entitlement access').toLowerCase();
-  const status = text(value.status ?? 'unknown', 40, 'Entitlement status').toLowerCase();
-  const method = text(value.method ?? 'unknown', 40, 'Entitlement method').toLowerCase();
-  const confidence = text(value.confidence ?? 'low', 20, 'Entitlement confidence').toLowerCase();
-  const basis = text(value.basis ?? '', 120, 'Entitlement basis');
-  const subscriptionService = text(value.subscriptionService ?? 'none', 40, 'Subscription service').toLowerCase();
-  if (!ENTITLEMENT_ACCESS.includes(access)) throw new Error(`Unsupported entitlement access: ${access}.`);
-  if (!ENTITLEMENT_STATUS.includes(status)) throw new Error(`Unsupported entitlement status: ${status}.`);
-  if (!ENTITLEMENT_METHOD.includes(method)) throw new Error(`Unsupported entitlement method: ${method}.`);
-  if (!ENTITLEMENT_CONFIDENCE.includes(confidence)) throw new Error(`Unsupported entitlement confidence: ${confidence}.`);
-  if (!SUBSCRIPTION_SERVICES.includes(subscriptionService)) throw new Error(`Unsupported subscription service: ${subscriptionService}.`);
+  const rawAccess = value.access ?? 'unknown';
+  const access = typeof rawAccess === 'string' && ACCESS_SET.has(rawAccess) ? rawAccess : text(rawAccess, 40, 'Entitlement access').toLowerCase();
+  const rawStatus = value.status ?? 'unknown';
+  const status = typeof rawStatus === 'string' && STATUS_SET.has(rawStatus) ? rawStatus : text(rawStatus, 40, 'Entitlement status').toLowerCase();
+  const rawMethod = value.method ?? 'unknown';
+  const method = typeof rawMethod === 'string' && METHOD_SET.has(rawMethod) ? rawMethod : text(rawMethod, 40, 'Entitlement method').toLowerCase();
+  const rawConfidence = value.confidence ?? 'low';
+  const confidence = typeof rawConfidence === 'string' && CONFIDENCE_SET.has(rawConfidence) ? rawConfidence : text(rawConfidence, 20, 'Entitlement confidence').toLowerCase();
+  const rawSub = value.subscriptionService ?? 'none';
+  const subscriptionService = typeof rawSub === 'string' && SUB_SERVICE_SET.has(rawSub) ? rawSub : text(rawSub, 40, 'Subscription service').toLowerCase();
+  const basis = value.basis === '' || value.basis === undefined ? '' : text(value.basis, 120, 'Entitlement basis');
+  if (!ACCESS_SET.has(access)) throw new Error(`Unsupported entitlement access: ${access}.`);
+  if (!STATUS_SET.has(status)) throw new Error(`Unsupported entitlement status: ${status}.`);
+  if (!METHOD_SET.has(method)) throw new Error(`Unsupported entitlement method: ${method}.`);
+  if (!CONFIDENCE_SET.has(confidence)) throw new Error(`Unsupported entitlement confidence: ${confidence}.`);
+  if (!SUB_SERVICE_SET.has(subscriptionService)) throw new Error(`Unsupported subscription service: ${subscriptionService}.`);
   const expiresAt = value.expiresAt === undefined || value.expiresAt === null ? null : date(value.expiresAt, 'Entitlement expiry');
   const observedAt = value.observedAt === undefined || value.observedAt === null ? null : date(value.observedAt, 'Entitlement observation date');
   return {
@@ -166,16 +179,14 @@ function isKeyItem(item) {
 function isExpiredUnclaimedKey(item, now = Date.now()) {
   if (!isKeyItem(item)) return false;
   const keyStatus = item?.metadata?.keyStatus ?? '';
-  if (['expired', 'unavailable'].includes(keyStatus)) return true;
-  // A passed claim/redemption deadline only invalidates confirmed unclaimed/unrevealed keys,
-  // never previously obtained or revealed/redeemed keys.
-  if (keyStatus === 'revealed') return false;
+  // Only affirmative evidence of permanent expiration overrides ownership.
+  // Temporary `unavailable` (inventory shortage, transient error, regional hold)
+  // must NOT erase purchased ownership.
+  if (keyStatus === 'expired') return true;
+  if (keyStatus === 'revealed' || keyStatus === 'unavailable') return false;
   if (item?.metadata?.expiresAt) {
     const parsed = Date.parse(item.metadata.expiresAt);
     if (Number.isFinite(parsed) && parsed <= now) {
-      // Unrevealed keys with a passed deadline are expired unclaimed entitlements.
-      // Keys with unknown status (no confirmation of reveal) also respect explicit expiry
-      // unless a user override says otherwise; revealed keys stay Owned.
       return keyStatus === 'unrevealed' || !keyStatus || keyStatus === 'unknown';
     }
   }
@@ -358,17 +369,19 @@ export function deriveStoredEntitlement(item, { now = Date.now() } = {}) {
     });
   }
 
-  // Third-party keys (Humble / Fanatical): unredeemed or revealed with unknown activation -> Owned
+  // Third-party keys (Humble / Fanatical): unredeemed, temporarily unavailable,
+  // or revealed with unknown external activation all count as Owned.
   if (isKeyItem(item) && ownership === 'owned') {
     const keyStatus = meta.keyStatus ?? 'unknown';
-    const status = keyStatus === 'unrevealed' ? 'unredeemed' : 'redeemed-unknown-activation';
+    const unavailable = keyStatus === 'unavailable';
+    const status = (keyStatus === 'unrevealed' || unavailable) ? 'unredeemed' : 'redeemed-unknown-activation';
     return validateEntitlement({
       version: ENTITLEMENT_VERSION,
       access: 'permanent',
       status,
       method: 'key',
-      confidence: 'high',
-      basis: meta.entitlement === 'third-party-key' ? 'third-party-key' : 'reseller-key',
+      confidence: unavailable ? 'medium' : 'high',
+      basis: unavailable ? 'key-temporarily-unavailable' : (meta.entitlement === 'third-party-key' ? 'third-party-key' : 'reseller-key'),
       subscriptionService: 'none',
       expiresAt,
       observedAt,

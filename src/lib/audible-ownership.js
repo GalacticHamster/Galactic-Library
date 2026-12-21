@@ -1,4 +1,5 @@
 import {count,date,object,text} from './validation.js';
+import {deriveStoredEntitlement} from './entitlement.js';
 
 export function audibleCalendarDate(value){
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/u.test(value)||date(value).slice(0,10)!==value)throw Error('Invalid Audible purchase date.');
@@ -80,6 +81,7 @@ export function enrichAudibleRecords(database,profileId,incoming,raw,{full=false
       else if(purchaseRefundsChecked&&lastPurchase&&checkedPurchase&&(!lastReturn||lastPurchase>lastReturn)&&(!['returned','revoked','expired'].includes(item.ownership)||audibleLibraryExpiry(item)||item.metadata.audibleOwnershipBasis==='audible-refund-history'&&lastReturn&&lastPurchase>lastReturn)){ownership='owned';metadata.audibleOwnershipBasis='audible-purchase-history';}
     }
     const next={...item,ownership,acquiredAt,metadata};
+    if(ownership!==item.ownership||metadata.audibleOwnershipBasis!==item.metadata?.audibleOwnershipBasis)next.entitlement=deriveStoredEntitlement(next);
     const changed=JSON.stringify(next)!==JSON.stringify(item);
     if(!supplied.has(item.id)&&!changed)return [];
     return [{...next,...(changed?{updatedAt:new Date().toISOString()}:{})}];

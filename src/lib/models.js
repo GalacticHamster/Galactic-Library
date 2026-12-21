@@ -87,12 +87,23 @@ export function normalizeProviderItem(value, now = new Date().toISOString(), opt
     record.entitlements = validatedEntitlements;
     const combined = resolveMultipleEntitlements([...validatedEntitlements, ...(value.entitlement ? [validateEntitlement(value.entitlement)] : [])]);
     record.entitlement = combined;
-    // Subscription availability never negates independent purchase evidence.
-    if (entitlementToLegacyOwnership(combined) === 'owned' && ['unknown', 'subscription'].includes(record.ownership)) {
+    // Subscription or rental observations never negate independent purchase evidence.
+    if (entitlementToLegacyOwnership(combined) === 'owned' && ['unknown', 'subscription', 'rental'].includes(record.ownership)) {
       record.ownership = 'owned';
     }
   } else if (value.entitlement !== undefined) {
-    record.entitlement = validateEntitlement(value.entitlement);
+    const existing = validateEntitlement(value.entitlement);
+    const keyItem = metadata?.entitlement === 'third-party-key' || (provider === 'fanatical' && ['game', 'software'].includes(mediaType));
+    const keyStatusMismatch = keyItem && (
+      (metadata?.keyStatus === 'revealed' && existing.status !== 'redeemed-unknown-activation')
+      || (['unrevealed', 'unavailable'].includes(metadata?.keyStatus) && existing.status !== 'unredeemed')
+      || (metadata?.keyStatus === 'expired' && existing.status !== 'expired')
+    );
+    // Only re-derive when ownership or key status actually transitioned; avoids
+    // redundant double validation on unchanged records during backup/read passes.
+    record.entitlement = (entitlementToLegacyOwnership(existing) !== record.ownership || keyStatusMismatch)
+      ? deriveStoredEntitlement(record)
+      : existing;
   } else {
     record.entitlement = deriveStoredEntitlement(record);
   }
@@ -226,10 +237,10 @@ function* databaseSteps(value) {
   // do not let the duplicate product conceal explicit negative key evidence.
   const unavailablePurchases=new Set(Object.values(providerItems)
     .filter(item=>item.provider==='humble'&&item.metadata.entitlement==='third-party-key'
-      &&['expired','unavailable'].includes(item.metadata.keyStatus)&&item.metadata.purchaseId)
+      &&item.metadata.keyStatus==='expired'&&item.metadata.purchaseId)
     .map(item=>JSON.stringify([item.profileId,item.metadata.purchaseId,item.normalizedTitle])));
   for(const item of Object.values(providerItems))if(item.provider==='humble'&&item.mediaType==='game'
-    &&item.metadata.entitlement==='direct-download'&&unavailablePurchases.has(JSON.stringify([item.profileId,item.metadata.purchaseId,item.normalizedTitle])))item.ownership='unknown';
+    &&item.metadata.entitlement==='direct-download'&&unavailablePurchases.has(JSON.stringify([item.profileId,item.metadata.purchaseId,item.normalizedTitle]))){item.ownership='unknown';item.entitlement=deriveStoredEntitlement(item);}
   const providers = validateProviderStates(value.providers ?? {});
   for(const [provider,state]of Object.entries(providers)){const p=providerProfiles[state.activeProfileId];if(!p||p.provider!==provider)throw Error('Invalid active provider profile.');providers[provider]={...p.state,activeProfileId:p.profileId,profileLabel:p.nickname};}
   yield 'validation_history';

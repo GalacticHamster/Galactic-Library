@@ -29,6 +29,7 @@ import { StorageInterfaceError } from '../src/lib/storage-interface.js';
 import { newProviderProfile } from '../src/lib/provider-profiles.js';
 import { createStorageWriter } from '../src/background/storage-writer.js';
 import { handleExternalApiRequest } from '../src/lib/external-api.js';
+import { completeProviderSnapshot, completedScope } from '../src/lib/provider-snapshot.js';
 import { VALIDATION_ALGORITHM_VERSION } from '../src/lib/validation-certificate.js';
 
 function createMemoryStorage(initial = {}) {
@@ -427,4 +428,126 @@ test('Phase 2C: MATCH_ITEMS v1 preserves compatibility while reflecting Presumpt
   assert.equal(response.results[1].owned, false, 'Kobo Plus availability alone must NOT match as Owned');
   assert.equal(response.results[2].owned, true, 'Revealed key past expiresAt must remain Owned via v1');
   assert.equal(response.results[3].owned, false, 'Expired unclaimed key must NOT match as Owned');
+});
+
+test('Phase 2C acceptance: keyStatus unavailable preserves purchased ownership; post-migration transitions reconcile entitlement; purchase survives rental/subscription', () => {
+  const now = Date.parse('2026-12-20T00:00:00.000Z');
+  // 1. keyStatus: 'unavailable' (temporary key shortage / regional hold) MUST stay Owned
+  const unavailableKey = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h-unavail', title: 'Temporarily Exhausted Key Game',
+    mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'unavailable' },
+  });
+  assert.equal(unavailableKey.ownership, 'owned');
+  assert.equal(unavailableKey.entitlement.status, 'unredeemed');
+  assert.equal(unavailableKey.entitlement.basis, 'key-temporarily-unavailable');
+  assert.equal(effectiveOwnershipRecord(unavailableKey, {}, now).ownership, 'owned');
+  assert.equal(effectiveEntitlementSummary(unavailableKey, {}, now).badgeOwned, true);
+  const v1Resp = handleExternalApiRequest(
+    validateDatabase({ ...createEmptyDatabase(), providerItems: { [unavailableKey.id]: unavailableKey } }),
+    { type: 'MATCH_ITEMS', apiVersion: 1, items: [{ title: 'Temporarily Exhausted Key Game', mediaType: 'game' }] }
+  );
+  assert.equal(v1Resp.results[0].owned, true);
+
+  // 2. Post-migration entitlement transitions reconcile persisted entitlement
+  const initial = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h-trans', title: 'Transition Game',
+    mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'unrevealed' },
+  });
+  assert.equal(initial.entitlement.status, 'unredeemed');
+  const revealed = normalizeProviderItem({ ...initial, metadata: { ...initial.metadata, keyStatus: 'revealed' } });
+  assert.equal(revealed.entitlement.status, 'redeemed-unknown-activation');
+  const returned = normalizeProviderItem({ ...revealed, ownership: 'returned' });
+  assert.equal(returned.ownership, 'returned');
+  assert.equal(returned.entitlement.status, 'returned');
+  assert.equal(isBadgeOwned(returned.entitlement), false);
+  const subbed = normalizeProviderItem({ ...initial, ownership: 'subscription', metadata: {} });
+  assert.equal(subbed.entitlement.access, 'subscription');
+  assert.equal(isBadgeOwned(subbed.entitlement), false);
+
+  // 3. Independent purchase survives conflicting rental AND subscription observations
+  const purchaseEnt = { version: ENTITLEMENT_VERSION, access: 'permanent', status: 'active', method: 'purchase', confidence: 'high', basis: 'purchase-attribute', subscriptionService: 'none', expiresAt: null, observedAt: null };
+  const rentalEnt = { version: ENTITLEMENT_VERSION, access: 'rental', status: 'active', method: 'unknown', confidence: 'high', basis: 'rental', subscriptionService: 'none', expiresAt: null, observedAt: null };
+  const multiRental = normalizeProviderItem({
+    provider: 'fandango-at-home', providerItemId: 'f-1', title: 'Dune Part Two',
+    mediaType: 'movie', ownership: 'rental', entitlements: [rentalEnt, purchaseEnt],
+  });
+  assert.equal(multiRental.ownership, 'owned');
+  assert.equal(isBadgeOwned(multiRental.entitlement), true);
+});
+
+test('Phase 2C acceptance: production replaceProviderItems & mergeProviderItems enforce account binding and strip secrets from views/backups/APIs', async () => {
+  const mem = createMemoryStorage();
+  const writer = createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  const gogSnap = items => completeProviderSnapshot('gog', items, [completedScope('games', items.length, items.length, 'reported-count')]);
+
+  // 1. Ordinary single-account initial scan binds automatically via replaceProviderItems
+  const itemA = { providerItemId: 'g-1', title: 'Witcher 3', mediaType: 'game', ownership: 'owned' };
+  let db = await writer.replaceProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' }, gogSnap([itemA]));
+  const profileId = db.providers.gog.activeProfileId;
+  const boundHmac = db.providerProfiles[profileId].accountBinding.hmac;
+  const boundSecretId = db.providerProfiles[profileId].accountBinding.secretId;
+  assert.equal(db.providerProfiles[profileId].accountBinding.status, 'verified');
+  assert.ok(boundHmac && boundSecretId);
+  assert.equal(JSON.stringify(mem.data).includes('gog-acct-A'), false, 'raw accountIdentity must never be stored');
+
+  // 2. Matching account identity succeeds silently on routine merge and replace
+  const itemA2 = { providerItemId: 'g-2', title: 'Cyberpunk 2077', mediaType: 'game', ownership: 'owned' };
+  db = await writer.mergeProviderItems('gog', [itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' });
+  assert.equal(Object.keys(db.providerItems).length, 2);
+
+  // 3. Accidental account switch (even with 500 overlapping items) is BLOCKED on both replace & merge
+  const itemB = { providerItemId: 'g-99', title: 'Other Account Game', mediaType: 'game', ownership: 'owned' };
+  await assert.rejects(
+    writer.replaceProviderItems('gog', [itemB], { profileLabel: 'Main', accountIdentity: 'gog-acct-B', purchaseOverlapCount: 500 }, gogSnap([itemB])),
+    /does not match the saved account profile/iu
+  );
+  await assert.rejects(
+    writer.mergeProviderItems('gog', [itemB], { profileLabel: 'Main', accountIdentity: 'gog-acct-B', purchaseOverlapCount: 500 }),
+    /does not match the saved account profile/iu
+  );
+  assert.equal(Object.keys((await writer.getDatabase()).providerItems).length, 2, 'Blocked account switch must leave original records intact');
+
+  // 4. Privacy audit: getCommittedLibraryView, createBackup, MATCH_ITEMS v1, GET_REMINDERS v1 expose ZERO secrets/HMACs
+  const view = await writer.getCommittedLibraryView();
+  const viewJson = JSON.stringify(view);
+  assert.equal(viewJson.includes(boundHmac), false, 'Committed library view must never expose HMAC');
+  assert.equal(viewJson.includes(boundSecretId), false, 'Committed library view must never expose secretId');
+  assert.equal(viewJson.includes(mem.data[INSTALL_SECRET_META_KEY].secretHex), false, 'Committed library view must never expose installSecret');
+  assert.equal(view.database.providerProfiles[profileId].accountBinding.status, 'verified');
+
+  const backup = createBackup(await writer.getDatabase());
+  const backupJson = JSON.stringify(backup);
+  assert.equal(backupJson.includes(boundHmac), false);
+  assert.equal(backupJson.includes(boundSecretId), false);
+  assert.equal(backupJson.includes(mem.data[INSTALL_SECRET_META_KEY].secretHex), false);
+
+  const matchRes = handleExternalApiRequest(await writer.getDatabase(), { type: 'MATCH_ITEMS', apiVersion: 1, items: [{ title: 'Witcher 3', mediaType: 'game' }] });
+  const remRes = handleExternalApiRequest(await writer.getDatabase(), { type: 'GET_REMINDERS', apiVersion: 1 });
+  assert.equal(JSON.stringify(matchRes).includes(boundHmac), false);
+  assert.equal(JSON.stringify(remRes).includes(boundHmac), false);
+
+  // 5. Restored backup on fresh install: ownership immediately visible, additive merge allowed, destructive replace BLOCKED until reliableIdentityProof
+  const freshMem = createMemoryStorage({ [DATABASE_STORAGE_KEY]: parseBackup(backup) });
+  const freshWriter = createStorageWriter(freshMem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  assert.equal(Object.keys((await freshWriter.getCommittedLibraryView()).database.providerItems).length, 2);
+  // Destructive replace blocked with overlap-only
+  await assert.rejects(
+    freshWriter.replaceProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', purchaseOverlapCount: 200 }, gogSnap([itemA])),
+    /needs identity reverification/iu
+  );
+  // Additive merge succeeds on single-account restored profile
+  const merged = await freshWriter.mergeProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' });
+  assert.equal(Object.keys(merged.providerItems).length, 2);
+  // Reliable identity proof enables silent rebind + replacing commit
+  const rebound = await freshWriter.replaceProviderItems('gog', [itemA, itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', reliableIdentityProof: true }, gogSnap([itemA, itemA2]));
+  assert.equal(rebound.providerProfiles[profileId].accountBinding.status, 'verified');
+
+  // 6. Secret loss deterministically blocks destructive replace via secretId mismatch
+  delete freshMem.data[INSTALL_SECRET_META_KEY];
+  await assert.rejects(
+    freshWriter.replaceProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' }, gogSnap([itemA])),
+    /needs identity reverification/iu
+  );
 });
