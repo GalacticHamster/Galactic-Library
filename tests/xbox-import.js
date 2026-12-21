@@ -1,3 +1,4 @@
+import {assertConsoleBound,assertConsoleBackupStripped,withoutConsoleBinding} from './console-binding-assert.js';
 import {providerLabel} from '../src/ui/formatters.js';
 import {acquisitionHistory} from '../src/ui/library-acquisitions.js';
 import {normalizeProviderItem} from '../src/lib/models.js';
@@ -99,9 +100,11 @@ export const xboxImportTests=[
    assert.equal(acquisitionHistory([original],d).purchases,0);
    const purchase=normalizeProviderItem({provider:'humble',providerItemId:'synthetic-order:product:game',title:original.title,mediaType:'game',ownership:'owned',metadata:{purchaseId:'synthetic-order',sourceBundle:'Synthetic bundle',entitlement:'direct-download'}});
    const history=acquisitionHistory([original,purchase],d);assert.equal(history.purchases,1);assert.equal(history.ownedGroups,1);
-   assert.equal(d.providerProfiles[profile].sourceAccountFingerprint,fp);d=await writer.saveOwnershipCorrections([ownershipCorrectionTarget(original,d)],{ownership:'returned',note:'Synthetic correction'});
+   assertConsoleBound(d.providerProfiles[profile],fp);d=await writer.saveOwnershipCorrections([ownershipCorrectionTarget(original,d)],{ownership:'returned',note:'Synthetic correction'});
    d=await commit(writer,await begin(writer,'incremental'),[item(0)],'incremental');assert.equal(Object.keys(d.providerItems).length,2);assert.equal(Object.keys(d.providerHistory).length,0);assert.equal(d.providers.xbox.syncHealth.differences.added,0);assert.equal(d.providers.xbox.syncHealth.differences.ownershipChanged,0);assert.equal(effectiveOwnershipRecord(Object.values(d.providerItems).find(i=>i.recordRef===original.recordRef),d).ownership,'returned');
-   d=await commit(writer,await begin(writer),[]);assert.equal(Object.keys(d.providerItems).length,2);assert.deepEqual(parseBackup(createBackup(d)),d);await writer.restoreDatabase(parseBackup(createBackup(d)));assert.equal((await writer.getDatabase()).providerProfiles[profile].sourceAccountFingerprint,fp);
+   d=await commit(writer,await begin(writer),[]);assert.equal(Object.keys(d.providerItems).length,2);assert.deepEqual(withoutConsoleBinding(parseBackup(createBackup(d))),withoutConsoleBinding(d));await writer.restoreDatabase(parseBackup(createBackup(d)));assertConsoleBackupStripped((await writer.getDatabase()).providerProfiles[profile]);
+   // A restored single account continues without a prompt and rebinds from the signed-in account.
+   d=await commit(writer,await begin(writer),[]);assertConsoleBound(d.providerProfiles[profile],fp);assert.equal(Object.keys(d.providerItems).length,2);
    await assert.rejects(begin(writer,'full','b'.repeat(64)),/different Xbox account/);await assert.rejects(begin(writer,'full',fp,'Other',true),/already saved/);
    const scan=await begin(writer);await assert.rejects(commit(writer,scan,[item(0)],'full','b'.repeat(64)),/account changed/);
  }],

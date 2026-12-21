@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import '../shared/purchase-sync.js';
 import {validateDatabase,rebuildCanonicalItems} from '../src/lib/models.js';
 import {completionBaseline,completionWriter,admitCompletion,finishCompletion} from './observation-completion-fixture.js';
-import {providerSyncValue as value,providerSyncSnapshot,fingerprint} from './provider-sync-fixture.js';
+import {providerSyncValue as value,providerSyncSnapshot,fingerprint,consoleKeys} from './provider-sync-fixture.js';
 import {newProviderProfile} from '../src/lib/provider-profiles.js';
 
 async function baseline(...providers){
@@ -76,7 +76,7 @@ export const scanConcurrencyTests=[
   const h=completionWriter(await baseline('xbox','kindle')),x=await admitCompletion(h,'xbox'),k=await admitCompletion(h,'kindle');
   await finishCompletion(h,'kindle',k,[{...value('kindle'),title:'Independent new title'}]);
   await assert.rejects(h.writer.commitProviderScan('xbox',[value('xbox')],{syncMode:'full'},providerSyncSnapshot('xbox',[value('xbox')]),x.scanToken,1,false,'b'.repeat(64)),/account changed/);
-  await finishCompletion(h,'xbox',x,[value('xbox')]);assert.equal(Object.values((await consistent(h)).providerProfiles).find(p=>p.provider==='xbox').sourceAccountFingerprint,fingerprint);
+  await finishCompletion(h,'xbox',x,[value('xbox')]);{const x=Object.values((await consistent(h)).providerProfiles).find(p=>p.provider==='xbox');assert.equal(x.sourceAccountFingerprint,undefined);assert.equal(x.accountBinding.hmac,consoleKeys.xbox);}
  }],
  ['scan concurrency: acquisition provenance and retained history survive both independent commits',async()=>{
   const current={...value('kindle'),acquiredAt:'2020-02-03',metadata:{...value('kindle').metadata,authors:['Synthetic author']}},missing={...current,providerItemId:'historical-record',title:'Previously present'};

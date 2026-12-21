@@ -1,4 +1,5 @@
 import {equalDatabaseData} from './data-equality.js';
+import {consoleBindingKey} from './account-binding.js';
 
 // Compare the actual existing importer's prepared result. This is a proof of a
 // closed delta, not another normalizer, acquisition predicate or UI counter.
@@ -26,5 +27,5 @@ export function observationCompletionEntry(before,after,provider,scan,returnedId
  for(const key of new Set([...Object.keys(before),...Object.keys(after)]))if(!['providerItems','providers','providerProfiles'].includes(key)&&!equalDatabaseData(before[key],after[key]))return null;
  const complete=rows.length===members.length;
  const uniform=complete&&provider!=='fanatical'&&!(provider==='kobo'&&scan.mode==='incremental')&&rows.length&&rows.every(r=>r.observedAt===rows[0].observedAt&&r.updatedAt===(provider==='kobo'?byRef.get(r.recordRef).updatedAt:r.observedAt));
- return {provider,profileId:profile.profileId,attemptRef:scan.attemptRef,mode:scan.mode,scope:complete?'complete':'subset',sourceAccountFingerprint:profile.sourceAccountFingerprint??null,supersededStatusAttempts:[],state:next.state,observations:uniform?{kind:'all',observedAt:rows[0].observedAt,updatedAt:provider==='kobo'?'preserve':'advance'}:{kind:'records',items:rows}};
+ return {provider,profileId:profile.profileId,attemptRef:scan.attemptRef,mode:scan.mode,scope:complete?'complete':'subset',sourceAccountFingerprint:consoleBindingKey(profile),supersededStatusAttempts:[],state:next.state,observations:uniform?{kind:'all',observedAt:rows[0].observedAt,updatedAt:provider==='kobo'?'preserve':'advance'}:{kind:'records',items:rows}};
 }

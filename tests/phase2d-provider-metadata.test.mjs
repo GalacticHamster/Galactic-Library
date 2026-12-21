@@ -158,13 +158,15 @@ test('Phase 2D: Legacy console continuity allows subsequent single-account scans
   const scan1 = await writer.beginProviderScan('nintendo', 'Main', 'full', false, 1, null, false, fpA);
   let db = await writer.commitProviderScan('nintendo', [item1], { syncMode: 'full' }, snap([item1]), scan1.scanToken, 1, false, fpA);
   const profileId = db.providers.nintendo.activeProfileId;
-  assert.equal(db.providerProfiles[profileId].sourceAccountFingerprint, fpA);
+  const bindingA = db.providerProfiles[profileId].accountBinding;
+  assert.equal(db.providerProfiles[profileId].sourceAccountFingerprint, undefined, 'Raw fingerprint is never stored (Phase 2F keyed binding)');
+  assert.equal(bindingA.status, 'verified'); assert.equal(bindingA.strength, 'legacy-console');
 
   // 2. Subsequent single-account scan WITHOUT fingerprint succeeds under Presumption of Account Continuity and preserves existing binding
   const scanCont = await writer.beginProviderScan('nintendo', 'Main', 'full', false, 1, null, false, null);
   db = await writer.commitProviderScan('nintendo', [item1, item2], { syncMode: 'full' }, snap([item1, item2]), scanCont.scanToken, 1, false, null);
   assert.equal(Object.keys(db.providerItems).length, 2);
-  assert.equal(db.providerProfiles[profileId].sourceAccountFingerprint, fpA, 'Existing fingerprint must be preserved when omitted on continuity scan');
+  assert.deepEqual(db.providerProfiles[profileId].accountBinding, bindingA, 'Existing binding must be preserved when omitted on continuity scan');
 
   // 3. Strict mid-scan account-change safeguard STILL aborts if account changes between begin and commit
   const scanMid = await writer.beginProviderScan('nintendo', 'Main', 'full', false, 1, null, false, fpA);
@@ -180,7 +182,7 @@ test('Phase 2D: Legacy console continuity allows subsequent single-account scans
   );
   const scanReplace = await writer.beginProviderScan('nintendo', 'Main', 'full', false, 1, null, false, fpB, true);
   db = await writer.commitProviderScan('nintendo', [item1], { syncMode: 'full' }, snap([item1]), scanReplace.scanToken, 1, false, fpB);
-  assert.equal(db.providerProfiles[profileId].sourceAccountFingerprint, fpB, 'Intentional confirmAccountReplace must reassociate fingerprint');
+  assert.notEqual(db.providerProfiles[profileId].accountBinding.hmac, bindingA.hmac, 'Intentional confirmAccountReplace must reassociate the binding');
 
   // 5. Legacy/restored single-account profile with items but NO sourceAccountFingerprint can now sync and bind cleanly (previously blocked!)
   const restoredMem = createMemoryStorage();
@@ -194,6 +196,7 @@ test('Phase 2D: Legacy console continuity allows subsequent single-account scans
   const restoredWriter = createStorageWriter(restoredMem.area, Promise.resolve(), { cacheQuerySnapshots: true });
   const scanRestored = await restoredWriter.beginProviderScan('nintendo', 'Restored', 'full', false, 1, null, false, fpA);
   const dbRestored = await restoredWriter.commitProviderScan('nintendo', [item1, item2], { syncMode: 'full' }, snap([item1, item2]), scanRestored.scanToken, 1, false, fpA);
-  assert.equal(dbRestored.providerProfiles[unboundProfile.profileId].sourceAccountFingerprint, fpA);
+  assert.equal(dbRestored.providerProfiles[unboundProfile.profileId].accountBinding.status, 'verified');
+  assert.equal(dbRestored.providerProfiles[unboundProfile.profileId].sourceAccountFingerprint, undefined);
   assert.equal(Object.keys(dbRestored.providerItems).length, 2);
 });

@@ -357,7 +357,8 @@ The panel shows loaded/expected counts while Nintendo loads pages, then checking
 GL imports only a complete, non-hidden card list observed on that page. It makes
 no Nintendo API requests, copies no authentication headers, and never stores a
 token or raw Nintendo account/device ID. An opaque hash binds the saved GL profile
-to the website account; a different account cannot silently reuse that profile.
+to the website account; a different account cannot silently reuse that profile
+(see [Signed in with a different console account](#signed-in-with-a-different-console-account)).
 Rename a saved account in Providers rather than creating another profile for it.
 
 Each card keeps its software ID, source platform and available lending/released
@@ -370,8 +371,28 @@ and prices are not inferred from activation order.
 
 Repeat imports keep stable records. Cards missing from a later view remain saved;
 GL never infers a return or revocation from omission. An incomplete list, failed
-request or detected account change prevents saving. Profiles, bindings and user
-access corrections survive backup/restore.
+request or detected account change prevents saving. Profiles and user access
+corrections survive backup/restore.
+
+### Signed in with a different console account
+
+For Nintendo, PlayStation and Xbox, GL keeps a private, installation-specific
+code for each saved account. It is never shown, exported in a backup, or shared
+with companion extensions. If the signed-in account clearly differs from the
+saved account you chose, nothing is saved and the panel explains what happened
+and offers:
+
+- **Update "name" instead** — when the account is already saved under another name.
+- **Save as a separate account** — keeps both accounts apart; each keeps its own items.
+- **Use "name" for this account** — only if that saved account should now follow
+  the signed-in account. Items already saved there are kept.
+- **Cancel** — nothing changes.
+
+Missing account information never blocks an ordinary update. After restoring a
+backup, reinstalling, or moving to another browser, the first update for each
+saved console account re-establishes its code automatically. If you keep several
+accounts for the same console, choose the right saved account before that first
+update. An account change during a scan always stops that scan without saving.
 
 This scope is not lifetime Nintendo purchase history: hidden cards, older systems,
 and purchases not represented as Virtual Game Cards are outside it. Switch 2
@@ -423,10 +444,11 @@ summary distinguishes books **checked** from **new** or **updated** books; a
 saved authors, series, genre labels and explicit access evidence. Dedicated
 book-title attributes take priority over Read Now action labels.
 
-My Books presence and a bare Kobo Plus availability badge do not prove purchase.
-Explicit purchase, subscription, borrowing, rental and free-claim evidence is
-kept separately. A claimed free book is not labeled as a paid purchase. When the
-page provides no acquisition evidence, access remains unconfirmed.
+A book in your Kobo library is treated as owned unless Kobo shows evidence
+otherwise. A bare Kobo Plus availability badge is catalog access, not
+membership in your library. Explicit purchase, subscription, borrowing, rental
+and free-claim evidence is kept separately, and a claimed free book is not
+labeled as a paid purchase. Your individual corrections still take precedence.
 
 To investigate missing ownership evidence without importing again, open Kobo's
 **My Books** page, expand **Scan diagnostics** in the GL overlay, select
@@ -445,14 +467,10 @@ before it can safely confirm purchases. Neither an unreadable history page nor
 absence from a partial page changes existing evidence. Quick update continues
 to use newest-first library discovery; it does not traverse purchase history.
 
-If you know your unconfirmed books are permanently yours, open **Providers → Kobo →
-your saved account → Advanced account recovery and removal → Ownership
-preference**. Enable **Treat unconfirmed books in this account as
-owned** and save. This opt-in preference affects display and matching for
-that account only; it does not rewrite source ownership or invent a receipt.
-Explicit subscription, loan, rental, free, not-purchased, conflicting and
-individually reviewed records are excluded. Turn it off to restore the original
-access display. The preference survives imports, renaming and backup/restore.
+Earlier versions had an **Ownership preference** for treating unconfirmed Kobo
+books as owned. Library books are now owned by default, so the setting has been
+removed. A previously saved preference stays in your data and backups but has
+no effect.
 
 ## Recovery and removal
 

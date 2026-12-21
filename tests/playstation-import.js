@@ -1,3 +1,4 @@
+import {assertConsoleBound,assertConsoleBackupStripped,withoutConsoleBinding} from './console-binding-assert.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -59,18 +60,21 @@ export const playstationImportTests=[
    const {writer}=memory();await assert.rejects(begin(writer,'full',null),/verified account/);
    await assert.rejects(writer.importUnscopedProviderItems('playstation',[item('a')]),/account-bound/);
    let db=await commit(writer,await begin(writer),[item('a'),item('b')]);const profile=db.providers.playstation.activeProfileId,ref=Object.values(db.providerItems)[0].recordRef;
-   assert.equal(db.providerProfiles[profile].sourceAccountFingerprint,fp);
+   assertConsoleBound(db.providerProfiles[profile],fp);
    db=await writer.saveOwnershipCorrections([ownershipCorrectionTarget(Object.values(db.providerItems)[0],db)],{ownership:'returned',note:'Synthetic correction'});
    db=await commit(writer,await begin(writer,'incremental'),[item('a')],'incremental');assert.equal(Object.keys(db.providerItems).length,2);assert.equal(Object.keys(db.providerHistory).length,0);assert.equal(db.providers.playstation.syncHealth.differences.added,0);assert.equal(db.providers.playstation.syncHealth.differences.ownershipChanged,0);assert.equal(effectiveOwnershipRecord(Object.values(db.providerItems).find(i=>i.recordRef===ref),db).ownership,'returned');
-   db=await commit(writer,await begin(writer),[item('a')]);assert.equal(Object.keys(db.providerItems).length,2);assert(Object.values(db.providerItems).some(i=>i.recordRef===ref));assert.deepEqual(parseBackup(createBackup(db)),db);
-   await writer.restoreDatabase(parseBackup(createBackup(db)));await assert.rejects(begin(writer,'full','b'.repeat(64)),/different PlayStation account/);await assert.rejects(begin(writer,'full',fp,'Other',true),/already saved/);
+   db=await commit(writer,await begin(writer),[item('a')]);assert.equal(Object.keys(db.providerItems).length,2);assert(Object.values(db.providerItems).some(i=>i.recordRef===ref));assert.deepEqual(withoutConsoleBinding(parseBackup(createBackup(db))),withoutConsoleBinding(db));
+   await writer.restoreDatabase(parseBackup(createBackup(db)));assertConsoleBackupStripped((await writer.getDatabase()).providerProfiles[profile]);
+   // A restored single account continues without a prompt and rebinds from the signed-in account.
+   db=await commit(writer,await begin(writer),[item('a')]);assertConsoleBound(db.providerProfiles[profile],fp);assert.equal(Object.keys(db.providerItems).length,2);
+   await assert.rejects(begin(writer,'full','b'.repeat(64)),/different PlayStation account/);await assert.rejects(begin(writer,'full',fp,'Other',true),/already saved/);
    const scan=await begin(writer);await assert.rejects(commit(writer,scan,[item('a')],'full','b'.repeat(64)),/account changed/);
  }],
  ['PlayStation accounts retain independent identities and stale-lease protection',async()=>{
    const {writer}=memory();let db=await commit(writer,await begin(writer),[item('a')]),a=db.providers.playstation.activeProfileId;
    db=await commit(writer,await begin(writer,'full','b'.repeat(64),'Family',true),[item('a')],'full','b'.repeat(64));const b=db.providers.playstation.activeProfileId;
    assert.notEqual(a,b);assert.equal(Object.keys(db.providerItems).length,2);assert.equal(new Set(Object.values(db.providerItems).map(i=>i.recordRef)).size,2);
-   assert.deepEqual(parseBackup(createBackup(db)),db);
+   assert.deepEqual(withoutConsoleBinding(parseBackup(createBackup(db))),withoutConsoleBinding(db));assert.notEqual(db.providerProfiles[a].accountBinding.hmac,db.providerProfiles[b].accountBinding.hmac);
    const scan=await begin(writer,'incremental','b'.repeat(64),'Family');await writer.selectProviderProfile(a,b,true);
    await assert.rejects(commit(writer,scan,[item('a')],'incremental','b'.repeat(64)),/superseded/);
  }],

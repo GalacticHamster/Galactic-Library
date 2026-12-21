@@ -6,13 +6,13 @@ import '../src/providers/floating-panel.js';
 const checks = [], originalFetch = globalThis.fetch;
 const assert = (value, message) => { if (!value) throw Error(message); };
 const providers = ['steam','gog','epic','amazon-games','audible','kindle','amazon-video','fandango-at-home','kobo','fanatical','humble','xbox','playstation','nintendo'];
-let profiles = [], active = null, requests = [], starts = 0,commitHold=null;
+let profiles = [], active = null, requests = [], starts = 0,commitHold=null,startReplies=[];
 globalThis.chrome = {runtime: {sendMessage: async request => {
   requests.push(structuredClone(request));
   if (request.type === 'GET_PROVIDER_PROFILE_HINT') return {ok:true,hint:null};
   if (request.type === 'GET_PROVIDER_PROFILE') return {ok:true, profileLabel:active?.nickname ?? '',profileId:active?.profileId,
     profiles, reuseAllowed:profiles.length === 1 && Boolean(active?.synced)};
-  if (request.type === 'GET_PROVIDER_SYNC_STATE') { starts++; return {ok:true,scanToken:crypto.randomUUID(),profileId:active?.profileId}; }
+  if (request.type === 'GET_PROVIDER_SYNC_STATE') { starts++; if(startReplies.length)return startReplies.shift(); return {ok:true,scanToken:crypto.randomUUID(),profileId:active?.profileId}; }
   if (request.type === 'COMMIT_PROVIDER_SCAN') {if(commitHold)await commitHold;return {ok:true};}
   return {ok:true};
 }}};
@@ -106,6 +106,41 @@ try {
     history.replaceState(null,'','?'+flag+'=1');assert(await globalThis.GalacticFloatingPanel.diagnosticsEnabled(provider),'Explicit support override stopped working.');
   }
   history.replaceState(null,'',path);
+  // Account resolution (Phase 2F): only explicit user-resolvable outcomes show choices; each choice
+  // restarts the same action with exactly one explicit change, and Cancel changes nothing.
+  {
+    const main={profileId:'00000000-0000-4000-8000-0000000000a1',nickname:'Main',synced:true},family={profileId:'00000000-0000-4000-8000-0000000000a2',nickname:'Family',synced:true};
+    profiles=[main];active=main;const ui=await mount('xbox');const settle=()=>new Promise(resolve=>setTimeout(resolve,20));
+    // The provider script starts a scan from its action button; model that boundary.
+    const wire=u=>u.action.addEventListener('click',()=>{globalThis.GalacticSync.send({type:'GET_PROVIDER_SYNC_STATE',provider:'xbox'}).catch(()=>{});});wire(ui);const box=ui.root.querySelector('[data-account-resolution]');
+    const lastStart=()=>requests.filter(r=>r.type==='GET_PROVIDER_SYNC_STATE').at(-1);const buttons=()=>[...box.querySelectorAll('button')].map(b=>b.textContent);
+    const run=async reply=>{startReplies.push(reply);ui.action.click();await settle();return {ok:reply.ok};};
+    assert(box&&box.hidden,'Resolution box must start hidden');
+    let r=await run({ok:false,error:'This saved account belongs to a different Xbox account. Nothing was saved.',resolution:{code:'account-mismatch',options:['create-profile','confirm-replace'],profileLabel:'Main'}});
+    assert(!r.ok&&!box.hidden&&box.textContent.includes('different from the one saved as “Main”')&&box.textContent.includes('Nothing was saved'),'Mismatch explanation missing');
+    assert(buttons().join('|')==='Save as a separate account|Use “Main” for this account|Cancel','Mismatch choices changed: '+buttons().join('|'));
+    assert(!lastStart().confirmAccountReplace,'Replacement must never be sent without an explicit choice');
+    [...box.querySelectorAll('button')].find(b=>b.textContent==='Cancel').click();assert(box.hidden,'Cancel must hide choices');
+    const before=starts;await run({ok:false,error:'x',resolution:{code:'account-mismatch',options:['create-profile','confirm-replace'],profileLabel:'Main'}});
+    [...box.querySelectorAll('button')].find(b=>b.textContent.startsWith('Use “Main”')).click();await settle();
+    assert(starts===before+2&&lastStart().confirmAccountReplace===true&&lastStart().confirmed===true&&lastStart().profileId===main.profileId,'Replace must restart once, confirmed, for the same saved account');
+    await run({ok:true,scanToken:crypto.randomUUID(),profileId:main.profileId});assert(!lastStart().confirmAccountReplace,'Replacement confirmation must be single-use');
+    await run({ok:false,error:'x',resolution:{code:'account-mismatch',options:['create-profile','confirm-replace'],profileLabel:'Main'}});
+    [...box.querySelectorAll('button')].find(b=>b.textContent==='Save as a separate account').click();await new Promise(resolve=>setTimeout(resolve,0));
+    assert(lastStart().switchProfile===true&&lastStart().profileLabel===''&&!lastStart().profileId&&!lastStart().confirmAccountReplace,'Separate account must create a new profile without replacing');
+    ui.host.remove();profiles=[main,family];active=main;const multi=await mount('xbox');const mbox=multi.root.querySelector('[data-account-resolution]');
+    startReplies.push({ok:false,error:'x',resolution:{code:'matched-other-profile',options:['switch-profile'],matchedProfileId:family.profileId}});
+    wire(multi);multi.confirm.checked=true;multi.action.click();await settle();
+    assert(mbox.textContent.includes('already saved as “Family”'),'Matched profile name missing');
+    [...mbox.querySelectorAll('button')].find(b=>b.textContent==='Update “Family” instead').click();await settle();
+    assert(lastStart().profileId===family.profileId&&lastStart().switchProfile===true&&lastStart().confirmed===true,'Switch must target the matched saved account explicitly');
+    startReplies.push({ok:false,error:'x',resolution:{code:'ambiguous-multi-account',options:['select-profile']}});
+    multi.confirm.checked=true;multi.action.click();await settle();
+    assert(mbox.textContent.includes('More than one Xbox account is saved')&&[...mbox.querySelectorAll('button')].map(b=>b.textContent).join('|')==='Choose account|Cancel','Ambiguous destination must ask for a choice');
+    const n=starts;[...mbox.querySelectorAll('button')].find(b=>b.textContent==='Choose account').click();assert(starts===n&&!multi.root.querySelector('[data-profile-editor]').hidden,'Choose account must open selection without starting a scan');
+    multi.host.remove();
+    checks.push('Account resolution offers explicit, single-use choices for different-account and ambiguous outcomes; ordinary starts never send replacement');
+  }
   checks.push('Steam, Amazon Games and Audible explicit support flags still enable their diagnostic interface without changing account authority');
 } catch(error) { await originalFetch('/test-result',{method:'POST',body:JSON.stringify({checks,error:error.stack})});throw error; }
 await originalFetch('/test-result',{method:'POST',body:JSON.stringify({checks})});

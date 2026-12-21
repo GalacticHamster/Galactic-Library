@@ -60,6 +60,7 @@
       const generation=session.generation;
       if(!context.rememberedProfile&&!context.confirmed)throw new Error('Enter a profile label and confirm the signed-in account.');
       const result=await chrome.runtime.sendMessage({...request,...context,beginScan:true,...(timing?{diagnosticSentEpochMs:global.GalacticContentsPerformance.now()}: {})});
+      session.resolved?.(result);
       if(generation!==session.generation)throw new Error('Account selection changed. Confirm the account and start a fresh import.');
       if(result.ok){
         session.context={...context,confirmed:true,mode:result.forceFull?'full':context.mode,scanToken:result.scanToken,profileId:result.profileId};
@@ -118,7 +119,7 @@
     kindle:'Import your Kindle library. You can also discover the individual works included in your books.',
     'amazon-video':'Import your Amazon Video movies and TV titles.',
     'fandango-at-home':'Import your Fandango at Home movies and TV shows.',
-    kobo:'Import your Kobo books and audiobooks. Library presence alone does not confirm ownership.',
+    kobo:'Import your Kobo books and audiobooks.',
     manning:'Import downloadable ebooks from Your products.',
     fanatical:'Import supported products from completed Fanatical orders.',
     humble:'Direct Humble importing in Galactic Library is paused because Humble retired its legacy purchase API (/api/v1). Your existing Humble records are preserved. Install or open Humble Library to share new purchases.',
@@ -215,6 +216,38 @@
         ...(choice.value!=='__add__'&&lastProfileReply?.profiles?.some(p=>p.profileId===choice.value)?{profileId:choice.value}:{}),
         ...(remembered&&input.value.trim()===remembered.profileLabel&&!controls.querySelector('[data-profile-switch]').checked?{profileId:remembered.profileId,rememberedProfile:lastProfileReply?.reuseAllowed===true}:{})})};
       session.generation=0;session.status=panel.querySelector('[data-import-status]');
+      // Account resolution: shown only for affirmative different-account
+      // evidence or an ambiguous multi-account destination. Each choice is
+      // explicit, applies to the next start only, and nothing is saved until
+      // the restarted scan commits.
+      const resolutionBox=document.createElement('div');resolutionBox.dataset.accountResolution='';resolutionBox.hidden=true;resolutionBox.setAttribute('role','alert');resolutionBox.style.cssText='border:1px solid var(--gh-border);border-radius:6px;padding:8px;margin:8px 0';controls.append(resolutionBox);
+      let replaceOnce=false,lastAction=null;
+      const readContext=session.read;session.read=()=>({...readContext(),...(replaceOnce?{confirmAccountReplace:true}:{})});
+      const hideResolution=()=>{resolutionBox.hidden=true;resolutionBox.replaceChildren();};
+      const savedName=id=>lastProfileReply?.profiles?.find(p=>p.profileId===id)?.nickname||'Default account';
+      const confirmTarget=()=>{controls.querySelector('[data-profile-confirm]').checked=true;};
+      const restart=()=>{hideResolution();if(lastAction?.isConnected&&!lastAction.disabled)lastAction.click();};
+      const chooseProfile=id=>{choice.value=id;choice.dispatchEvent(new Event('change'));controls.querySelector('[data-profile-switch]').checked=id!==lastProfileReply?.profileId;confirmTarget();};
+      const showResolution=resolution=>{
+        const site=names[provider]??provider,current=resolution.profileLabel||lastProfileReply?.profileLabel||'Default account',options=new Set(resolution.options??[]);
+        const message=document.createElement('p'),actions=document.createElement('p');actions.className='actions';
+        const action=(label,run,help)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.addEventListener('click',run);actions.append(b,document.createTextNode(' '));if(help){const h=document.createElement('p');h.textContent=help;resolutionBox.append(h);}};
+        resolutionBox.replaceChildren(message);
+        if(resolution.code==='matched-other-profile'&&resolution.matchedProfileId){
+          message.textContent=`This ${site} account is already saved as “${savedName(resolution.matchedProfileId)}”. Nothing was saved.`;
+          action(`Update “${savedName(resolution.matchedProfileId)}” instead`,()=>{chooseProfile(resolution.matchedProfileId);restart();});
+        }else if(resolution.code==='account-mismatch'){
+          message.textContent=`The signed-in ${site} account is different from the one saved as “${current}”. Nothing was saved, and each saved account keeps its own items.`;
+          if(options.has('create-profile'))action('Save as a separate account',()=>{chooseProfile('__add__');input.value='';controls.querySelector('[data-profile-switch]').checked=true;confirmTarget();restart();});
+          if(options.has('confirm-replace'))action(`Use “${current}” for this account`,()=>{confirmTarget();replaceOnce=true;restart();},`Choose “Use “${current}”” only if this saved account should now follow the signed-in account. Items already saved there are kept.`);
+        }else{
+          message.textContent=`More than one ${site} account is saved. Choose which saved account is signed in, then start the update again. Nothing was saved.`;
+          action('Choose account',()=>{hideResolution();controls.querySelector('[data-profile-change]').click();});
+        }
+        action('Cancel',()=>{hideResolution();if(session.status)session.status.textContent='Cancelled. Nothing was saved.';});
+        resolutionBox.append(actions);resolutionBox.hidden=false;
+      };
+      session.resolved=result=>{replaceOnce=false;if(result?.ok)hideResolution();else if(result?.resolution)showResolution(result.resolution);};
       const invalidate=()=>{session.generation++;session.context=null;session.resume=null;};
       input.addEventListener('input',()=>{edited=true;automatic=false;remembered=null;invalidate();editor.hidden=false;summary.hidden=true;controls.querySelector('[data-profile-cancel]').hidden=!lastProfileReply?.profileId;controls.querySelector('[data-profile-confirm]').checked=false;controls.querySelector('[data-profile-confirm-label]').hidden=false;controls.querySelector('[data-profile-status]').textContent='Confirm the account you want to update.';});
       controls.querySelector('[data-profile-switch]').addEventListener('change',invalidate);
@@ -242,7 +275,7 @@
         catch{controls.querySelector('[data-profile-status]').textContent='Library saved. Reload this page to refresh the account controls.';}
       };
       sessions.set(provider,session);
-      shadow.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&(['full','incremental'].includes(button.dataset.mode)||button.hasAttribute('data-import-action'))){mode=button.dataset.mode??'full';invalidate();}},true);
+      shadow.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&(['full','incremental'].includes(button.dataset.mode)||button.hasAttribute('data-import-action'))){mode=button.dataset.mode??'full';lastAction=button;invalidate();}},true);
       const performanceApi=provider==='kobo'?global.GalacticContentsPerformance:null;
       const accountTiming=performanceApi?.trace(`lookup-${crypto.randomUUID().replace(/-/gu,'').slice(0,12)}-100`,'provider');
       if(accountTiming)accountTiming.providerPhase='account';

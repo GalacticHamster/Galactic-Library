@@ -202,7 +202,6 @@ test('Phase 1C compact delta responses shrink IPC payloads and match authoritati
   };
 
   applyAndCheck('saveOwnershipPolicy', await compact.saveOwnershipPolicy({ allOwned: true }));
-  applyAndCheck('saveKoboOwnershipAssumption', await compact.saveKoboOwnershipAssumption(koboProfileId, true));
   applyAndCheck('saveContentReview', await compact.saveContentReview(book.id, { entries: [{ series: 'Shadow Atlas', unitType: 'issue', number: '1', scope: 'full' }], statement: 'Verified', source: 'user-review' }));
   applyAndCheck('removeContentReview', await compact.removeContentReview(book.id));
   applyAndCheck('saveTitleAliases', await compact.saveTitleAliases(book.recordRef, ['Shadow Atlas Alias']));

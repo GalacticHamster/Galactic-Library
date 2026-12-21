@@ -2,7 +2,7 @@ import {validateComicCoverageMerges} from './comic-series-merges.js';
 import {validateComicCoverageNames} from './comic-series-names.js';
 import { BACKUP_FORMAT, BACKUP_VERSION } from './constants.js';
 import { validateDatabase } from './models.js';
-import { stripAccountBindingForBackup } from './account-binding.js';
+import { stripAccountBindingForBackup, stripConsoleFingerprintForBackup } from './account-binding.js';
 import { STORAGE_MESSAGE_TYPE, STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from './storage-protocol.js';
 import {validateComicCoverageStarts,validateComicCoverageTransitions} from './ui-preferences.js';
 
@@ -31,7 +31,6 @@ export const {
   beginChunkedRead, readChunkedSlice, closeChunkedRead,
   beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
   restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
-  saveKoboOwnershipAssumption,
   getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled,
   saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder,
   removeCompanionFeed,
@@ -90,12 +89,13 @@ export function exportBackupBlob() {
 export function createBackup(database, preferences) {
   const validated = validateDatabase(database);
   const sanitizedProfiles = Object.fromEntries(
-    Object.entries(validated.providerProfiles ?? {}).map(([id, profile]) => [
-      id,
-      profile.accountBinding
+    Object.entries(validated.providerProfiles ?? {}).map(([id, stored]) => {
+      // Never export a legacy unsalted console fingerprint or a keyed binding.
+      const profile = stripConsoleFingerprintForBackup(stored);
+      return [id, profile.accountBinding
         ? { ...profile, accountBinding: stripAccountBindingForBackup(profile.accountBinding) }
-        : profile,
-    ])
+        : profile];
+    })
   );
   const portable = { ...validated, providerProfiles: sanitizedProfiles };
   return {

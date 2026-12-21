@@ -42,7 +42,7 @@
       if (!response?.ok) throw new Error(response?.error ?? 'Kobo import did not complete.');
       completed=true;
       const ownership=response.ownership;
-      const ownershipNote=ownership?`${ownership.covered?' Ownership preference applied.':''}${ownership.review?` ${ownership.review} need ownership review.`:''}${ownership.subscriptions?` ${ownership.subscriptions} subscription item(s).`:''}`:'';
+      const ownershipNote=ownership?`${ownership.review?` ${ownership.review} need ownership review.`:''}${ownership.subscriptions?` ${ownership.subscriptions} subscription item(s).`:''}`:'';
       if(incomplete){
         const archiveIncomplete=snapshot.scopes.some(scope=>scope.id.includes('archive')&&!scope.complete);
         status.textContent=`Saved readable Kobo titles; ${archiveIncomplete?'Archive checking':'library checking'} was incomplete. Earlier records and ownership evidence were kept. Run Full rescan to recover unchecked sections; Quick update will also perform that recovery.${ownershipNote}`;

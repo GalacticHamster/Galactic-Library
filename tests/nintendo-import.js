@@ -1,3 +1,4 @@
+import {assertConsoleBound,assertConsoleBackupStripped,withoutConsoleBinding} from './console-binding-assert.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -68,11 +69,14 @@ export const nintendoImportTests=[
  ['Nintendo additive atomic imports preserve 137 records, stable IDs, omitted cards and backup bindings',async()=>{
    const {writer}=memory(),items=Array.from({length:137},(_,i)=>item('card-'+i));
    let d=await commit(writer,await begin(writer),items),refs=Object.values(d.providerItems).map(i=>i.recordRef).sort(),profile=d.providerProfiles[d.providers.nintendo.activeProfileId];
-   assert.equal(profile.sourceAccountFingerprint,fingerprint);assert.equal(d.providers.nintendo.recordCount,137);assert.equal(record(d,'card-0').metadata.isLending,false);
+   assertConsoleBound(profile,fingerprint);assert.equal(d.providers.nintendo.recordCount,137);assert.equal(record(d,'card-0').metadata.isLending,false);
    d=await commit(writer,await begin(writer),items);assert.deepEqual(Object.values(d.providerItems).map(i=>i.recordRef).sort(),refs);
    d=await commit(writer,await begin(writer),items.slice(0,115));assert.equal(Object.keys(d.providerItems).length,137);assert.equal(Object.keys(d.providerHistory).length,0);assert.equal(d.providers.nintendo.snapshotValidation.itemCount,115);
    d=await commit(writer,await begin(writer),[]);assert.equal(d.providers.nintendo.recordCount,137);assert.equal(d.providers.nintendo.snapshotValidation.itemCount,0);
-   const restored=parseBackup(createBackup(d));assert.deepEqual(restored,d);await writer.restoreDatabase(restored);assert.equal((await writer.getDatabase()).providerProfiles[profile.profileId].sourceAccountFingerprint,fingerprint);
+   const restored=parseBackup(createBackup(d));assertConsoleBackupStripped(restored.providerProfiles[profile.profileId]);assert.deepEqual(withoutConsoleBinding(restored),withoutConsoleBinding(d));assert(!JSON.stringify(createBackup(d)).includes(fingerprint));
+   await writer.restoreDatabase(restored);assertConsoleBackupStripped((await writer.getDatabase()).providerProfiles[profile.profileId]);
+   // Continuity after restore: the same signed-in account updates and rebinds without a prompt.
+   d=await commit(writer,await begin(writer),items);assertConsoleBound(d.providerProfiles[profile.profileId],fingerprint);assert.equal(Object.keys(d.providerItems).length,137);
  }],
  ['Nintendo guards reject missing bindings, wrong profiles/tabs, stale leases, incomplete pages and unscoped imports',async()=>{
    const {writer}=memory();await assert.rejects(writer.beginProviderScan('nintendo','A','full',false,1),/verified account/);
@@ -89,10 +93,11 @@ export const nintendoImportTests=[
    const {writer}=memory();let d=await commit(writer,await begin(writer,'A'),[item()]),a=record(d),aid=a.profileId;
    await assert.rejects(begin(writer,'B',otherFingerprint),/confirm switching/);
    d=await commit(writer,await begin(writer,'B',otherFingerprint,true),[item()],otherFingerprint);const b=Object.values(d.providerItems).find(i=>i.profileId!==aid);
-   assert.notEqual(a.id,b.id);assert.notEqual(a.recordRef,b.recordRef);assert.equal(d.providerProfiles[aid].sourceAccountFingerprint,fingerprint);assert.equal(Object.keys(d.providerItems).length,2);
-   d=await writer.selectProviderProfile(aid,b.profileId,true);assert.equal(d.providers.nintendo.activeProfileId,aid);assert.deepEqual(parseBackup(createBackup(d)),d);
+   assert.notEqual(a.id,b.id);assert.notEqual(a.recordRef,b.recordRef);assertConsoleBound(d.providerProfiles[aid],fingerprint);assert.notEqual(d.providerProfiles[aid].accountBinding.hmac,d.providerProfiles[b.profileId].accountBinding.hmac);assert.equal(Object.keys(d.providerItems).length,2);
+   d=await writer.selectProviderProfile(aid,b.profileId,true);assert.equal(d.providers.nintendo.activeProfileId,aid);assert.deepEqual(withoutConsoleBinding(parseBackup(createBackup(d))),withoutConsoleBinding(d));
    const invalid=structuredClone(d);invalid.providerProfiles[aid].sourceAccountFingerprint='private-account-id';assert.throws(()=>validateDatabase(invalid),/account binding/);
-   const duplicate=structuredClone(d);duplicate.providerProfiles[b.profileId].sourceAccountFingerprint=fingerprint;assert.throws(()=>validateDatabase(duplicate),/Duplicate Nintendo account binding/);
+   const duplicate=structuredClone(d);duplicate.providerProfiles[b.profileId].accountBinding=structuredClone(d.providerProfiles[aid].accountBinding);assert.throws(()=>validateDatabase(duplicate),/Duplicate provider account binding/);
+   const legacy=structuredClone(d);for(const id of [aid,b.profileId]){delete legacy.providerProfiles[id].accountBinding;legacy.providerProfiles[id].sourceAccountFingerprint=fingerprint;}assert.throws(()=>validateDatabase(legacy),/Duplicate Nintendo account binding/);
  }],
  ['Nintendo unknown product scope stays unknown and user access corrections survive reimports and backup restore',async()=>{
    const {writer}=memory();const items=[item(),{...item('unreleased'),ownership:'unknown',metadata:{...item('unreleased').metadata,hasReleasedApplication:false}}];
@@ -135,7 +140,20 @@ export const nintendoImportTests=[
    assert.equal((await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'nintendo',items,snapshot:snapshot(items)},sender)).ok,false);
    const scan=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'nintendo',beginScan:true,confirmed:true,profileLabel:'Personal',mode:'full',sourceAccountFingerprint:fingerprint},sender);assert(scan.ok,scan.error);
    const result=await dispatch({type:'COMMIT_PROVIDER_SCAN',provider:'nintendo',items,snapshot:snapshot(items),scanToken:scan.scanToken,sourceAccountFingerprint:fingerprint,mode:'full'},sender);assert(result.ok,result.error);assert.equal(result.gameCount,1);
-   const d=await pageA.getDatabase();assert.equal(record(d).metadata.cardId,'card-a');assert.equal(d.providerProfiles[d.providers.nintendo.activeProfileId].sourceAccountFingerprint,fingerprint);
+   const d=await pageA.getDatabase();assert.equal(record(d).metadata.cardId,'card-a');assertConsoleBound(d.providerProfiles[d.providers.nintendo.activeProfileId],fingerprint);
+   // Affirmative different-account evidence returns a user-resolvable outcome without identifiers.
+   const other='c'.repeat(64),mismatch=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'nintendo',beginScan:true,confirmed:true,profileLabel:'Personal',mode:'full',sourceAccountFingerprint:other},sender);
+   assert.equal(mismatch.ok,false);assert.deepEqual(mismatch.resolution,{code:'account-mismatch',options:['create-profile','confirm-replace'],profileLabel:'Personal'});
+   assert(!JSON.stringify(mismatch).includes(other)&&!JSON.stringify(mismatch).includes(fingerprint));
+   // An unconfirmed page cannot carry the replacement flag through.
+   assert.equal((await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'nintendo',beginScan:true,rememberedProfile:true,profileId:d.providers.nintendo.activeProfileId,mode:'full',confirmAccountReplace:true,sourceAccountFingerprint:other},sender)).ok,false);
+   // Explicit replacement: the saved account follows the signed-in account; its saved items are kept.
+   const replace=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'nintendo',beginScan:true,confirmed:true,profileLabel:'Personal',mode:'full',confirmAccountReplace:true,sourceAccountFingerprint:other},sender);assert(replace.ok,replace.error);
+   const otherItems=[item('card-b')],replaced=await dispatch({type:'COMMIT_PROVIDER_SCAN',provider:'nintendo',items:otherItems,snapshot:snapshot(otherItems),scanToken:replace.scanToken,sourceAccountFingerprint:other,mode:'full'},sender);assert(replaced.ok,replaced.error);
+   const after=await pageA.getDatabase(),bound=after.providerProfiles[after.providers.nintendo.activeProfileId];assertConsoleBound(bound,other);assert.notEqual(bound.accountBinding.hmac,d.providerProfiles[bound.profileId].accountBinding.hmac);
+   assert.equal(Object.keys(after.providerItems).length,2);
+   // The replacement confirmation is single-use: the original account is now the different one.
+   const stale=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'nintendo',beginScan:true,confirmed:true,profileLabel:'Personal',mode:'full',sourceAccountFingerprint:fingerprint},sender);assert.equal(stale.resolution?.code,'account-mismatch');
  })],
   ['Nintendo capture emits live progress events with loaded count, total, and completion status',async()=>{
     const h=captureHarness();

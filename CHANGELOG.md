@@ -1,5 +1,11 @@
 # Release notes
 
+## Unreleased
+
+- **Different console accounts:** When Nintendo, PlayStation or Xbox shows a signed-in account that clearly differs from the saved account, the provider panel now explains that nothing was saved and offers to update the matching saved account, save a separate account, use the saved account for the signed-in account, or cancel. Previously the replace option could not be selected. Missing account information still never blocks an ordinary update.
+- **Console account privacy:** Saved console accounts no longer store an unsalted account hash. After the update, each is replaced once by an installation-specific keyed code that is excluded from backups, views and companion messages. Older backups are converted on restore; the first update after restoring a current backup re-establishes the code automatically.
+- **Kobo:** Removed the obsolete **Ownership preference** control. Library books have been owned by default since Phase 2C; a previously saved preference is kept for backup compatibility and has no effect. Kobo panel and guide text no longer say library presence does not confirm ownership.
+
 ## 1.2.0
 
 - **Restart idempotence (defect in 1.1.0):** After a Chrome service-worker restart, a companion purchase import treated every unchanged saved record as changed and rewrote it, because Chrome returns stored objects with sorted keys and records were compared as serialized text. Unchanged imports after a restart now report every record as unchanged and save nothing. Re-importing the same purchase evidence file after a restart no longer adds a duplicate proposal. Genuine changes are still detected. Firefox was not affected.

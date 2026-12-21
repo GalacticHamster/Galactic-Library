@@ -107,7 +107,7 @@ export const providerFullStartTests=[
    const s=await begin(h,p);await assert.rejects(h.writer.commitProviderScan(p,[value(p)],{syncMode:'full'},snapshot(p,[value(p)]),s.scanToken,1,false,'b'.repeat(64)),/account changed/);assert.equal(h.counts.databaseWrites,0);
  }]),
  ['full admission: unbound console and account switch are genuine mutations, not eligible repeated starts',async()=>{
-   const db=library('xbox',[]),id=db.providers.xbox.activeProfileId;delete db.providerProfiles[id].sourceAccountFingerprint;
+   const db=library('xbox',[]),id=db.providers.xbox.activeProfileId;delete db.providerProfiles[id].accountBinding;
    const h=performanceWriter(db);await h.writer.getQueryDatabase();await begin(h,'xbox');assert.equal(h.counts.databaseWrites,1);
    const other=library('epic'),profile=newProviderProfile('epic','Other');profile.state={connected:true,fullSyncAt:oldObservation};other.providerProfiles[profile.profileId]=profile;
    const switched=performanceWriter(other);await switched.writer.getQueryDatabase();const before=switched.counts.databaseWrites;await assert.rejects(switched.writer.beginProviderScan('epic','Other','full',false,1),/confirm switching/);

@@ -231,7 +231,6 @@ test('F-P1-02 differential validation: certified-base mutations match full-valid
 
   // Non-catalog delta-validated mutations: 0 read_validation, 0 persist_validation!
   await runBoth('saveOwnershipPolicy', [{ allOwned: true }], { expectReadVal: 0, expectPersistVal: 0 });
-  await runBoth('saveKoboOwnershipAssumption', [koboProfileId, true], { expectReadVal: 0, expectPersistVal: 0 });
   await runBoth('saveContentReview', [bookItem.id, { entries: [{ series: 'Shadow Atlas', unitType: 'issue', number: '1', scope: 'full' }], statement: 'Verified', source: 'user-review' }], { expectReadVal: 0, expectPersistVal: 0 });
   await runBoth('removeContentReview', [bookItem.id], { expectReadVal: 0, expectPersistVal: 0 });
   await runBoth('saveReadingState', [koboItem.recordRef, { status: 'reading', progress: 40, downloaded: true, access: 'accessible' }, null], { expectReadVal: 0, expectPersistVal: 0 });

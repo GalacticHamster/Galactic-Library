@@ -5,7 +5,7 @@ import {memory} from './final-gl-features.js';
 import {snapshotFixture} from './storage.js';
 import {createBackup,parseBackup} from '../src/lib/storage.js';
 import {koboObservationChanged,preserveKoboObservation} from '../src/lib/kobo-observations.js';
-import {normalizeProviderItem} from '../src/lib/models.js';
+import {normalizeProviderItem,validateDatabase} from '../src/lib/models.js';
 import {libraryCategoryEvidence} from '../src/lib/genre-hints.js';
 import {effectiveOwnershipRecord} from '../src/lib/ownership.js';
 import {matchItems} from '../src/lib/matcher.js';
@@ -42,7 +42,9 @@ export const koboWorkflowTests=[
    const {writer}=memory({cacheQuerySnapshots:true}),items=[item(1),item(2,{ownershipBasis:'conflicting-evidence'}),{...item(3,{ownershipBasis:'kobo-plus-subscription'}),ownership:'subscription'}];
    let db=await writer.replaceProviderItems('kobo',items,{profileLabel:'Personal',fullSyncAt:'2026-10-01'},snapshotFixture('kobo',items));const id=db.providers.kobo.activeProfileId;
    for(const enabled of [false,true]){
-     db=await writer.saveKoboOwnershipAssumption(id,enabled);const before=structuredClone(db.providerItems);
+     // The historical preference may still be present in saved data or backups; it is inert.
+     const legacy=structuredClone(db);if(enabled)legacy.providerProfiles[id].assumeUnconfirmedOwned=true;else delete legacy.providerProfiles[id].assumeUnconfirmedOwned;
+     await writer.restoreDatabase(legacy);db=await writer.getDatabase();const before=structuredClone(db.providerItems);
      const scan=await writer.beginProviderScan('kobo','Personal','incremental',false,1,id,true);
      const result=await writer.commitProviderScan('kobo',items,{syncMode:'incremental'},null,scan.scanToken,1,true);
      assert.deepEqual(result.scanResult.ownership,{unconfirmed:1,covered:0,review:1,subscriptions:1});assert.deepEqual(result.database.providerItems,before);
@@ -65,12 +67,13 @@ export const koboWorkflowTests=[
    const result=recoverKoboActionTitles(current,reference);assert.equal(result.changes.length,1);assert.equal(result.database.providerItems[records[0].id].title,reference.providerItems[records[0].id].title);assert.deepEqual(result.database.providerItems[records[0].id].metadata.authors,['Writer']);assert.equal(result.database.providerItems[records[1].id].title,'Read Now: Uncorroborated');
    reference.providerItems[records[0].id].recordRef=crypto.randomUUID();assert.equal(recoverKoboActionTitles(current,reference).changes.length,0);
  }],
- ['Kobo opt-in account assumption affects only unconfirmed access and survives imports, rename and backup restore',async()=>{
+ ['Kobo legacy assume-owned preference is inert, has no control, and survives imports, rename and backup restore',async()=>{
    const {writer}=memory();let db=await writer.mergeProviderItems('kobo',[item(1),{...item(2,{ownershipBasis:'kobo-plus-subscription'}),ownership:'subscription'},item(3,{ownershipBasis:'conflicting-evidence'}),item(4,{ownershipBasis:'not-purchased'}),item(5,{ownershipBasis:'free-availability'}),{...item(6,{ownershipBasis:'free-claim'}),ownership:'claimed'},{...item(7,{ownershipBasis:'borrowed'}),ownership:'borrowed'},{...item(8,{ownershipBasis:'rental'}),ownership:'rental'},item(9,{ownershipBasis:'kobo-plus-availability'})],{profileLabel:'Personal'});
    const original=structuredClone(db.providerItems),id=db.providers.kobo.activeProfileId;
    // Presumption of Ownership: library-presence-only (item 1) is Owned by default without opt-in;
    // kobo-plus-availability (item 9) and explicit non-ownership stay non-Owned even with legacy opt-in.
-   db=await writer.saveKoboOwnershipAssumption(id,true);assert.deepEqual(db.providerItems,original);
+   assert.equal(writer.saveKoboOwnershipAssumption,undefined,'The obsolete Kobo preference control has no storage operation');
+   {const legacy=structuredClone(db);legacy.providerProfiles[id].assumeUnconfirmedOwned=true;await writer.restoreDatabase(legacy);db=await writer.getDatabase();}assert.deepEqual(db.providerItems,original);assert.equal(db.providerProfiles[id].assumeUnconfirmedOwned,true);
    for(const r of Object.values(db.providerItems))assert.equal(effectiveOwnershipRecord(r,db).ownership,r.providerItemId==='1'?'owned':r.ownership);
    const libraryBook=Object.values(db.providerItems).find(r=>r.providerItemId==='1');
    const plusAvail=Object.values(db.providerItems).find(r=>r.providerItemId==='9');
@@ -80,8 +83,8 @@ export const koboWorkflowTests=[
    const reviewed=structuredClone(db);reviewed.ownershipReviews[libraryBook.recordRef]={ownership:'unknown',source:'manual-confirmation',confirmedAt:'2026-10-01',expiresAt:null};assert.equal(effectiveOwnershipRecord(libraryBook,reviewed).ownership,'unknown');
    db=await writer.mergeProviderItems('kobo',[item(1)]);db=await writer.renameProviderProfile(id,'Renamed');db=parseBackup(createBackup(db));assert(db.providerProfiles[id].assumeUnconfirmedOwned);assert.equal(effectiveOwnershipRecord(db.providerItems[libraryBook.id],db).ownership,'owned');
    db=await writer.mergeProviderItems('kobo',[item(1)],{profileLabel:'Other'});const other=Object.values(db.providerItems).find(r=>r.profileId!==id);assert.equal(effectiveOwnershipRecord(other,db).ownership,'owned');
-   db=await writer.saveKoboOwnershipAssumption(id,false);assert.equal(effectiveOwnershipRecord(db.providerItems[libraryBook.id],db).ownership,'owned');
-   await assert.rejects(writer.saveKoboOwnershipAssumption(id,'yes'),/valid ownership preference/);
+   {const cleared=structuredClone(db);delete cleared.providerProfiles[id].assumeUnconfirmedOwned;assert.equal(effectiveOwnershipRecord(cleared.providerItems[libraryBook.id],cleared).ownership,'owned');}
+   {const bad=structuredClone(db);bad.providerProfiles[id].assumeUnconfirmedOwned='yes';assert.throws(()=>validateDatabase(bad),/Kobo account ownership preference/);}
  }],
  ['Kobo 24-card quick observations preserve 137 records and two unchanged scans report zero changes',async()=>{
    const {writer}=memory(),items=Array.from({length:137},(_,n)=>item(n));

@@ -518,3 +518,93 @@ export async function clearProfileBinding(logicalStorage, { profileId, expectedR
     }
   );
 }
+
+/**
+ * Console account binding (Nintendo, PlayStation, Xbox).
+ *
+ * Console pages compute a deterministic SHA-256 account fingerprint in the page
+ * context. Earlier releases stored that unsalted value on the profile as
+ * `sourceAccountFingerprint`, which made backups linkable across installations.
+ * The current model stores only a keyed value:
+ *   accountBinding = { status: 'verified', strength: 'legacy-console',
+ *                      hmac: HMAC(installSecret, provider, fingerprint), secretId }
+ * The raw fingerprint stays transient (page message -> worker) and is never persisted.
+ * Scan leases, observation completions and overlays carry the keyed value.
+ */
+export const CONSOLE_BINDING_PROVIDERS = Object.freeze(['nintendo', 'playstation', 'xbox']);
+
+export function isConsoleFingerprint(value) {
+  return typeof value === 'string' && HEX64.test(value);
+}
+
+/** The persisted value that scan leases and observation entries must match, or null. */
+export function consoleBindingKey(profile) {
+  const binding = profile?.accountBinding;
+  if (binding?.status === 'verified' && binding.strength === 'legacy-console' && binding.hmac) return binding.hmac;
+  return isConsoleFingerprint(profile?.sourceAccountFingerprint) ? profile.sourceAccountFingerprint : null;
+}
+
+export async function consoleAccountKey(secret, provider, fingerprint) {
+  if (!CONSOLE_BINDING_PROVIDERS.includes(provider) || !isConsoleFingerprint(fingerprint) || !isValidInstallSecretRecord(secret)) {
+    throw new Error('A valid console account fingerprint and install secret are required.');
+  }
+  return computeAccountHmac(secret.secretHex, provider, fingerprint);
+}
+
+/**
+ * How a saved console profile relates to the signed-in account:
+ * - 'match': affirmative evidence of the same account.
+ * - 'different': affirmative evidence of another account.
+ * - 'unknown': no usable evidence (never bound, restored from a backup, or
+ *   bound under an install secret that no longer exists). Presumption of
+ *   Account Continuity applies; unknown is never treated as different.
+ */
+export function consoleAccountRelation(profile, secret, fingerprint, key) {
+  if (isConsoleFingerprint(profile?.sourceAccountFingerprint)) return profile.sourceAccountFingerprint === fingerprint ? 'match' : 'different';
+  const binding = profile?.accountBinding;
+  if (binding?.status === 'verified' && binding.strength === 'legacy-console' && isValidInstallSecretRecord(secret) && binding.secretId === secret.secretId) {
+    return binding.hmac === key ? 'match' : 'different';
+  }
+  return 'unknown';
+}
+
+export function consoleVerifiedBinding(secret, key, now = new Date().toISOString()) {
+  return validateAccountBinding({
+    version: ACCOUNT_BINDING_VERSION,
+    hmac: key,
+    secretId: secret.secretId,
+    status: 'verified',
+    strength: 'legacy-console',
+    boundAt: date(now, 'Account binding date'),
+  });
+}
+
+/**
+ * Replace stored legacy unsalted console fingerprints with keyed bindings.
+ * Mutates `profiles` in place and returns the number of migrated profiles.
+ * The caller persists the result in one database write after the install
+ * secret has been persisted; an interrupted run leaves the legacy value, which
+ * is migrated again on the next attempt with the same secret.
+ */
+export async function migrateConsoleFingerprints(profiles, secret, now = new Date().toISOString()) {
+  let migrated = 0;
+  for (const profile of Object.values(profiles ?? {})) {
+    if (!CONSOLE_BINDING_PROVIDERS.includes(profile?.provider) || !isConsoleFingerprint(profile.sourceAccountFingerprint)) continue;
+    const key = await consoleAccountKey(secret, profile.provider, profile.sourceAccountFingerprint);
+    const boundAt = profile.accountBinding?.boundAt ?? now;
+    profile.accountBinding = consoleVerifiedBinding(secret, key, boundAt);
+    delete profile.sourceAccountFingerprint;
+    migrated++;
+  }
+  return migrated;
+}
+
+/** Backup form of a console profile: no raw fingerprint, no keyed value. */
+export function stripConsoleFingerprintForBackup(profile) {
+  if (!isConsoleFingerprint(profile?.sourceAccountFingerprint)) return profile;
+  const { sourceAccountFingerprint: _legacy, ...rest } = profile;
+  return {
+    ...rest,
+    accountBinding: { version: ACCOUNT_BINDING_VERSION, hmac: null, secretId: null, status: 'needs-reverify', strength: 'legacy-console', boundAt: profile.accountBinding?.boundAt ?? null },
+  };
+}

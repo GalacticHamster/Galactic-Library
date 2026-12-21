@@ -24,7 +24,7 @@ import {combinedProviderStates} from '../lib/profile-management.js';
 import {createProvidersView} from './providers-view.js';
 import {PROVIDERS} from '../lib/constants.js';
 import {renderOnboarding} from './onboarding.js';
-import {selectProviderProfile,renameProviderProfile,previewProviderProfileRemoval,removeProviderProfile,resetProviderProfileBaseline,saveKoboOwnershipAssumption} from '../lib/storage.js';
+import {selectProviderProfile,renameProviderProfile,previewProviderProfileRemoval,removeProviderProfile,resetProviderProfileBaseline} from '../lib/storage.js';
 import {createContentsWorkspace} from './contents-workspace.js';
 import {createContentsScanProgress} from './contents-scan-progress.js';
 import {bindPerformanceDiagnostics} from './performance-diagnostics.js';
@@ -189,7 +189,7 @@ const contentsWorkspace=createContentsWorkspace({projection:browseProjection,res
   return root;
 }});
 document.querySelector('#contents-collections-slot').append(contentsWorkspace.element);
-const providerAccountsView=createProvidersView({saveKoboOwnershipAssumption:async(profileId,enabled)=>applyMutationDelta(database,await compactStorage.saveKoboOwnershipAssumption(profileId,enabled)),select:selectProviderProfile,rename:renameProviderProfile,preview:previewProviderProfileRemoval,remove:removeProviderProfile,reset:resetProviderProfileBaseline,openProvider:openProviderPage,onDatabase:next=>{database=next;render();}});
+const providerAccountsView=createProvidersView({select:selectProviderProfile,rename:renameProviderProfile,preview:previewProviderProfileRemoval,remove:removeProviderProfile,reset:resetProviderProfileBaseline,openProvider:openProviderPage,onDatabase:next=>{database=next;render();}});
 document.querySelector('#provider-accounts-slot').append(providerAccountsView.element);
 let ownershipPolicySaving=false;
 async function changeOwnershipPolicy(patch) {

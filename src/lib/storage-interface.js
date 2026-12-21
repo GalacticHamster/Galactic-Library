@@ -108,7 +108,7 @@ export const STORAGE_OPERATION_MATRIX = Object.freeze({
 
   // Policy & auxiliary settings (13)
   saveOwnershipPolicy: Object.freeze({ category: 'settings-auxiliary', stores: ['settings', 'meta'], mode: 'write' }),
-  saveKoboOwnershipAssumption: Object.freeze({ category: 'logical-store', stores: ['accounts'], mode: 'write' }),
+  migrateConsoleAccountBindings: Object.freeze({ category: 'logical-store', stores: ['accounts', 'meta'], mode: 'write' }),
   getUiPreferences: Object.freeze({ category: 'settings-auxiliary', stores: ['settings'], mode: 'read' }),
   saveUiPreferences: Object.freeze({ category: 'settings-auxiliary', stores: ['settings'], mode: 'write' }),
   getShowEnrichmentActions: Object.freeze({ category: 'settings-auxiliary', stores: ['settings'], mode: 'read' }),

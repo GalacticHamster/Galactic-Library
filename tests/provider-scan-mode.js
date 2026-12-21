@@ -5,11 +5,11 @@ import {providerScanMode} from '../src/lib/provider-scan-mode.js';
 import {createStorageWriter} from '../src/background/storage-writer.js';
 import {createEmptyDatabase} from '../src/lib/models.js';
 import {withWorker} from './storage.js';
-import {providerSyncLibrary as library,providerSyncValue as value,providerSyncSnapshot as snapshot,consoleProvider,fingerprint} from './provider-sync-fixture.js';
+import {providerSyncLibrary as library,providerSyncValue as value,providerSyncSnapshot as snapshot,consoleProvider,fingerprint,fixtureSecretState} from './provider-sync-fixture.js';
 const fullOnly=p=>['epic','manning'].includes(p);
 const known=p=>p==='humble'?{knownPurchaseIds:['purchase-1']}:p==='fanatical'?{knownOrderFingerprints:['b'.repeat(64)]}:{};
 function memory(db=createEmptyDatabase()){
- const stored={galacticLibraryDatabase:structuredClone(db)};
+ const stored={galacticLibraryDatabase:structuredClone(db),...structuredClone(fixtureSecretState)};
  const writer=createStorageWriter({get:async defaults=>structuredClone({...defaults,...stored}),set:async patch=>Object.assign(stored,structuredClone(patch))});return {writer,stored};
 }
 const begin=(w,p,label='Personal',mode='incremental',switching=false)=>w.beginProviderScan(p,label,mode,switching,1,null,false,consoleProvider(p)?fingerprint:null);

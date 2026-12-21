@@ -111,13 +111,10 @@ try{
   assert(!shadow.querySelector('[data-profile-confirm-label]').hidden,'Multi-account ambiguity auto-confirmed.');const choice=shadow.querySelector('[data-profile-choice]');choice.value=profileId;choice.dispatchEvent(new Event('change'));shadow.querySelector('[data-mode="incremental"]').click();await wait(()=>!shadow.querySelector('.status').dataset.busy);assert(shadow.querySelector('.status').textContent.includes('confirm'),'Unconfirmed multi-account scan succeeded.');
   shadow.querySelector('[data-profile-confirm]').checked=true;shadow.querySelector('[data-profile-switch]').checked=true;shadow.querySelector('[data-mode="incremental"]').click();await wait(()=>completed===3);assert(db.providers.kobo.activeProfileId===profileId&&Object.keys(db.providerItems).length===138,'Confirmed profile switch lost account isolation.');
   checks.push('Stale automatic profile reuse is rejected; multiple saved accounts require explicit selection, confirmation and switch');
-  const view=createProvidersView({saveKoboOwnershipAssumption:(...args)=>writer.saveKoboOwnershipAssumption(...args),onDatabase:next=>{db=next;view.update(next);}});document.body.append(view.element);view.update(db);
+  const view=createProvidersView({onDatabase:next=>{db=next;view.update(next);}});document.body.append(view.element);view.update(db);
   const account=view.element.querySelector('[data-account="'+profileId+'"]');account.closest('details').open=true;account.querySelector('details').open=true;
-  [...account.querySelectorAll('button')].find(b=>b.textContent==='Ownership preference').click();const dialog=view.element.querySelector('dialog'),checkbox=dialog.querySelector('[data-kobo-assume-owned]');assert(!checkbox.checked,'Ownership assumption defaulted to true.');checkbox.checked=true;[...dialog.querySelectorAll('button')].find(b=>b.textContent==='Save preference').click();await wait(()=>db.providerProfiles[profileId].assumeUnconfirmedOwned);
-  const record=Object.values(db.providerItems).find(r=>r.profileId===profileId);assert(record.ownership==='unknown'&&effectiveOwnershipRecord(record,db).ownership==='owned','Preference overwrote source evidence or failed to affect display.');
-  await wait(()=>!shadow.querySelector('.status').dataset.busy);shadow.querySelector('[data-profile-confirm]').checked=true;
-  shadow.querySelector('[data-mode="incremental"]').click();await wait(()=>completed===4);
-  assert(shadow.querySelector('.status').textContent.includes('Ownership preference applied')&&!shadow.querySelector('.status').textContent.includes('need ownership review'),'Covered items were incorrectly reported as needing review.');
-  checks.push('Kobo account ownership preference is explicitly opt-in and changes effective access without rewriting source evidence');
+  assert(![...account.querySelectorAll('button')].some(b=>b.textContent==='Ownership preference')&&!view.element.querySelector('[data-kobo-assume-owned]'),'Obsolete Kobo ownership preference control is still shown.');
+  const record=Object.values(db.providerItems).find(r=>r.profileId===profileId);assert(effectiveOwnershipRecord(record,db).ownership==='owned','Kobo library presence is not Owned by default.');
+  checks.push('Kobo library presence is Owned by default and the obsolete ownership preference control is absent');
 }catch(error){checks.push('FAILED: '+error.message);await originalFetch('/test-result',{method:'POST',body:JSON.stringify({checks,error:error.stack})});throw error;}
 await originalFetch('/test-result',{method:'POST',body:JSON.stringify({checks})});

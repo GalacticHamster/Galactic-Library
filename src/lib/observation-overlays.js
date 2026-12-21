@@ -1,6 +1,7 @@
 import {PROVIDERS} from './constants.js';
 import {validateProviderStates} from './provider-state.js';
 import {equalDatabaseData} from './data-equality.js';
+import {consoleBindingKey} from './account-binding.js';
 
 // Closed observation payload, committed inside Stage 2's single-value envelope.
 export const OBSERVATION_KEY='galacticLibraryObservations';
@@ -41,7 +42,7 @@ export function validateObservationOverlay(base,digest,head,packet){
   exact(entry,['provider','profileId','attemptRef','mode','scope','sourceAccountFingerprint','supersededStatusAttempts','state','observations']);
   const {provider,profileId,mode,scope,state,observations}=entry,p=base.providerProfiles[profileId];
   if(!PROVIDERS.includes(provider)||!p||p.provider!==provider||profiles.has(provider)||base.providers[provider]?.activeProfileId!==profileId||!p.state.connected||!p.state.fullSyncAt||!uuid.test(entry.attemptRef)||!['full','incremental'].includes(mode)||!['complete','subset'].includes(scope))fail();profiles.add(provider);
-  if(entry.sourceAccountFingerprint!==(p.sourceAccountFingerprint??null)||consoles.has(provider)&&!hash.test(entry.sourceAccountFingerprint))fail();
+  if(entry.sourceAccountFingerprint!==consoleBindingKey(p)||consoles.has(provider)&&!hash.test(entry.sourceAccountFingerprint))fail();
   if(!Array.isArray(entry.supersededStatusAttempts)||entry.supersededStatusAttempts.length>3||new Set(entry.supersededStatusAttempts).size!==entry.supersededStatusAttempts.length||entry.supersededStatusAttempts.some(ref=>!uuid.test(ref)))fail();
   const validated=validateProviderStates({[provider]:state})[provider];if(!equalDatabaseData(validated,state))fail();
   for(const [key,value]of Object.entries(state))if(!['lastSync','quickSyncAt','fullSyncAt','lastError','syncMode','syncHealth','snapshotValidation'].includes(key)&&!equalDatabaseData(value,p.state[key]))fail();

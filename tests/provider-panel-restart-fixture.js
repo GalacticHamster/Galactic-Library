@@ -9,7 +9,7 @@ const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await 
 let sharedSource,contentSource;
 async function harness(provider){
  sharedSource??=await (await fetch('/src/providers/floating-panel.js')).text();
- const db=F.providerSyncLibrary(provider),values={galacticLibraryDatabase:db};
+ const db=F.providerSyncLibrary(provider),values={galacticLibraryDatabase:db,...structuredClone(F.fixtureSecretState)};
  const writer=createStorageWriter({get:async defaults=>structuredClone({...defaults,...values}),set:async patch=>Object.assign(values,structuredClone(patch))});
  let state=null;const messages=[],visits=[],frames=[];
  const chrome={runtime:{sendMessage:async request=>{

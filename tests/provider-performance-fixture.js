@@ -3,6 +3,7 @@ import {newProviderProfile} from '../src/lib/provider-profiles.js';
 import {createStorageWriter} from '../src/background/storage-writer.js';
 import {createQueryDiagnostics} from '../src/lib/query-diagnostics.js';
 import {snapshotFixture} from './storage.js';
+import {fixtureSecretState} from './provider-sync-fixture.js';
 
 export function syntheticProviderLibrary(size){
   const db=createEmptyDatabase(),profiles={};
@@ -29,7 +30,7 @@ export function syntheticProviderLibrary(size){
 }
 
 export function performanceWriter(database,{cache=true,stored:existing=null,beforeGet=()=>{},beforeSet=()=>{},afterSet=()=>{},beforeRemove=()=>{},writerFactory=createStorageWriter,certificateArea=null}={}){
-  const stored=existing??{galacticLibraryDatabase:structuredClone(database)},counts={databaseReads:0,databaseWrites:0,bytesWritten:0,metadataWrites:0,metadataBytes:0},journal=createQueryDiagnostics({limit:192});
+  const stored=existing??{galacticLibraryDatabase:structuredClone(database),...structuredClone(fixtureSecretState)},counts={databaseReads:0,databaseWrites:0,bytesWritten:0,metadataWrites:0,metadataBytes:0},journal=createQueryDiagnostics({limit:192});
   const area={
     async get(defaults){await beforeGet(defaults);if(Object.hasOwn(defaults,'galacticLibraryDatabase'))counts.databaseReads++;return structuredClone(Object.fromEntries(Object.entries(defaults).map(([key,value])=>[key,Object.hasOwn(stored,key)?stored[key]:value])));},
     async set(updates){await beforeSet(updates);if(updates.galacticLibraryDatabase){counts.databaseWrites++;counts.bytesWritten+=Buffer.byteLength(JSON.stringify(updates.galacticLibraryDatabase));}else{counts.metadataWrites++;counts.metadataBytes+=Buffer.byteLength(JSON.stringify(updates));}Object.assign(stored,structuredClone(updates));await afterSet(updates);},

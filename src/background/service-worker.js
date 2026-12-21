@@ -73,6 +73,10 @@ workerLifecycle = createWorkerLifecycleDiagnostics({ area: chrome.storage.sessio
 const observesPrivateChanges = chrome.runtime.getURL('').startsWith('moz-extension://') || typeof chrome.storage.onChanged?.addListener === 'function';
 const certificateArea = createPersistentCertificateArea(globalThis.indexedDB) ?? chrome.storage.session;
 const storageWriter = createStorageWriter(privateArea, storageReady, { onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), cacheRefreshPreflight: observesPrivateChanges, cacheQuerySnapshots: observesPrivateChanges, observationCompletions: observesPrivateChanges, diagnostics: queryDiagnostics, certificateArea, importSessionArea: chrome.storage.session });
+// One-time keyed migration of legacy unsalted console fingerprints, queued in
+// the writer after an extension update and retried at browser startup until it
+// records success (a small flag read afterwards).
+const migrateConsoleBindings = () => storageReady.then(() => storageWriter.execute('migrateConsoleAccountBindings')).catch(() => { });
 const appearanceService = createAppearanceService(privateArea, storageWriter, chrome.runtime, storageReady);
 globalThis.GalacticHamsterTheme.register(appearanceService, chrome.runtime);
 const purchaseHandoff = createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: storageWriter }); purchaseHandoff.register();
@@ -108,6 +112,14 @@ function providerTiming(request) {
   if (hasSenderTime) timing.events.push({ stage: 'handler_delay', attempt: 0, startMs: 0, durationMs: entered - sent });
   return timing;
 }
+// User-resolvable account outcomes carry only their code, options and saved
+// profile references; never account identifiers or keyed values.
+const ACCOUNT_RESOLUTION_CODES = new Set(['account-mismatch', 'matched-other-profile', 'ambiguous-multi-account', 'needs-reverify']);
+function accountResolution(error) {
+  if (error?.userResolvable !== true || !ACCOUNT_RESOLUTION_CODES.has(error.code)) return {};
+  const options = (Array.isArray(error.resolutionOptions) ? error.resolutionOptions : []).filter(option => ['confirm-replace', 'switch-profile', 'create-profile', 'select-profile'].includes(option));
+  return { resolution: { code: error.code, options, ...(typeof error.matchedProfileId === 'string' ? { matchedProfileId: error.matchedProfileId } : {}), ...(typeof error.profileLabel === 'string' ? { profileLabel: error.profileLabel.slice(0, 100) } : {}) } };
+}
 function providerResponse(timing, sendResponse, value) {
   if (timing) { providerTimings.add(timing.finish(value.ok ? 'prepared' : 'failed')); value = { ...value, performance: contentsPerformance.clean(timing) }; }
   sendResponse(value);
@@ -119,7 +131,7 @@ const contentsProgressHub = globalThis.GalacticContentsScan.progressHub();
 const broadcastContentsProgress = () => chrome.runtime.sendMessage({ type: 'GL_KINDLE_CONTENTS_PROGRESS', runs: contentsProgressHub.list() }).catch(() => { });
 chrome.tabs?.onRemoved?.addListener(tabId => { storageWriter.interruptKindleContentsRefresh(tabId).catch(() => { }); if (contentsProgressHub.hasActive(tabId)) { contentsProgressHub.interrupt(tabId); broadcastContentsProgress(); } });
 chrome.tabs?.onUpdated?.addListener((tabId, change) => { if (change.status === 'loading') { storageWriter.interruptKindleContentsRefresh(tabId).catch(() => { }); if (contentsProgressHub.hasActive(tabId)) { contentsProgressHub.interrupt(tabId); broadcastContentsProgress(); } } });
-chrome.runtime.onStartup?.addListener(() => { workerLifecycle.platformEvent('onStartup'); storageWriter.interruptKindleContentsRefresh().catch(() => { }); });
+chrome.runtime.onStartup?.addListener(() => { workerLifecycle.platformEvent('onStartup'); storageWriter.interruptKindleContentsRefresh().catch(() => { }); migrateConsoleBindings(); });
 function contentsTiming(request, kind) {
   const timing = contentsPerformance.trace(request?.diagnosticLookupId, kind);
   if (timing) contentsDiagnosticUntil = contentsPerformance.now() + 60000;
@@ -153,6 +165,7 @@ chrome.runtime.onStartup?.addListener(() => reconcileReminders());
 if (chrome.permissions) reconcileReminders();
 chrome.runtime.onInstalled.addListener((details) => {
   workerLifecycle.platformEvent('onInstalled', details?.reason);
+  if (details?.reason === 'update') migrateConsoleBindings();
   if (details?.reason === 'install') chrome.runtime.openOptionsPage().catch(() => { });
 });
 
@@ -568,7 +581,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     const reply = value => { end?.(); providerResponse(timing, sendResponse, value); };
     const read = request.beginScan === true
       ? ((request.confirmed === true || request.rememberedProfile === true) && Number.isInteger(sender.tab?.id)
-        ? storageWriter.execute('beginProviderScan', [request.provider, request.profileLabel, request.mode, request.switchProfile, sender.tab.id, request.profileId, request.confirmed !== true && request.rememberedProfile === true, request.sourceAccountFingerprint], timing)
+        ? storageWriter.execute('beginProviderScan', [request.provider, request.profileLabel, request.mode, request.switchProfile, sender.tab.id, request.profileId, request.confirmed !== true && request.rememberedProfile === true, request.sourceAccountFingerprint, request.confirmed === true && request.confirmAccountReplace === true], timing)
         : Promise.reject(new Error('Confirm that the signed-in account matches the profile label.')))
       : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : getDatabase()).then(database => ({ database }));
     read.then(({ database, scanToken, forceFull, scanReason, profileLabel, profileId }) => {
@@ -619,7 +632,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
             : { knownProviderItemIds, ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
-      .catch((error) => reply({ ok: false, error: error.message }));
+      .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
     return true;
   }
 
@@ -728,7 +741,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         syncedAt: database.providers[request.provider].lastSync
       });
     })
-    .catch((error) => reply({ ok: false, error: error.message }));
+    .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
   return true;
 });
 

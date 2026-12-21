@@ -16,7 +16,7 @@ export const STORAGE_OPERATIONS = Object.freeze([
   'commitBackupRestore',
   'abortBackupRestore',
   'saveOwnershipPolicy',
-  'saveKoboOwnershipAssumption',
+  'migrateConsoleAccountBindings',
   'beginCompanionFeed',
   'appendCompanionFeed',
   'commitCompanionFeed',

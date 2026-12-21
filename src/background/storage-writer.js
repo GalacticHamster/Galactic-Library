@@ -27,7 +27,7 @@ import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeU
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
 import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
 import { createMonolithStoreAdapter } from '../lib/storage-interface.js';
-import { INSTALL_SECRET_META_KEY, ACCOUNT_BINDING_VERSION, generateInstallSecretRecord, isValidInstallSecretRecord, validateAccountBinding, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding } from '../lib/account-binding.js';
+import { INSTALL_SECRET_META_KEY, ACCOUNT_BINDING_VERSION, generateInstallSecretRecord, isValidInstallSecretRecord, validateAccountBinding, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding, CONSOLE_BINDING_PROVIDERS, consoleAccountKey, consoleAccountRelation, consoleVerifiedBinding, migrateConsoleFingerprints } from '../lib/account-binding.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
 import { supportedKindleContentsBook, contentsParseState, kindleContentsPlan, KINDLE_CONTENTS_EXTRACTOR_VERSION } from '../lib/kindle-contents.js';
 import { KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, bindKindleRefresh, KINDLE_REFRESH_VERSION, validateKindleRefresh, kindleRefreshSummary } from '../lib/kindle-contents-refresh.js';
@@ -547,6 +547,34 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }
     return changed ? { ...database, providerProfiles: nextProfiles } : database;
   }
+  // Step 1 of the crash-safe binding protocol: persist the install secret to
+  // meta alone, before any database write that references its secretId.
+  async function installSecretForWrite() {
+    let secret = (await committedArea.get({ [INSTALL_SECRET_META_KEY]: null }))[INSTALL_SECRET_META_KEY];
+    if (!isValidInstallSecretRecord(secret)) {
+      secret = generateInstallSecretRecord();
+      await committedArea.set({ [INSTALL_SECRET_META_KEY]: secret });
+    }
+    return secret;
+  }
+  const CONSOLE_MIGRATION_KEY = 'galacticLibraryConsoleBindingMigration';
+  // One-time replacement of legacy unsalted console fingerprints. It uses the
+  // ordinary atomic database write and is retried until it records success.
+  async function migrateConsoleAccountBindings() {
+    // A completed migration costs one small key read; later restores key their own profiles.
+    if ((await storageArea.get({ [CONSOLE_MIGRATION_KEY]: null }))[CONSOLE_MIGRATION_KEY]?.version === 1) return { migrated: 0 };
+    const database = await getDatabase();
+    const pending = Object.values(database.providerProfiles).some(p => CONSOLE_BINDING_PROVIDERS.includes(p.provider) && typeof p.sourceAccountFingerprint === 'string');
+    let migrated = 0;
+    if (pending) {
+      const secret = await installSecretForWrite();
+      migrated = await migrateConsoleFingerprints(database.providerProfiles, secret);
+      await persistDatabase(database);
+    }
+    // Recorded only after the keyed profiles are durably saved.
+    await storageArea.set({ [CONSOLE_MIGRATION_KEY]: { version: 1 } });
+    return { migrated };
+  }
   async function enforceAccountBinding(database, provider, profile, syncDetails = {}, { mode = 'merge', snapshot = null } = {}) {
     const rawAccountId = typeof syncDetails.accountIdentity === 'string' && syncDetails.accountIdentity.trim()
       ? syncDetails.accountIdentity.trim()
@@ -557,6 +585,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const confirmAccountReplace = syncDetails.confirmAccountReplace === true;
     const explicitProfileSelection = syncDetails.confirmedProfileSelection === true;
     const providerProfiles = Object.values(database.providerProfiles ?? {}).filter(p => p?.provider === provider);
+    // Console accounts are verified at scan begin and commit from the page
+    // fingerprint (see beginProviderScan/commitProviderScan); their keyed
+    // binding must not route ordinary console scans through this account-ID path.
+    const consoleProvider = CONSOLE_BINDING_PROVIDERS.includes(provider);
     const hasAnyBinding = providerProfiles.some(p => p?.accountBinding && p.accountBinding.status !== 'unbound');
     // Strip transient binding fields so raw account IDs or confirmation flags never enter provider state.
     const {
@@ -567,14 +599,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       confirmedProfileSelection: _cps,
       ...cleanDetails
     } = syncDetails;
-    if (!rawAccountId && !hasAnyBinding) return cleanDetails;
+    if (consoleProvider || !rawAccountId && !hasAnyBinding) return cleanDetails;
 
-    let secret = (await committedArea.get({ [INSTALL_SECRET_META_KEY]: null }))[INSTALL_SECRET_META_KEY];
-    if (rawAccountId && !isValidInstallSecretRecord(secret)) {
-      // Step 1 of crash-safe protocol: persist installSecret to meta alone first (idempotent).
-      secret = generateInstallSecretRecord();
-      await committedArea.set({ [INSTALL_SECRET_META_KEY]: secret });
-    }
+    let secret = rawAccountId ? await installSecretForWrite() : (await committedArea.get({ [INSTALL_SECRET_META_KEY]: null }))[INSTALL_SECRET_META_KEY];
     const verdict = await evaluateAccountBinding({
       provider,
       profiles: providerProfiles,
@@ -668,7 +695,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     let existing = requestedProfileId ? profiles.find(p => p.profileId === requestedProfileId) : profileLabel ? profiles.find(p => p.nickname === profileLabel) : profiles.length === 1 ? profiles[0] : null;
     if (requestedProfileId && !existing) throw Error('Scan profile changed. Start a fresh confirmed scan.');
     if (existing) profileLabel = existing.nickname;
-    let bindingUnchanged = true;
+    let bindingUnchanged = true, consoleScanKey = null;
     const isConsole = ['nintendo', 'playstation', 'xbox'].includes(provider);
     const hasValidConsoleFp = typeof sourceAccountFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(sourceAccountFingerprint);
     if (isConsole) {
@@ -678,7 +705,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         throw Error('Reload ' + label + ' and import its complete library with a verified account.');
       }
       if (hasValidConsoleFp) {
-        const bound = Object.values(database.providerProfiles).find(p => p.provider === provider && p.sourceAccountFingerprint === sourceAccountFingerprint);
+        const secret = await installSecretForWrite();
+        consoleScanKey = await consoleAccountKey(secret, provider, sourceAccountFingerprint);
+        const relation = p => consoleAccountRelation(p, secret, sourceAccountFingerprint, consoleScanKey);
+        const bound = profiles.find(p => relation(p) === 'match');
         if (bound && bound.profileId !== existing?.profileId) {
           if (requestedProfileId || profileLabel) {
             const err = Error('This ' + label + ' account is already saved as ' + (bound.nickname || 'an existing profile') + '. Select that saved profile instead of creating another one.');
@@ -687,12 +717,15 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           }
           existing = bound; profileLabel = bound.nickname;
         }
-        if (existing?.sourceAccountFingerprint && existing.sourceAccountFingerprint !== sourceAccountFingerprint && confirmAccountReplace !== true) {
-          const err = Error('This saved account belongs to a different ' + label + ' account. Choose another saved account and confirm switching.');
-          err.code = 'account-mismatch'; err.userResolvable = true; err.resolutionOptions = ['confirm-replace', 'switch-profile', 'create-profile'];
+        // Only affirmative evidence of another account stops the scan. Unknown
+        // (restored, never bound, or regenerated secret) assumes continuity.
+        if (existing && relation(existing) === 'different' && confirmAccountReplace !== true) {
+          const err = Error('This saved account belongs to a different ' + label + ' account. Nothing was saved.');
+          err.code = 'account-mismatch'; err.userResolvable = true; err.resolutionOptions = ['create-profile', 'confirm-replace'];
+          err.profileLabel = existing.nickname || '';
           throw err;
         }
-        bindingUnchanged = existing?.sourceAccountFingerprint === sourceAccountFingerprint;
+        bindingUnchanged = Boolean(existing) && relation(existing) === 'match' && existing.sourceAccountFingerprint === undefined;
       } else {
         // Presumption of Account Continuity: missing identity on a subsequent
         // single-account scan never blocks the scan or erases the saved binding.
@@ -717,7 +750,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     scans[provider].observationToken = activeObservationRead?.token ?? 'none';
     if (activeObservationRead?.envelope) scans[provider].observationProviderToken = providerObservationToken(activeObservationRead.envelope, activeObservationRead.packet, provider);
     if (isConsole) {
-      scans[provider].sourceAccountFingerprint = hasValidConsoleFp ? sourceAccountFingerprint : null;
+      // The lease stores only the keyed value; the raw page fingerprint is transient.
+      scans[provider].sourceAccountFingerprint = hasValidConsoleFp ? consoleScanKey : null;
       if (confirmAccountReplace === true) scans[provider].confirmAccountReplace = true;
     }
     // Announcing a scan does not reobserve any records. An unchanged established
@@ -742,8 +776,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const stored = await storageArea.get({ [SCANS]: {} }), scan = stored[SCANS]?.[provider], database = await readDatabase(true);
     if (!Array.isArray(values) || values.length > 50000) throw Error('Import needs a bounded item list.');
     const receivedDetails = syncDetails;
+    // Console leases and completions carry the keyed account value, never the raw page fingerprint.
+    const consoleCommit = CONSOLE_BINDING_PROVIDERS.includes(provider) && typeof sourceAccountFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(sourceAccountFingerprint);
+    const consoleSecret = consoleCommit ? await installSecretForWrite() : null;
+    const consoleCommitKey = consoleCommit ? await consoleAccountKey(consoleSecret, provider, sourceAccountFingerprint) : null;
     const requestDigest = () => { const { quickSyncAt, fullSyncAt, ...details } = receivedDetails; return providerCheckDigest(JSON.parse(JSON.stringify({ provider, values, snapshot: snapshot ?? null, details }))); };
-    const done = activeEnvelope?.completions.find(c => c.provider === provider && c.scanToken === scanToken && c.tabId === tabId && c.mode === syncDetails.syncMode && c.sourceAccountFingerprint === (sourceAccountFingerprint ?? null));
+    const done = activeEnvelope?.completions.find(c => c.provider === provider && c.scanToken === scanToken && c.tabId === tabId && c.mode === syncDetails.syncMode && c.sourceAccountFingerprint === (consoleCommitKey ?? (CONSOLE_BINDING_PROVIDERS.includes(provider) ? null : sourceAccountFingerprint ?? null)));
     if (done && database.providers[provider]?.activeProfileId === done.profileId && database.providerProfiles[done.profileId]?.state.syncHealth?.attemptRef === done.attemptRef) {
       if (done.requestDigest !== await requestDigest()) throw Error('This scan already completed with different results. Start a fresh scan.');
       return includeResult ? { database, scanResult: providerScanResult(database, provider, done.profileId, values) } : database;
@@ -827,27 +865,35 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       beforeFullSave();
     }
     if (scanCompleted(profile, scan)) throw Error('This scan already completed. Start a fresh scan.');
-    pendingScanCompletion = activeObservationRead?.envelope ? { provider, profileId: profile.profileId, attemptRef: scan.attemptRef, scanToken: scan.scanToken, tabId: scan.tabId, mode: scan.mode, sourceAccountFingerprint: scan.sourceAccountFingerprint ?? null, requestDigest: await requestDigest() } : null;
+    pendingScanCompletion = activeObservationRead?.envelope ? { provider, profileId: profile.profileId, attemptRef: scan.attemptRef, scanToken: scan.scanToken, tabId: scan.tabId, mode: scan.mode, sourceAccountFingerprint: consoleCommitKey ?? scan.sourceAccountFingerprint ?? null, requestDigest: await requestDigest() } : null;
     let result, changes, preparedIncoming, metadataOnly = false;
     const completion = observationCompletions && scan.readOnlyStart && canPersistProviderCheck(database, provider, profile, scan) && activeObservationRead?.envelope ? { scan, base: checkedBase, observations: activeObservationRead, storedScans: stored[SCANS], returnedIds: new Set(values.map(v => v.providerItemId)), before: { ...database, providerItems: { ...database.providerItems }, providerHistory: { ...database.providerHistory }, providers: structuredClone(database.providers), providerProfiles: structuredClone(database.providerProfiles) } } : null;
     if (['nintendo', 'playstation', 'xbox'].includes(provider)) {
       const label = provider === 'nintendo' ? 'Nintendo' : provider === 'xbox' ? 'Xbox' : 'PlayStation';
-      const commitHasFp = typeof sourceAccountFingerprint === 'string' && /^[a-f0-9]{64}$/u.test(sourceAccountFingerprint);
+      const commitHasFp = consoleCommit;
       const continuityCommitWithoutFp = scan.sourceAccountFingerprint === null && sourceAccountFingerprint == null;
+      // A lease written before this release may still hold the raw fingerprint.
+      const leaseMatches = commitHasFp && (scan.sourceAccountFingerprint === consoleCommitKey || scan.sourceAccountFingerprint === sourceAccountFingerprint);
+      const savedRelation = commitHasFp ? consoleAccountRelation(profile, consoleSecret, sourceAccountFingerprint, consoleCommitKey) : 'unknown';
       // Preserve strict mid-scan account-change protection: if a scan started
       // with a fingerprint, commit must match it; if it started without one
       // under single-account continuity, commit must not introduce a conflicting
       // or malformed fingerprint.
-      if (!continuityCommitWithoutFp && (!commitHasFp || scan.sourceAccountFingerprint !== sourceAccountFingerprint
-        || (profile.sourceAccountFingerprint && profile.sourceAccountFingerprint !== sourceAccountFingerprint && scan.confirmAccountReplace !== true))) {
+      if (!continuityCommitWithoutFp && (!commitHasFp || !leaseMatches
+        || (savedRelation === 'different' && scan.confirmAccountReplace !== true))) {
         throw Error('The ' + label + ' account changed before saving. No items were imported. Start a fresh import.');
       }
       validateProviderSnapshot(provider, values, snapshot);
       const scope = snapshot.scopes[0];
       if (snapshot.scopes.length !== 1 || scope.id !== (provider === 'nintendo' ? 'non-hidden-virtual-cards' : provider === 'xbox' ? 'owned-web-library' : 'ps4-ps5-purchased') || (provider === 'playstation' ? scope.expectedCount !== null || scope.end !== 'pagination-end' : scope.expectedCount !== values.length || provider === 'xbox' && scope.end !== 'reported-count') || scope.readCount !== values.length || new Set(values.map(v => v.providerItemId)).size !== values.length) throw Error(label + ' library coverage is incomplete. Previously saved items were kept.');
       if (provider === 'xbox' && values.some(v => v.provider !== 'xbox' || !/^[A-Z0-9]{12}$/u.test(v.providerItemId) || v.metadata?.productId !== v.providerItemId || v.metadata?.source !== 'xbox-web-library' || v.metadata?.accessBasis !== 'personal-owned-web-catalog' || v.ownership !== 'owned' || !Array.isArray(v.metadata?.accessTypes) || !v.metadata.accessTypes.includes(1))) throw Error('Xbox items do not match the validated web-owned source. Previously saved items were kept.');
-      if (commitHasFp) profile.sourceAccountFingerprint = sourceAccountFingerprint;
-      if (provider === 'nintendo' && details.syncMode === 'incremental' && scan.readOnlyStart && canPersistProviderCheck(database, provider, profile, scan)) {
+      const consoleBindingChanged = commitHasFp && (savedRelation !== 'match' || profile.sourceAccountFingerprint !== undefined);
+      if (consoleBindingChanged) {
+        // Bind (or migrate a legacy unsalted value) to the keyed account value.
+        delete profile.sourceAccountFingerprint;
+        profile.accountBinding = consoleVerifiedBinding(consoleSecret, consoleCommitKey);
+      }
+      if (provider === 'nintendo' && details.syncMode === 'incremental' && !consoleBindingChanged && scan.readOnlyStart && canPersistProviderCheck(database, provider, profile, scan)) {
         const incoming = timed('entry_validation', () => normalizedIncoming(database, provider, profile, values));
         // Revalidate every identity and content field. Only freshness timestamps
         // may differ; a count-only or title-only comparison is never sufficient.
@@ -951,13 +997,6 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     for (const h of Object.values(database.providerHistory)) if (h.item.profileId === profileId) h.profileLabel = nickname;
     if (database.providers[profile.provider]?.activeProfileId === profileId) profileState(database, profile, profile.state);
     return persistDatabase(database, null, extra);
-  }
-  async function saveKoboOwnershipAssumption(profileId, enabled) {
-    const database = await getDatabase(), profile = database.providerProfiles[profileId];
-    if (!profile || profile.provider !== 'kobo' || typeof enabled !== 'boolean') throw Error('Choose a saved Kobo account and a valid ownership preference.');
-    if (enabled) profile.assumeUnconfirmedOwned = true; else delete profile.assumeUnconfirmedOwned;
-    const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
-    return compactDatabaseResult(saved, { providerProfiles: { [profileId]: saved.providerProfiles[profileId] } });
   }
   async function getProviderProfiles(provider = null) { return enumerateProviderProfiles(await getDatabase(), provider); }
   async function invalidateProfileScan(database, profileId) {
@@ -1065,6 +1104,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     // Explicit replacement must not revive a receipt when restoring an exactly
     // identical old value. Failure here aborts replacement, before its DB set.
     for (const provider of Object.keys(restored.providers)) cancelProfileAttempt(restored, provider); for (const state of Object.values(restored.providers)) if (state.syncHealth?.status === 'running') state.syncHealth = validateSyncHealth({ ...state.syncHealth, status: 'cancelled', finishedAt: new Date().toISOString(), retryable: true });
+    // Older backups may still contain unsalted console fingerprints. Key them
+    // under this installation's secret before they reach storage.
+    if (Object.values(restored.providerProfiles).some(p => CONSOLE_BINDING_PROVIDERS.includes(p.provider) && typeof p.sourceAccountFingerprint === 'string')) {
+      await migrateConsoleFingerprints(restored.providerProfiles, await installSecretForWrite());
+    }
     certifiedBases.add(restored);
     const result = await persistDatabase(restored, 'all', extra, null, { skipFullValidation: true }); Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { }); return result;
   }
@@ -2630,7 +2674,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     beginChunkedRead, readChunkedSlice, closeChunkedRead,
     beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
     saveOwnershipPolicy,
-    saveKoboOwnershipAssumption,
+    migrateConsoleAccountBindings,
     beginCompanionFeed, appendCompanionFeed, commitCompanionFeed, removeCompanionFeed,
     saveReadingState, removeReadingState, saveReadingOrder, removeReadingOrder,
     saveReminderReview, getReminderNotificationSettings, saveReminderNotificationSettings, reserveReminderNotification, releaseReminderNotification,
