@@ -140,6 +140,39 @@ On Humble game bundle pages, the ownership badge covered the native Steam review
   - With the installed unpacked HB and a synthetic library on a live public bundle, all three labelled tiles overlapped before the fix and none overlapped after, in Chrome and Firefox.
 - **FAN:** public Fanatical bundle pages have no corner labels over the artwork, so no confirmed collision exists and FAN is unchanged.
 
+## 8a. Library loading after upgrade (acceptance blocker)
+
+**Symptom.** An existing development library failed to load with "Saved observation information is damaged or does not belong to this library."
+
+**Cause.** `readDatabase` performs a one-time read-time repair when the stored catalog differs from its validated form. Before Phase 2F it called `requireNoObservations()` first, which validates an active format-2 observation envelope against an empty library. Any library holding observation receipts therefore failed whenever it needed such a repair. This was a false rejection of valid data.
+
+**Affected versions and triggers.**
+- **Introduced:** Phase 1C (`a1be59c`), shipped in GL 1.1.0 and 1.2.0.
+- **Triggers:** the 1.2.0 normalized-title update for libraries last saved by 1.1.x, and the Phase 2C v13→v14 migration for libraries saved by 1.2.0.
+- **Narrower case:** the permanent-claims-only repair already used the correct path and was unaffected.
+
+**Correction.**
+- **Validation:** the repair validates saved observations against their exact original catalog, so foreign or damaged observations still fail.
+- **Pending observations:** they are folded into the repaired catalog, and the repair commits through the ordinary journaled writer. That makes it interruptible and retryable, and it leaves backups usable.
+- **Identity repairs:** a repair that changes record identities while observations are pending is still refused with the original-library message.
+
+**Why earlier tests missed it.** Upgrade and migration tests used libraries without an active observation envelope, or only the permanent-claims repair. Observation receipts accumulate only through repeated unchanged scans of a real library.
+
+**Regression coverage.** `tests/phase2f-library-load-regression.test.mjs` uses synthetic v13 libraries. It covers:
+- receipts only;
+- pending observations;
+- a foreign envelope;
+- an interrupted repair;
+- the identity-repair boundary.
+
+Three of its five cases fail on the unfixed code, which shows the tests detect the defect.
+
+**Data preservation.** An isolated copy of the affected library loaded, migrated to v14 and reloaded idempotently. The following were bit-identical before and after:
+- record identities, titles, dates and history;
+- profiles, reviews, decisions, reminders, settings, pairing and the remaining saved data.
+
+The only changes were the intended Phase 2C ownership migrations and the Phase 2F console binding migration.
+
 ## 9. Logical storage interface
 
 All 98 operations are classified:

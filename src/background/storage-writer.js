@@ -1292,9 +1292,22 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         return persistDatabase(await checkedProviderView(database, original));
       }
 
-      // An identity repair cannot silently detach authoritative observations
-      // from their exact original base. Explicit restore/clear remains available.
-      await requireNoObservations();
+      // Saved observations stay bound to their exact original catalog: validate
+      // them against that base (foreign or damaged observations still fail),
+      // fold any pending observations into the repaired catalog, and commit the
+      // repair through the ordinary journaled writer, which retires the old
+      // envelope atomically. An earlier version validated an active envelope
+      // against an empty library here and rejected every valid library that
+      // had observation receipts and needed a read-time repair.
+      // Pending record observations are keyed by record identity, so they may be
+      // folded only when the repair keeps every record's identity; an identity
+      // repair with pending observations still requires the original library.
+      // Completion receipts alone carry no record observations.
+      const saved = await committedArea.get({ [OBSERVATION_HEAD_KEY]: null, [OBSERVATION_KEY]: null }), envelope = saved[OBSERVATION_KEY];
+      const pending = isObservationTransaction(envelope) ? Boolean(envelope.packet) : Boolean(saved[OBSERVATION_HEAD_KEY] || envelope);
+      if (pending && !sameRecordIdentities(stored[DATABASE_STORAGE_KEY], database)) throw Error('Saved observations require their original library. Restore a complete backup before repairing or replacing this library.');
+      const original = registerCommittedSnapshot(freezeQuerySnapshot(structuredClone(stored[DATABASE_STORAGE_KEY])));
+      const repaired = await checkedProviderView(database, original);
       const jobState = await storageArea.get({ [GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY]: null });
       const job = jobState[GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY];
       const migrated = { [DATABASE_STORAGE_KEY]: database };
@@ -1313,13 +1326,18 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           })
         };
       }
-      await timedAsync('migration_write', () => storageArea.set(migrated));
+      const { [DATABASE_STORAGE_KEY]: _catalog, ...auxiliary } = migrated;
+      return timedAsync('migration_write', () => persistDatabase(repaired, null, auxiliary));
     }
     if (reuseCommittedValidation && cacheQuerySnapshots) publishQuerySnapshot(database);
     const base = querySnapshot && equalDatabaseData(stored[DATABASE_STORAGE_KEY], querySnapshot) ? querySnapshot : database;
     return checkedProviderView(database, base, true);
   }
 
+  function sameRecordIdentities(before, after) {
+    const a = before?.providerItems ?? {}, b = after.providerItems, ids = Object.keys(a);
+    return ids.length === Object.keys(b).length && ids.every(id => b[id] && a[id]?.recordRef === b[id].recordRef && a[id]?.profileId === b[id].profileId);
+  }
   async function persistDatabase(database, invalidate = null, extra = {}, beforeSave = null, { skipFullValidation = false } = {}) {
     for (const [provider, state] of Object.entries(database.providers)) {
       const profile = database.providerProfiles[state.activeProfileId]; if (profile) { profile.state = { ...state }; delete profile.state.activeProfileId; }
