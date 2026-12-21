@@ -25,13 +25,14 @@
 - **2E** — Negotiated `MATCH_ITEMS` v2 (`GET_STATUS.apiVersions: [1, 2]`, per-item validation errors, `epicNamespace` + `epicCatalogItemId`, only `2D`-verified fields), preserving byte-compatible v1.
 - **2F** — Sync reliability (completeness verdicts, retry parity, `2-miss`/shrink hold, `CONFIRM`/epoch guard, Firefox `--collision` investigation), realistic-library `S5` sampling, sequential Chrome/Firefox upgrade and companion acceptance, and GL `1.3.0` release candidate.
 
-## Open Decisions Before Phase 2B
+## Approved Decisions (Reconciled for Phase 2B)
 
-- **D1:** Confirm parallel `2D` metadata probes alongside `2B`–`2C`.
-- **D3:** Confirm excluding explicit `kobo-plus-availability` from Kobo's opt-in `assumeUnconfirmedOwned` toggle and labeling expired unredeemed keys `Expired` (never `Owned`).
-- **D4:** Keep `S5` homonym policy deferred until realistic-library sampling in `2F`.
-- **D5:** Confirm hybrid soft-binding for `installSecret` (secret outside backups; restored ownership stays immediately visible; silent single-account re-bind on evidence overlap; replacing commits blocked until verified).
-- **D7:** Authorize bounded live provider validation scope for `2D` (prioritizing Fanatical `steam.id`, Steam `E-S7`, Kindle, and Fandango `FAH-0`).
-- **D11:** Apply the same hybrid `installSecret` pattern to HB `libraryEntitlements` backup IDs (`F-P2-10`).
+- **Presumption of ownership (established product requirement, superseding earlier opt-in proposals):** Default to ownership unless affirmative evidence establishes otherwise. Presence in a user's personal library is sufficient presumptive evidence of ownership; unknown acquisition methods, incomplete metadata, and unconfirmed activation must not independently weaken ownership. Affirmative evidence of subscription-only access, rental-only access, expired unclaimed entitlements, or other non-ownership conditions is required to override that presumption. Subscription availability never negates independent purchase evidence, general storefront/subscription catalogs stay distinct from personal library membership, and incomplete/ambiguous rescans preserve historical ownership. *(Runtime updates — including reconsidering Kobo `assumeUnconfirmedOwned` opt-in and equivalent conservative defaults such as Fandango — are scheduled for Phase `2C`.)*
+- **D1:** Parallel `2D` metadata research approved alongside `2B`–`2C`; runtime parser changes coordinate with storage and entitlement contracts.
+- **D3:** Explicit Kobo Plus availability alone is not purchase evidence; confirmed expired, unclaimed keys may be classified `Expired` without invalidating previously obtained or redeemed keys; missing/ambiguous evidence never erases established ownership.
+- **D4:** Keep `S5` deferred until realistic-library sampling in `2F`; treat 15% `Possible` rate as an investigation metric rather than a rigid acceptance rule, evaluating precision, recall, and practical duplicate-purchase prevention together.
+- **D5:** Hybrid soft account binding approved in direction; restored ownership remains immediately available; automatic rebinding requires reliable identity evidence (**overlapping purchases alone are insufficient**); uncertainty blocks destructive replacement, never access to existing ownership.
+- **D7:** Bounded, read-only live provider validation authorized under established safeguards.
+- **D11:** Apply the validated hybrid account-binding/privacy approach to HB after the GL implementation is established and reviewed.
 
 The full design tables (98-operation logical-store map, 14-row entitlement/badge decision matrix, 4-option `installSecret` comparison, 15-provider metadata inventory, `MATCH_ITEMS` v2 schemas, mixed-version matrix, and migration/rollback strategy) are maintained in the repository's local Phase 0–2 planning package (`07-phase2a-architecture-and-contracts.md`).

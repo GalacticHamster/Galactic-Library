@@ -32,6 +32,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Cross-provider sync parity baseline and pending freshness design](architecture/provider-sync-parity.md)
 - [Committed database validation certificates](architecture/query-validation-certificate.md)
 - [Phase 2A architecture and data contracts summary](architecture/phase2-architecture-and-contracts.md)
+- [Phase 2B unified logical storage interface](architecture/phase2b-logical-storage-interface.md)
 
 ## Development
 

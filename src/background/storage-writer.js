@@ -26,6 +26,7 @@ import '../lib/contents-performance.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeUiPreferences } from '../lib/ui-preferences.js';
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
 import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
+import { createMonolithStoreAdapter } from '../lib/storage-interface.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
 import { supportedKindleContentsBook, contentsParseState, kindleContentsPlan, KINDLE_CONTENTS_EXTRACTOR_VERSION } from '../lib/kindle-contents.js';
 import { KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, bindKindleRefresh, KINDLE_REFRESH_VERSION, validateKindleRefresh, kindleRefreshSummary } from '../lib/kindle-contents-refresh.js';
@@ -2564,6 +2565,18 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     return result;
   }
 
+  const logicalStorage = createMonolithStoreAdapter({
+    storageArea: committedArea,
+    ready,
+    runExclusive,
+    getReadSnapshot: () => getQueryDatabase(),
+    getRevisionDigest: async () => (await getLibraryRevisionDigest())?.digest ?? null,
+    onCommitted: (committed) => {
+      publishQuerySnapshot(committed);
+      invalidateRefreshPreflight();
+    },
+  });
+
   function getLocalAggregateCounters() {
     if (!querySnapshot) return { snapshotLoaded: false };
     const items = Object.values(querySnapshot.providerItems ?? {}), byProvider = {};
@@ -2575,6 +2588,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   return Object.freeze({
     execute,
     runExclusive,
+    logicalStorage,
     invalidateRefreshPreflight,
     getLocalAggregateCounters,
     getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
