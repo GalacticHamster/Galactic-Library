@@ -1,6 +1,8 @@
 // Report-only media identity benchmark harness (Phase 1D S0).
 // Never packaged in release archives; zero network calls; zero personal paths.
-// Usage: node scripts/benchmark-identity.mjs [--mode=baseline|phase1d|current] [--out=<json-path>]
+// Usage: node scripts/benchmark-identity.mjs [--mode=baseline|phase1d|current|v2-full] [--out=<json-path>]
+// v2-full supplies the phase1d fields on both sides but sends the offer through the
+// negotiated MATCH_ITEMS v2 request path (handleExternalApiRequest, apiVersion 2).
 // phase1d supplies every benchmark field on both sides and calls the matcher
 // directly; it measures the policy's capability, including request fields that
 // MATCH_ITEMS v1 does not accept. current restricts saved records to fields
@@ -21,7 +23,8 @@ const POLICY_PATH = path.join(ROOT, 'src', 'lib', 'matching-policy.js');
 const args = process.argv.slice(2);
 const mode = args.find(a => a.startsWith('--mode='))?.split('=')[1] ?? 'phase1d';
 const outPath = args.find(a => a.startsWith('--out='))?.slice(6) ?? null;
-if (!['baseline', 'phase1d', 'current'].includes(mode)) throw new Error('Invalid --mode: use baseline, phase1d or current');
+if (!['baseline', 'phase1d', 'current', 'v2-full'].includes(mode)) throw new Error('Invalid --mode: use baseline, phase1d, current or v2-full');
+const adapter = mode === 'v2-full' ? 'phase1d' : mode;
 
 const MEDIA = { game: 'game', ebook: 'book', comic: 'book', audiobook: 'audiobook', movie: 'movie', tv: 'tv', software: 'software', music: 'game-addon' };
 const PROVIDER = { comixology: 'kindle', library: 'humble' };
@@ -140,6 +143,11 @@ function toRequest(r, adapterMode) {
 
 const expectedClass = ind => ['Owned', 'Owned elsewhere'].includes(ind) ? 'owned' : ind === 'New' ? 'new' : 'possible';
 const glClass = res => res.owned ? 'owned' : (res.matches.length || res.possibleMatches.length || res.partialMatches.length) ? 'possible' : 'new';
+// S5 counterfactual (report only, F-P2-09): an Owned decision supported solely by
+// title-only exact matches (no identifier hit, no reviewed or compatible-creator
+// evidence) would become Possible under a title-only homonym downgrade.
+const TITLE_ONLY_REASONS = new Set(['Matching full book title with no conflicting identity evidence.', 'Exact normalized title with no conflicting edition evidence.']);
+const titleOnlyOwned = res => Boolean(res.owned) && res.matches.length > 0 && res.matches.every(m => TITLE_ONLY_REASONS.has(m.reason) && !(m.evidence?.authors?.length));
 
 const policySrc = fs.readFileSync(POLICY_PATH, 'utf8').replace(/\r\n/g, '\n');
 const s = policySrc.indexOf('// BEGIN SHARED MATCHING POLICY');
@@ -156,12 +164,12 @@ let skipped = 0;
 const t0 = performance.now();
 for (const c of rows) {
   if (c.media_type === 'bundle') { skipped++; continue; }
-  let out, error = null;
+  let out, error = null, s5 = null;
   try {
-    const recs = [toItem(c.library_record, 0, undefined, mode)];
+    const recs = [toItem(c.library_record, 0, undefined, adapter)];
     const md = c.library_record.metadata ?? {};
-    (md.also_owned ?? []).forEach((t, i) => recs.push(toItem(c.library_record, i + 1, t, mode)));
-    (md.also_in_library ?? []).forEach((x, i) => recs.push(toItem({ ...c.library_record, metadata: { release_year: x.release_year } }, 100 + i, x.title, mode)));
+    (md.also_owned ?? []).forEach((t, i) => recs.push(toItem(c.library_record, i + 1, t, adapter)));
+    (md.also_in_library ?? []).forEach((x, i) => recs.push(toItem({ ...c.library_record, metadata: { release_year: x.release_year } }, 100 + i, x.title, adapter)));
     const items = Object.fromEntries(recs.map(x => [x.id, x]));
     if (mode === 'current') {
       const request = toCurrentRequest(c.offered_record);
@@ -169,15 +177,24 @@ for (const c of rows) {
       else {
         const response = handleExternalApiRequest({ providerItems: items, providers: {}, providerProfiles: {} }, { type: 'MATCH_ITEMS', apiVersion: 1, items: [request] });
         if (!response.ok) throw new Error(response.error);
-        out = glClass(response.results[0]);
+        out = glClass(response.results[0]); s5 = titleOnlyOwned(response.results[0]) ? 'possible' : out;
       }
-    } else out = glClass(matchItems(items, [toRequest(c.offered_record, mode)])[0]);
+    } else if (mode === 'v2-full') {
+      const { title, mediaType, identifiers, ...attributes } = toRequest(c.offered_record, 'phase1d');
+      // v2 carries series as a single string attribute (as HB and FAN send it).
+      if (Array.isArray(attributes.series)) attributes.series = attributes.series.join(', ');
+      const response = handleExternalApiRequest({ providerItems: items, providers: {}, providerProfiles: {} }, { type: 'MATCH_ITEMS', apiVersion: 2, items: [{ title, mediaType, ...(identifiers ? { identifiers } : {}), attributes }] });
+      if (!response.ok) throw new Error(response.error);
+      const result = response.results[0];
+      if (result.status === 'error') throw new Error(result.errorCode + ': ' + result.error);
+      out = glClass(result); s5 = titleOnlyOwned(result) ? 'possible' : out;
+    } else { const result = matchItems(items, [toRequest(c.offered_record, mode)])[0]; out = glClass(result); s5 = titleOnlyOwned(result) ? 'possible' : out; }
   } catch (err) { error = String(err.message ?? err); out = 'error'; }
   const ver = verification.cases?.[c.case_id]?.status ?? (c.case_origin === 'synthetic' ? 'synthetic-by-construction' : 'unverified-domain-knowledge');
   results.push({
     case_id: c.case_id, split: c.split, media_type: c.media_type, tags: c.scenario_tags ?? [],
     relationship: c.expected_identity_relationship, expected_indicator: c.expected_indicator,
-    expected: expectedClass(c.expected_indicator), gl: out, error, origin: c.case_origin,
+    expected: expectedClass(c.expected_indicator), gl: out, s5_gl: s5 ?? out, error, origin: c.case_origin,
     verification: ver, reliable_contradiction: RELIABLE_CONTRADICTION_IDS.has(c.case_id)
   });
 }
@@ -239,6 +256,7 @@ const summary = {
   bundles_skipped: skipped,
   total_ms: totalMs,
   overall: summarize(results),
+  s5_title_only_downgrade: summarize(results.map(r => ({ ...r, gl: r.s5_gl }))),
   reliable_contradictions_31: summarize(results.filter(r => r.reliable_contradiction)),
   reliable_contradiction_false_owned: results.filter(r => r.reliable_contradiction && r.gl === 'owned').map(r => r.case_id),
   by_split: Object.fromEntries(['dev', 'heldout'].map(sp => [sp, summarize(results.filter(r => r.split === sp))])),
