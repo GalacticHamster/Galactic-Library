@@ -27,6 +27,7 @@ import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeU
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
 import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
 import { createMonolithStoreAdapter } from '../lib/storage-interface.js';
+import { INSTALL_SECRET_META_KEY, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding } from '../lib/account-binding.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
 import { supportedKindleContentsBook, contentsParseState, kindleContentsPlan, KINDLE_CONTENTS_EXTRACTOR_VERSION } from '../lib/kindle-contents.js';
 import { KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, bindKindleRefresh, KINDLE_REFRESH_VERSION, validateKindleRefresh, kindleRefreshSummary } from '../lib/kindle-contents-refresh.js';
@@ -1644,7 +1645,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
 
   async function clearDatabase() {
     const retirement = await GalacticPurchaseSync.retirementPatch(storageArea);
-    await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY]);
+    await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY]);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
   }
 
@@ -2583,6 +2584,28 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     },
   });
 
+  const accountBinding = Object.freeze({
+    ensureInstallSecret: () => ensureInstallSecret(logicalStorage),
+    evaluate: async ({ provider, rawAccountId = null, legacyConsoleFingerprint = null, reliableIdentityProof = false, purchaseOverlapCount = 0 } = {}) => {
+      const profiles = await logicalStorage.listAccounts(provider);
+      const db = await getQueryDatabase();
+      const activeProfileId = db?.providers?.[provider]?.activeProfileId ?? null;
+      const installSecret = await logicalStorage.getMeta(INSTALL_SECRET_META_KEY);
+      return evaluateAccountBinding({
+        provider,
+        profiles,
+        activeProfileId,
+        rawAccountId,
+        legacyConsoleFingerprint,
+        reliableIdentityProof,
+        purchaseOverlapCount,
+        installSecret,
+      });
+    },
+    bind: (options) => bindProfileAccount(logicalStorage, options),
+    clear: (options) => clearProfileBinding(logicalStorage, options),
+  });
+
   function getLocalAggregateCounters() {
     if (!querySnapshot) return { snapshotLoaded: false };
     const items = Object.values(querySnapshot.providerItems ?? {}), byProvider = {};
@@ -2595,6 +2618,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     execute,
     runExclusive,
     logicalStorage,
+    accountBinding,
     invalidateRefreshPreflight,
     getLocalAggregateCounters,
     getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,

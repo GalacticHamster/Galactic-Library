@@ -1,0 +1,430 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Galactic Hamster
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import '../src/providers/kobo-ownership.js';
+import '../src/providers/kindle-ownership.js';
+import '../src/providers/fandango-at-home.js';
+import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY } from '../src/lib/constants.js';
+import { createEmptyDatabase, normalizeProviderItem, validateDatabase } from '../src/lib/models.js';
+import { createBackup, parseBackup } from '../src/lib/storage.js';
+import { effectiveOwnershipRecord, effectiveEntitlementSummary } from '../src/lib/ownership.js';
+import {
+  ENTITLEMENT_VERSION,
+  deriveStoredEntitlement,
+  resolveMultipleEntitlements,
+  isBadgeOwned,
+  entitlementToLegacyOwnership,
+} from '../src/lib/entitlement.js';
+import {
+  INSTALL_SECRET_META_KEY,
+  ensureInstallSecret,
+  computeAccountHmac,
+  evaluateAccountBinding,
+  bindProfileAccount,
+  clearProfileBinding,
+  stripAccountBindingForBackup,
+} from '../src/lib/account-binding.js';
+import { StorageInterfaceError } from '../src/lib/storage-interface.js';
+import { newProviderProfile } from '../src/lib/provider-profiles.js';
+import { createStorageWriter } from '../src/background/storage-writer.js';
+import { handleExternalApiRequest } from '../src/lib/external-api.js';
+import { VALIDATION_ALGORITHM_VERSION } from '../src/lib/validation-certificate.js';
+
+function createMemoryStorage(initial = {}) {
+  const data = structuredClone(initial);
+  let failNextDbSet = false;
+  let failQuota = false;
+  return {
+    data,
+    failNextDbWrite(quota = false) { failNextDbSet = true; failQuota = quota; },
+    area: {
+      async get(defaults) {
+        if (defaults == null) return structuredClone(data);
+        const keys = Array.isArray(defaults) ? defaults : Object.keys(defaults);
+        const out = Array.isArray(defaults) ? {} : structuredClone(defaults);
+        for (const k of keys) if (Object.hasOwn(data, k)) out[k] = structuredClone(data[k]);
+        return out;
+      },
+      async set(updates) {
+        if (failNextDbSet && Object.hasOwn(updates, DATABASE_STORAGE_KEY)) {
+          failNextDbSet = false;
+          throw new Error(failQuota ? 'QUOTA_BYTES quota exceeded' : 'Simulated write interruption');
+        }
+        for (const [k, v] of Object.entries(updates)) data[k] = structuredClone(v);
+      },
+      async remove(keys) {
+        for (const k of Array.isArray(keys) ? keys : [keys]) delete data[k];
+      },
+    },
+  };
+}
+
+test('Phase 2C: Presumption of Ownership & 3-axis entitlement-to-badge matrix (all approved decisions + negative controls)', () => {
+  const now = Date.parse('2026-12-20T00:00:00.000Z');
+  const kobo = globalThis.GalacticKoboOwnership;
+  const fandango = globalThis.GalacticFandangoAtHome;
+
+  // 1. Personal Kobo library membership defaults to Owned without opt-in
+  const koboLib = kobo.classify({});
+  assert.equal(koboLib.ownership, 'owned');
+  assert.equal(koboLib.ownershipBasis, 'library-presence-only');
+  const koboLibItem = normalizeProviderItem({ provider: 'kobo', providerItemId: 'k1', title: 'Dune', mediaType: 'book', ownership: koboLib.ownership, metadata: { ownershipBasis: koboLib.ownershipBasis } });
+  assert.equal(effectiveEntitlementSummary(koboLibItem, {}, now).badgeOwned, true);
+  assert.equal(koboLibItem.entitlement.method, 'catalog-presence');
+
+  // 2. Explicit Kobo Plus availability alone is NOT purchase evidence (even with legacy assumeUnconfirmedOwned)
+  const koboPlusAvail = kobo.classify({ ownershipLabels: ['Kobo Plus'] });
+  assert.equal(koboPlusAvail.ownership, 'unknown');
+  assert.equal(koboPlusAvail.ownershipBasis, 'kobo-plus-availability');
+  const koboPlusProfile = newProviderProfile('kobo', 'Main');
+  koboPlusProfile.assumeUnconfirmedOwned = true;
+  const koboPlusItem = normalizeProviderItem({ provider: 'kobo', profileId: koboPlusProfile.profileId, providerItemId: 'k2', title: 'Plus Book', mediaType: 'book', ownership: 'unknown', metadata: { ownershipBasis: 'kobo-plus-availability' } });
+  assert.equal(effectiveOwnershipRecord(koboPlusItem, { providerProfiles: { [koboPlusProfile.profileId]: koboPlusProfile } }, now).ownership, 'unknown');
+  assert.equal(effectiveEntitlementSummary(koboPlusItem, { providerProfiles: { [koboPlusProfile.profileId]: koboPlusProfile } }, now).badgeOwned, false);
+
+  // 3. Kobo Plus subscription, rental, borrowed, not-purchased, conflicting -> NOT Owned
+  assert.equal(kobo.classify({ isKoboPlus: true }).ownership, 'subscription');
+  assert.equal(kobo.classify({ ownershipType: 'rental' }).ownership, 'rental');
+  assert.equal(kobo.classify({ ownershipLabels: ['Borrowed until Friday'] }).ownership, 'borrowed');
+  assert.equal(kobo.classify({ isPurchased: false }).ownership, 'unknown');
+  assert.equal(kobo.classify({ isPurchased: true, isKoboPlus: true }).ownership, 'unknown');
+
+  // 4. Purchased unredeemed key -> Owned (status: unredeemed)
+  const unredeemedKey = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h1', title: 'Hades', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'unrevealed', expiresAt: '2027-06-01T00:00:00.000Z' },
+  });
+  const unredeemedSummary = effectiveEntitlementSummary(unredeemedKey, {}, now);
+  assert.equal(unredeemedSummary.badgeOwned, true);
+  assert.equal(unredeemedSummary.legacyState, 'owned');
+  assert.equal(unredeemedSummary.entitlement.status, 'unredeemed');
+  assert.equal(unredeemedSummary.entitlement.method, 'key');
+
+  // 5. Revealed key with unknown external activation AND passed expiresAt -> STILL Owned!
+  const revealedPastDeadline = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h2', title: 'Celeste', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'revealed', expiresAt: '2025-01-01T00:00:00.000Z' },
+  });
+  assert.equal(effectiveOwnershipRecord(revealedPastDeadline, {}, now).ownership, 'owned');
+  const revealedSummary = effectiveEntitlementSummary(revealedPastDeadline, {}, now);
+  assert.equal(revealedSummary.badgeOwned, true);
+  assert.equal(revealedSummary.entitlement.status, 'redeemed-unknown-activation');
+
+  // 6. Expired UNCLAIMED key (unrevealed + passed expiresAt, or keyStatus: expired/unavailable) -> Expired (NOT Owned)
+  const expiredUnclaimed = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h3', title: 'Dead Cells', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'unrevealed', expiresAt: '2025-01-01T00:00:00.000Z' },
+  });
+  assert.equal(effectiveOwnershipRecord(expiredUnclaimed, {}, now).ownership, 'expired');
+  assert.equal(effectiveEntitlementSummary(expiredUnclaimed, {}, now).badgeOwned, false);
+  const expiredStatusKey = normalizeProviderItem({
+    provider: 'humble', providerItemId: 'h4', title: 'Hollow Knight', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'expired' },
+  });
+  assert.equal(effectiveOwnershipRecord(expiredStatusKey, {}, now).ownership, 'expired');
+  assert.equal(effectiveEntitlementSummary(expiredStatusKey, {}, now).badgeOwned, false);
+
+  // 7. Fandango: personal library collection -> Owned; general storefront card -> Unknown (Phase 0 preserved)
+  const fandangoLib = fandango.fandangoItemFromCardData({ providerItemId: '12345', title: 'Arrival', typeText: 'movie', ownershipText: '' }, { collectionOwned: true });
+  const fandangoStore = fandango.fandangoItemFromCardData({ providerItemId: '12346', title: 'Storefront Movie', typeText: 'movie', ownershipText: '' }, { collectionOwned: false });
+  assert.equal(fandangoLib.ownership, 'owned');
+  assert.equal(fandangoStore.ownership, 'unknown');
+
+  // 8. Personal Kindle & Audible library entries without affirmative non-ownership -> Owned
+  const kindleLib = normalizeProviderItem({ provider: 'kindle', providerItemId: 'B000000001', title: 'Kindle Book', mediaType: 'book', ownership: 'unknown', metadata: { source: 'amazon-kindle-content-library', originType: '' } });
+  assert.equal(effectiveOwnershipRecord(kindleLib, {}, now).ownership, 'owned');
+  const kindleSample = normalizeProviderItem({ provider: 'kindle', providerItemId: 'B000000002', title: 'Kindle Sample', mediaType: 'book', ownership: 'unknown', metadata: { source: 'amazon-kindle-content-library', originType: 'Sample' } });
+  assert.equal(effectiveOwnershipRecord(kindleSample, {}, now).ownership, 'unknown');
+  const audibleLib = normalizeProviderItem({ provider: 'audible', providerItemId: 'B000000003', title: 'Audible Book', mediaType: 'audiobook', ownership: 'unknown', metadata: { source: 'audible-library-page' } });
+  assert.equal(effectiveOwnershipRecord(audibleLib, {}, now).ownership, 'owned');
+  const audiblePlus = normalizeProviderItem({ provider: 'audible', providerItemId: 'B000000004', title: 'Plus Audio', mediaType: 'audiobook', ownership: 'subscription', metadata: { source: 'audible-library-page' } });
+  assert.equal(effectiveOwnershipRecord(audiblePlus, {}, now).ownership, 'subscription');
+
+  // 9. Explicit user correction overrides automatic derivation while preserving observed provenance
+  const reviewDb = {
+    ownershipReviews: {
+      [koboLibItem.recordRef]: {
+        reviewRef: '11111111-1111-4111-8111-111111111111',
+        ownership: 'returned',
+        source: 'user-correction',
+        note: 'Refunded',
+        evidenceDate: null,
+        confirmedAt: '2026-12-19T00:00:00.000Z',
+        sourceUrl: '',
+        expiresAt: null,
+      },
+    },
+  };
+  const corrected = effectiveEntitlementSummary(koboLibItem, reviewDb, now);
+  assert.equal(corrected.legacyState, 'returned');
+  assert.equal(corrected.badgeOwned, false);
+  assert.equal(corrected.entitlement.method, 'manual-override');
+});
+
+test('Phase 2C: Multiple independent entitlements — subscription availability never negates purchase evidence', () => {
+  const purchase = {
+    version: ENTITLEMENT_VERSION,
+    access: 'permanent',
+    status: 'active',
+    method: 'purchase',
+    confidence: 'high',
+    basis: 'purchase-attribute',
+    subscriptionService: 'none',
+    expiresAt: null,
+    observedAt: null,
+  };
+  const sub = {
+    version: ENTITLEMENT_VERSION,
+    access: 'subscription',
+    status: 'active',
+    method: 'unknown',
+    confidence: 'high',
+    basis: 'kobo-plus-subscription',
+    subscriptionService: 'kobo-plus',
+    expiresAt: null,
+    observedAt: null,
+  };
+  const combined1 = resolveMultipleEntitlements([sub, purchase]);
+  assert.equal(isBadgeOwned(combined1), true);
+  assert.equal(entitlementToLegacyOwnership(combined1), 'owned');
+
+  // Item normalized with both subscription and purchase entitlements stays Owned
+  const item = normalizeProviderItem({
+    provider: 'steam',
+    providerItemId: '620',
+    title: 'Portal 2',
+    mediaType: 'game',
+    ownership: 'subscription',
+    entitlements: [sub, purchase],
+  });
+  assert.equal(item.ownership, 'owned');
+  assert.equal(item.entitlements.length, 2);
+  assert.equal(isBadgeOwned(item.entitlement), true);
+});
+
+test('Phase 2C: Additive v13 -> v14 migration preserves refs, reviews, history, does not invent provenance, and is idempotent', () => {
+  assert.equal(DATABASE_SCHEMA_VERSION, 14);
+  assert.match(VALIDATION_ALGORITHM_VERSION, /phase2c-entitlements/u);
+
+  const profile = newProviderProfile('steam', 'Main');
+  const koboProfile = newProviderProfile('kobo', 'Books');
+  const itemA = normalizeProviderItem({ provider: 'steam', profileId: profile.profileId, providerItemId: '620', title: 'Portal 2', mediaType: 'game', ownership: 'owned' }, '2026-10-01T00:00:00.000Z', { profileKeySpace: profile.keySpace });
+  const itemK = normalizeProviderItem({ provider: 'kobo', profileId: koboProfile.profileId, providerItemId: 'k-1', title: 'Foundation', mediaType: 'book', ownership: 'unknown', metadata: { ownershipBasis: 'library-presence-only' } }, '2026-10-01T00:00:00.000Z', { profileKeySpace: koboProfile.keySpace });
+  // Simulate a raw v13 database (no `entitlement` field, schemaVersion: 13, Kobo stored as 'unknown')
+  const v13 = createEmptyDatabase();
+  v13.schemaVersion = 13;
+  v13.providerProfiles[profile.profileId] = profile;
+  v13.providerProfiles[koboProfile.profileId] = koboProfile;
+  const rawA = { ...itemA }; delete rawA.entitlement;
+  const rawK = { ...itemK, ownership: 'unknown' }; delete rawK.entitlement;
+  v13.providerItems[rawA.id] = rawA;
+  v13.providerItems[rawK.id] = rawK;
+  v13.ownershipReviews[rawA.recordRef] = {
+    reviewRef: '22222222-2222-4222-8222-222222222222',
+    ownership: 'owned',
+    source: 'user-correction',
+    note: 'Keep me',
+    evidenceDate: null,
+    confirmedAt: '2026-10-02T00:00:00.000Z',
+    sourceUrl: '',
+    expiresAt: null,
+  };
+
+  const migrated1 = validateDatabase(v13);
+  assert.equal(migrated1.schemaVersion, 14);
+  assert.equal(migrated1.providerItems[rawA.id].recordRef, rawA.recordRef);
+  assert.equal(migrated1.providerItems[rawK.id].recordRef, rawK.recordRef);
+  // Method is NOT invented as 'purchase' when Steam item had no explicit purchase method metadata
+  assert.equal(migrated1.providerItems[rawA.id].entitlement.method, 'unknown');
+  assert.equal(migrated1.providerItems[rawA.id].entitlement.access, 'permanent');
+  // Kobo library-presence-only promoted to Owned while keeping catalog-presence provenance
+  assert.equal(migrated1.providerItems[rawK.id].ownership, 'owned');
+  assert.equal(migrated1.providerItems[rawK.id].entitlement.basis, 'library-presence-only');
+  assert.equal(migrated1.ownershipReviews[rawA.recordRef].note, 'Keep me');
+
+  // Repeated migration is strictly idempotent
+  const migrated2 = validateDatabase(migrated1);
+  assert.deepEqual(migrated2, migrated1);
+});
+
+test('Phase 2C: Hybrid HMAC account binding via logicalStorage — single-account, multi-account, overlap rejection, backup restore, secret loss, failures', async () => {
+  const mem = createMemoryStorage();
+  const profileA = newProviderProfile('steam', 'Main');
+  const db = createEmptyDatabase();
+  db.providerProfiles[profileA.profileId] = profileA;
+  db.providers.steam = { activeProfileId: profileA.profileId, profileLabel: 'Main', connected: true };
+  const item = normalizeProviderItem({ provider: 'steam', profileId: profileA.profileId, providerItemId: '620', title: 'Portal 2', mediaType: 'game', ownership: 'owned' }, '2026-12-20T00:00:00.000Z', { profileKeySpace: profileA.keySpace });
+  db.providerItems[item.id] = item;
+  mem.data[DATABASE_STORAGE_KEY] = validateDatabase(db);
+
+  const writer = createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+
+  // 1. Ordinary single-account initial bind: silent automatic bind
+  const secret = await writer.accountBinding.ensureInstallSecret();
+  assert.ok(mem.data[INSTALL_SECRET_META_KEY]);
+  const eval1 = await writer.accountBinding.evaluate({ provider: 'steam', rawAccountId: 'steam-user-A' });
+  assert.equal(eval1.decision, 'silent-initial-bind');
+  assert.equal(eval1.allowReplace, true);
+  assert.equal(eval1.needsBind, true);
+
+  const rev0 = await writer.logicalStorage.getRevision();
+  const bound = await writer.accountBinding.bind({ profileId: profileA.profileId, provider: 'steam', rawAccountId: 'steam-user-A', expectedRevision: rev0 });
+  assert.equal(bound.result.accountBinding.status, 'verified');
+  assert.equal(bound.result.accountBinding.secretId, secret.secretId);
+  // Raw account ID is never stored anywhere in DB or meta
+  assert.equal(JSON.stringify(mem.data).includes('steam-user-A'), false);
+
+  // 2. Routine verified sync: automatic silent match
+  const eval2 = await writer.accountBinding.evaluate({ provider: 'steam', rawAccountId: 'steam-user-A' });
+  assert.equal(eval2.decision, 'verified-match');
+  assert.equal(eval2.allowReplace, true);
+  assert.equal(eval2.allowAdditive, true);
+
+  // 3. Accidental account switch with substantial purchase overlap (500 shared items): BLOCKED!
+  const evalMismatch = await writer.accountBinding.evaluate({
+    provider: 'steam',
+    rawAccountId: 'steam-user-B',
+    purchaseOverlapCount: 500,
+  });
+  assert.equal(evalMismatch.decision, 'account-mismatch');
+  assert.equal(evalMismatch.allowReplace, false);
+  assert.equal(evalMismatch.allowAdditive, false);
+  assert.equal(evalMismatch.purchaseOverlapIgnored, true);
+
+  // 4. Portable backup excludes installSecret, strips hmac/secretId, and sets status: 'needs-reverify'
+  const currentDb = await writer.getDatabase();
+  const backup = createBackup(currentDb);
+  const backupJson = JSON.stringify(backup);
+  assert.equal(backupJson.includes(secret.secretHex), false, 'installSecret must never appear in backup');
+  assert.equal(backupJson.includes(bound.result.accountBinding.hmac), false, 'HMAC must never appear in backup');
+  assert.equal(backup.database.providerProfiles[profileA.profileId].accountBinding.status, 'needs-reverify');
+  assert.equal(backup.database.providerProfiles[profileA.profileId].accountBinding.hmac, null);
+  assert.equal(backup.database.providerProfiles[profileA.profileId].accountBinding.secretId, null);
+
+  // 5. Restored backup on a fresh installation: ownership immediately visible; overlap alone insufficient to rebind!
+  const restoredMem = createMemoryStorage({ [DATABASE_STORAGE_KEY]: parseBackup(backup) });
+  const restoredWriter = createStorageWriter(restoredMem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  const restoredItem = await restoredWriter.logicalStorage.getItem(item.recordRef);
+  assert.equal(restoredItem.title, 'Portal 2', 'Restored ownership must be immediately visible before reverification');
+  assert.equal(restoredItem.ownership, 'owned');
+
+  await restoredWriter.accountBinding.ensureInstallSecret();
+  const evalOverlapOnly = await restoredWriter.accountBinding.evaluate({
+    provider: 'steam',
+    rawAccountId: 'steam-user-A',
+    purchaseOverlapCount: 250,
+    reliableIdentityProof: false,
+  });
+  assert.equal(evalOverlapOnly.decision, 'needs-reverify');
+  assert.equal(evalOverlapOnly.allowAdditive, true);
+  assert.equal(evalOverlapOnly.allowReplace, false, 'Overlapping purchases alone must never authorize destructive replacement');
+
+  // With reliable independent identity proof, single-account silently rebinds
+  const evalReliable = await restoredWriter.accountBinding.evaluate({
+    provider: 'steam',
+    rawAccountId: 'steam-user-A',
+    reliableIdentityProof: true,
+  });
+  assert.equal(evalReliable.decision, 'silent-rebind');
+  assert.equal(evalReliable.allowReplace, true);
+  await restoredWriter.accountBinding.bind({ profileId: profileA.profileId, provider: 'steam', rawAccountId: 'steam-user-A' });
+
+  // 6. Secret loss / regeneration deterministically invalidates old binding via secretId mismatch
+  delete restoredMem.data[INSTALL_SECRET_META_KEY];
+  const newSecret = await restoredWriter.accountBinding.ensureInstallSecret();
+  assert.notEqual(newSecret.secretId, secret.secretId);
+  const evalAfterLoss = await restoredWriter.accountBinding.evaluate({ provider: 'steam', rawAccountId: 'steam-user-A', purchaseOverlapCount: 100 });
+  assert.equal(evalAfterLoss.decision, 'needs-reverify');
+  assert.equal(evalAfterLoss.allowReplace, false);
+
+  // 7. Interrupted / quota-failed write & stale revision cannot associate wrong account
+  const staleRev = await writer.logicalStorage.getRevision();
+  const profileB = newProviderProfile('steam', 'Alt');
+  await writer.logicalStorage.runTransaction({ stores: ['accounts'] }, async tx => {
+    await tx.put('accounts', profileB);
+  });
+  await assert.rejects(
+    writer.accountBinding.bind({ profileId: profileB.profileId, provider: 'steam', rawAccountId: 'steam-user-B', expectedRevision: staleRev }),
+    err => err instanceof StorageInterfaceError && err.code === 'storage-conflict'
+  );
+  // Duplicate HMAC across two profiles rejected
+  await assert.rejects(
+    writer.accountBinding.bind({ profileId: profileB.profileId, provider: 'steam', rawAccountId: 'steam-user-A' }),
+    err => err instanceof StorageInterfaceError && err.code === 'storage-conflict'
+  );
+  // Quota failure during bind leaves profileB unbound
+  mem.failNextDbWrite(true);
+  await assert.rejects(
+    writer.accountBinding.bind({ profileId: profileB.profileId, provider: 'steam', rawAccountId: 'steam-user-B' }),
+    err => err instanceof StorageInterfaceError && err.code === 'storage-quota'
+  );
+  assert.equal((await writer.logicalStorage.getAccount(profileB.profileId)).accountBinding, undefined);
+
+  // Successful bind of profileB, then switching to profileB detected cleanly
+  await writer.accountBinding.bind({ profileId: profileB.profileId, provider: 'steam', rawAccountId: 'steam-user-B' });
+  const evalOther = await writer.accountBinding.evaluate({ provider: 'steam', rawAccountId: 'steam-user-B' });
+  assert.equal(evalOther.decision, 'matched-other-profile');
+  assert.equal(evalOther.profileId, profileB.profileId);
+  assert.equal(evalOther.allowReplace, false);
+
+  // Clearing binding uses single-key atomic accounts transaction (no cross-key remove)
+  const cleared = await clearProfileBinding(writer.logicalStorage, { profileId: profileB.profileId });
+  assert.equal(cleared.result.accountBinding.status, 'unbound');
+  assert.equal(cleared.result.accountBinding.hmac, null);
+
+  // HMAC is deterministic for same secret & distinct across different secrets/providers
+  const h1 = await computeAccountHmac(secret.secretHex, 'steam', 'user-1');
+  const h2 = await computeAccountHmac(secret.secretHex, 'gog', 'user-1');
+  assert.notEqual(h1, h2);
+  assert.equal(stripAccountBindingForBackup(bound.result.accountBinding).hmac, null);
+});
+
+test('Phase 2C: MATCH_ITEMS v1 preserves compatibility while reflecting Presumption of Ownership', () => {
+  const koboProfile = newProviderProfile('kobo', 'Books');
+  const humbleProfile = newProviderProfile('humble', 'Games');
+  const db = createEmptyDatabase();
+  db.providerProfiles[koboProfile.profileId] = koboProfile;
+  db.providerProfiles[humbleProfile.profileId] = humbleProfile;
+
+  const koboLib = normalizeProviderItem({
+    provider: 'kobo', profileId: koboProfile.profileId, providerItemId: 'k-lib',
+    title: 'Hyperion', mediaType: 'book', ownership: 'unknown',
+    metadata: { ownershipBasis: 'library-presence-only', authors: ['Dan Simmons'] },
+  }, '2026-12-20T00:00:00.000Z', { profileKeySpace: koboProfile.keySpace });
+  const koboPlus = normalizeProviderItem({
+    provider: 'kobo', profileId: koboProfile.profileId, providerItemId: 'k-plus',
+    title: 'Subscription Catalog Novel', mediaType: 'book', ownership: 'unknown',
+    metadata: { ownershipBasis: 'kobo-plus-availability', authors: ['Some Author'] },
+  }, '2026-12-20T00:00:00.000Z', { profileKeySpace: koboProfile.keySpace });
+  const revealedKey = normalizeProviderItem({
+    provider: 'humble', profileId: humbleProfile.profileId, providerItemId: 'h-rev',
+    title: 'Slay the Spire', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'revealed', expiresAt: '2024-01-01T00:00:00.000Z' },
+  }, '2026-12-20T00:00:00.000Z', { profileKeySpace: humbleProfile.keySpace });
+  const expiredUnclaimed = normalizeProviderItem({
+    provider: 'humble', profileId: humbleProfile.profileId, providerItemId: 'h-exp',
+    title: 'Expired Key Game', mediaType: 'game', ownership: 'owned',
+    metadata: { entitlement: 'third-party-key', keyStatus: 'unrevealed', expiresAt: '2024-01-01T00:00:00.000Z' },
+  }, '2026-12-20T00:00:00.000Z', { profileKeySpace: humbleProfile.keySpace });
+
+  for (const item of [koboLib, koboPlus, revealedKey, expiredUnclaimed]) db.providerItems[item.id] = item;
+  const validated = validateDatabase(db);
+
+  const response = handleExternalApiRequest(validated, {
+    type: 'MATCH_ITEMS',
+    apiVersion: 1,
+    items: [
+      { title: 'Hyperion', mediaType: 'book', authors: ['Dan Simmons'] },
+      { title: 'Subscription Catalog Novel', mediaType: 'book', authors: ['Some Author'] },
+      { title: 'Slay the Spire', mediaType: 'game' },
+      { title: 'Expired Key Game', mediaType: 'game' },
+    ],
+  });
+  assert.equal(response.ok, true);
+  assert.equal(response.apiVersion, 1);
+  assert.equal(response.results[0].owned, true, 'Kobo personal library book must match as Owned via v1');
+  assert.equal(response.results[1].owned, false, 'Kobo Plus availability alone must NOT match as Owned');
+  assert.equal(response.results[2].owned, true, 'Revealed key past expiresAt must remain Owned via v1');
+  assert.equal(response.results[3].owned, false, 'Expired unclaimed key must NOT match as Owned');
+});

@@ -2,6 +2,7 @@ import {validateComicCoverageMerges} from './comic-series-merges.js';
 import {validateComicCoverageNames} from './comic-series-names.js';
 import { BACKUP_FORMAT, BACKUP_VERSION } from './constants.js';
 import { validateDatabase } from './models.js';
+import { stripAccountBindingForBackup } from './account-binding.js';
 import { STORAGE_MESSAGE_TYPE, STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from './storage-protocol.js';
 import {validateComicCoverageStarts,validateComicCoverageTransitions} from './ui-preferences.js';
 
@@ -88,11 +89,20 @@ export function exportBackupBlob() {
 
 export function createBackup(database, preferences) {
   const validated = validateDatabase(database);
+  const sanitizedProfiles = Object.fromEntries(
+    Object.entries(validated.providerProfiles ?? {}).map(([id, profile]) => [
+      id,
+      profile.accountBinding
+        ? { ...profile, accountBinding: stripAccountBindingForBackup(profile.accountBinding) }
+        : profile,
+    ])
+  );
+  const portable = { ...validated, providerProfiles: sanitizedProfiles };
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
-    database: validated,
+    database: portable,
     ...(preferences ? {comicCoverageStarts:validateComicCoverageStarts(preferences.comicCoverageStarts??{}),comicCoverageTransitions:validateComicCoverageTransitions(preferences.comicCoverageTransitions??{}),comicCoverageMerges:validateComicCoverageMerges(preferences.comicCoverageMerges??{}),comicCoverageNames:validateComicCoverageNames(preferences.comicCoverageNames??{})} : {})
   };
 }

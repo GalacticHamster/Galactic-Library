@@ -599,6 +599,14 @@ export function createMonolithStoreAdapter({
             }
             return keys.map(key => readFromDb(working, store, key));
           },
+          async getAll(store) {
+            requireStore(store);
+            if (store === 'accounts') return Object.values(working.providerProfiles ?? {}).map(clone);
+            if (store === 'providerItems') return Object.values(working.providerItems ?? {}).map(clone);
+            if (store === 'canonical') return Object.values(working.canonicalItems ?? {}).map(clone);
+            if (store === 'history') return Object.entries(working.providerHistory ?? {}).map(([ref, entry]) => ({ ref, ...clone(entry) }));
+            throw new StorageInterfaceError('storage-validation', `getAll is not supported for store "${store}" in monolith-v1.`);
+          },
           async putMany(store, values) {
             requireStore(store);
             if (store === 'meta') {

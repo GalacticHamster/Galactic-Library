@@ -1,6 +1,7 @@
 import {PROVIDERS} from './constants.js';
 import {validateProviderStates} from './provider-state.js';
 import {object,text,date} from './validation.js';
+import {validateAccountBinding} from './account-binding.js';
 
 export const profileRef=value=>{if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(value??''))throw Error('Invalid provider profile reference.');return value;};
 export const profileItemKey=(provider,native,namespace)=>namespace?`${provider}@${namespace}:${native}`:`${provider}:${native}`;
@@ -22,9 +23,11 @@ export function validateProviderProfiles(value={}){
     if(p.assumeUnconfirmedOwned!==undefined&&(p.provider!=='kobo'||typeof p.assumeUnconfirmedOwned!=='boolean'))throw Error('Invalid Kobo account ownership preference.');
     if(p.sourceAccountFingerprint!==undefined&&(!['nintendo','playstation','xbox'].includes(p.provider)||typeof p.sourceAccountFingerprint!=='string'||!/^[a-f0-9]{64}$/u.test(p.sourceAccountFingerprint)))throw Error('Invalid '+(p.provider==='nintendo'?'Nintendo':p.provider==='xbox'?'Xbox':'PlayStation')+' account binding.');
     if(p.sourceAccountFingerprint){if(bindings.has(p.provider+':'+p.sourceAccountFingerprint))throw Error('Duplicate '+(p.provider==='nintendo'?'Nintendo':p.provider==='xbox'?'Xbox':'PlayStation')+' account binding.');bindings.add(p.provider+':'+p.sourceAccountFingerprint);}
+    const accountBinding=p.accountBinding!==undefined?validateAccountBinding(p.accountBinding):undefined;
+    if(accountBinding?.status==='verified'){const hmacKey=`hmac:${p.provider}:${accountBinding.secretId}:${accountBinding.hmac}`;if(bindings.has(hmacKey))throw Error('Duplicate provider account binding.');bindings.add(hmacKey);}
     const state=validateProviderStates({[p.provider]:p.state??{}})[p.provider];delete state.activeProfileId;state.profileLabel=nickname;
     const legacyArchive={};object(p.legacyArchive??{},'Legacy archive dates');if(Object.keys(p.legacyArchive??{}).length>500000)throw Error('Too many legacy archive dates.');for(const [ref,at]of Object.entries(p.legacyArchive??{}))legacyArchive[profileRef(ref)]=date(at);
-    return [id,{...(Object.keys(legacyArchive).length?{legacyArchive}:{}),...(p.assumeUnconfirmedOwned===true?{assumeUnconfirmedOwned:true}:{}),...(p.sourceAccountFingerprint?{sourceAccountFingerprint:p.sourceAccountFingerprint}:{}),profileId:id,provider:p.provider,nickname,keySpace,state,lastSelectedAt:date(p.lastSelectedAt),provenance:p.provenance}];
+    return [id,{...(Object.keys(legacyArchive).length?{legacyArchive}:{}),...(p.assumeUnconfirmedOwned===true?{assumeUnconfirmedOwned:true}:{}),...(p.sourceAccountFingerprint?{sourceAccountFingerprint:p.sourceAccountFingerprint}:{}),...(accountBinding?{accountBinding}:{}),profileId:id,provider:p.provider,nickname,keySpace,state,lastSelectedAt:date(p.lastSelectedAt),provenance:p.provenance}];
   }));
 }
 // Migration/unscoped legacy bootstrap reserves one legacy namespace; its IDs remain stable;
