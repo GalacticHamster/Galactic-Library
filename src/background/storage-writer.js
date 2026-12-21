@@ -2566,13 +2566,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
 
   const logicalStorage = createMonolithStoreAdapter({
-    storageArea: committedArea,
+    storageArea,
     ready,
     runExclusive,
     getReadSnapshot: () => getQueryDatabase(),
-    getRevisionDigest: async () => (await getLibraryRevisionDigest())?.digest ?? null,
-    onCommitted: (committed) => {
-      publishQuerySnapshot(committed);
+    getRevisionDigest: async (db) => {
+      if (!db) return null;
+      const digest = await checkDigest(db);
+      const observations = await readObservations(db);
+      return `${digest}:${observations.token ?? 'none'}`;
+    },
+    getEpoch: () => querySnapshotEpoch,
+    validateBeforeCommit: db => validateDatabase(db),
+    onCommitted: () => {
       invalidateRefreshPreflight();
     },
   });

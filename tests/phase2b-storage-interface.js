@@ -15,6 +15,17 @@ import { createEmptyDatabase, normalizeProviderItem } from '../src/lib/models.js
 import { newProviderProfile } from '../src/lib/provider-profiles.js';
 import { createStorageWriter } from '../src/background/storage-writer.js';
 import { DATABASE_STORAGE_KEY } from '../src/lib/constants.js';
+import { BACKUP_RESTORE_CHUNK_BYTES } from '../src/lib/storage.js';
+
+const validReadingState = (status = 'reading', progress = 50, revisionRef = '11111111-1111-4111-8111-111111111111') => ({
+  revisionRef,
+  status,
+  progress,
+  access: 'unknown',
+  downloaded: false,
+  accessCheckedAt: null,
+  updatedAt: '2026-12-20T00:00:00.000Z',
+});
 
 function createMemoryStorageArea(initial = {}) {
   const data = structuredClone(initial);
@@ -183,39 +194,39 @@ async function runAdapterContractSuite(name, buildAdapter) {
     adapter.runTransaction({ stores: ['userData'], reason: 't1' }, async tx => {
       order.push('t1-start');
       await new Promise(r => setTimeout(r, 15));
-      await tx.put('userData', { kind: 'readingStates', ref: seed.itemA.recordRef, value: { status: 'playing', rev: 1 } });
+      await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('reading', 40, '11111111-1111-4111-8111-111111111111') });
       order.push('t1-end');
     }),
     adapter.runTransaction({ stores: ['userData'], reason: 't2' }, async tx => {
       order.push('t2-start');
-      await tx.put('userData', { kind: 'readingStates', ref: seed.itemB.recordRef, value: { status: 'completed', rev: 2 } });
+      await tx.put('userData', { kind: 'ownershipReviews', ref: seed.itemA.recordRef, value: { reviewRef: '22222222-2222-4222-8222-222222222222', ownership: 'owned', source: 'user-correction', note: 'Receipt check', evidenceDate: null, confirmedAt: '2026-12-20T00:00:00.000Z', sourceUrl: '', expiresAt: null } });
       order.push('t2-end');
     }),
   ]);
   assert.deepEqual(order, ['t1-start', 't1-end', 't2-start', 't2-end'], `${name}: FIFO transaction ordering`);
-  assert.equal((await adapter.getUserData('readingStates', seed.itemA.recordRef))?.status, 'playing', `${name}: t1 persisted`);
-  assert.equal((await adapter.getUserData('readingStates', seed.itemB.recordRef))?.status, 'completed', `${name}: t2 persisted`);
+  assert.equal((await adapter.getUserData('readingStates', seed.itemC.recordRef))?.status, 'reading', `${name}: t1 persisted`);
+  assert.equal((await adapter.getUserData('ownershipReviews', seed.itemA.recordRef))?.ownership, 'owned', `${name}: t2 persisted`);
 
   // Failed transaction aborts cleanly with zero partial writes
   const revBeforeFail = await adapter.getRevision();
   await assert.rejects(
     adapter.runTransaction({ stores: ['userData'], reason: 'abort-test' }, async tx => {
-      await tx.put('userData', { kind: 'readingStates', ref: seed.itemA.recordRef, value: { status: 'should-not-commit' } });
+      await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('completed', 100, '33333333-3333-4333-8333-333333333333') });
       throw new Error('simulated crash');
     }),
     error => error instanceof StorageInterfaceError && error.code === 'storage-aborted'
   );
-  assert.equal((await adapter.getUserData('readingStates', seed.itemA.recordRef))?.status, 'playing', `${name}: rollback preserved prior state`);
+  assert.equal((await adapter.getUserData('readingStates', seed.itemC.recordRef))?.status, 'reading', `${name}: rollback preserved prior state`);
   assert.equal((await adapter.getRevision()).epoch, revBeforeFail.epoch, `${name}: aborted tx did not bump epoch`);
 
   // Stale revision returns storage-conflict without overwriting newer data
   await assert.rejects(
     adapter.runTransaction({ stores: ['userData'], expectedRevision: rev0, reason: 'stale-write' }, async tx => {
-      await tx.put('userData', { kind: 'readingStates', ref: seed.itemA.recordRef, value: { status: 'stale' } });
+      await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('unread', 0, '44444444-4444-4444-8444-444444444444') });
     }),
     error => error instanceof StorageInterfaceError && error.code === 'storage-conflict' && error.retryable === true
   );
-  assert.equal((await adapter.getUserData('readingStates', seed.itemA.recordRef))?.status, 'playing', `${name}: stale write blocked`);
+  assert.equal((await adapter.getUserData('readingStates', seed.itemC.recordRef))?.status, 'reading', `${name}: stale write blocked`);
 
   // Undeclared store access is rejected
   await assert.rejects(
@@ -349,6 +360,185 @@ export function phase2bStorageInterfaceTests() {
     assert.throws(() => validateStorageAdapter(null), StorageInterfaceError);
     assert.throws(() => validateStorageAdapter({ backend: 'unknown' }), StorageInterfaceError);
     assert.throws(() => validateStorageAdapter({ backend: 'monolith-v1' }), StorageInterfaceError);
+  });
+
+  add('monolith-v1 meta-only transaction skips monolith DB rewrite and supports delete', async () => {
+    const seed = makeSeed();
+    const db = createEmptyDatabase();
+    db.providerProfiles[seed.steamProfile.profileId] = seed.steamProfile;
+    db.providerItems[seed.itemA.id] = seed.itemA;
+    const area = createMemoryStorageArea({ [DATABASE_STORAGE_KEY]: db });
+    const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+    await writer.logicalStorage.runTransaction({ stores: ['meta'], reason: 'write-meta' }, async tx => {
+      await tx.put('meta', { key: 'installSecretMeta', value: { version: 1, tag: 'ok' } });
+      assert.equal((await tx.get('meta', 'installSecretMeta'))?.version, 1);
+    });
+    assert.equal((await writer.logicalStorage.getMeta('installSecretMeta'))?.tag, 'ok');
+    assert.equal(area.setCalls, 1, 'meta-only write performs one storage.set');
+    assert.equal(area.peek(DATABASE_STORAGE_KEY).providerItems[seed.itemA.id].title, 'Portal 2');
+    await writer.logicalStorage.runTransaction({ stores: ['meta'], reason: 'del-meta' }, async tx => {
+      await tx.delete('meta', 'installSecretMeta');
+      assert.equal(await tx.get('meta', 'installSecretMeta'), null);
+    });
+    assert.equal(await writer.logicalStorage.getMeta('installSecretMeta'), null);
+  });
+
+  add('monolith-v1 expectedRevision fails closed after legacy mutation and on missing digest', async () => {
+    const seed = makeSeed();
+    const db = createEmptyDatabase();
+    db.providerProfiles[seed.koboProfile.profileId] = seed.koboProfile;
+    db.providers.kobo = { ...(db.providers.kobo ?? {}), activeProfileId: seed.koboProfile.profileId };
+    db.providerItems[seed.itemC.id] = seed.itemC;
+    const area = createMemoryStorageArea({ [DATABASE_STORAGE_KEY]: db });
+    const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+    const revBefore = await writer.logicalStorage.getRevision();
+    await writer.execute('saveReadingState', [seed.itemC.recordRef, { status: 'reading', progress: 25, access: 'unknown', downloaded: false }, null]);
+    const revAfter = await writer.logicalStorage.getRevision();
+    assert.notEqual(revAfter.epoch, revBefore.epoch, 'legacy mutation advances shared querySnapshotEpoch');
+    assert.notEqual(revAfter.digest, revBefore.digest, 'legacy mutation changes revision digest');
+    await assert.rejects(
+      writer.logicalStorage.runTransaction({ stores: ['userData'], expectedRevision: revBefore }, async tx => {
+        await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('completed', 100) });
+      }),
+      error => error instanceof StorageInterfaceError && error.code === 'storage-conflict'
+    );
+    // Missing digest fails closed when caller requested digest match
+    const noDigestAdapter = createMonolithStoreAdapter({
+      storageArea: area,
+      runExclusive: fn => fn(),
+      getReadSnapshot: async () => db,
+      getRevisionDigest: async () => null,
+    });
+    await assert.rejects(
+      noDigestAdapter.runTransaction({ stores: ['userData'], expectedRevision: { digest: 'deadbeef' } }, async tx => {
+        await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('completed', 100) });
+      }),
+      error => error instanceof StorageInterfaceError && error.code === 'storage-conflict'
+    );
+  });
+
+  add('monolith-v1 validateBeforeCommit rejects invalid state and quota failure preserves staged scans', async () => {
+    const seed = makeSeed();
+    const db = createEmptyDatabase();
+    db.providerProfiles[seed.steamProfile.profileId] = seed.steamProfile;
+    db.providerItems[seed.itemA.id] = seed.itemA;
+    db.providerItems[seed.itemC.id] = seed.itemC;
+    db.providerProfiles[seed.koboProfile.profileId] = seed.koboProfile;
+    let failSet = false;
+    const base = createMemoryStorageArea({ [DATABASE_STORAGE_KEY]: db });
+    const area = {
+      ...base,
+      async set(updates) {
+        if (failSet && Object.hasOwn(updates, DATABASE_STORAGE_KEY)) throw new Error('QUOTA_BYTES quota exceeded');
+        return base.set(updates);
+      },
+      peek: k => base.peek(k),
+    };
+    const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+    // Invalid v13 readingState rejected atomically
+    await assert.rejects(
+      writer.logicalStorage.runTransaction({ stores: ['userData'] }, async tx => {
+        await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: { status: 'invalid-shape' } });
+      }),
+      error => error instanceof StorageInterfaceError && error.code === 'storage-validation'
+    );
+    assert.equal(await writer.logicalStorage.getUserData('readingStates', seed.itemC.recordRef), null);
+
+    // Quota failure during commitStagedScan retains staged rows for retry
+    const stagedItem = normalizeProviderItem({
+      provider: 'steam',
+      profileId: seed.steamProfile.profileId,
+      providerItemId: '70',
+      title: 'Half-Life',
+      mediaType: 'game',
+      ownership: 'owned',
+      metadata: { steamAppId: '70' },
+    }, '2026-12-20T00:00:00.000Z', { profileKeySpace: seed.steamProfile.keySpace });
+    await writer.logicalStorage.runTransaction({ stores: ['syncStaging'] }, async tx => {
+      await tx.stageBatch('scan-quota', [stagedItem]);
+    });
+    failSet = true;
+    await assert.rejects(
+      writer.logicalStorage.runTransaction({ stores: ['syncStaging', 'providerItems'] }, async tx => {
+        await tx.commitStagedScan('scan-quota');
+      }),
+      error => error instanceof StorageInterfaceError && error.code === 'storage-quota'
+    );
+    assert.equal(await writer.logicalStorage.getItem(stagedItem.recordRef), null);
+    failSet = false;
+    await writer.logicalStorage.runTransaction({ stores: ['syncStaging', 'providerItems'] }, async tx => {
+      await tx.commitStagedScan('scan-quota');
+    });
+    assert.equal((await writer.logicalStorage.getItem(stagedItem.recordRef))?.title, 'Half-Life');
+  });
+
+  add('monolith-v1 enforces detached reads, wrapped PROFILE_HINTS update, restart persistence, and concurrent legacy writes', async () => {
+    const seed = makeSeed();
+    const db = createEmptyDatabase();
+    db.providerProfiles[seed.koboProfile.profileId] = seed.koboProfile;
+    db.providers.kobo = { ...(db.providers.kobo ?? {}), activeProfileId: seed.koboProfile.profileId };
+    db.providerItems[seed.itemC.id] = seed.itemC;
+    const area = createMemoryStorageArea({ [DATABASE_STORAGE_KEY]: db });
+    const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+
+    // Detached read mutation cannot leak into snapshot or storage
+    const fetched = await writer.logicalStorage.getItem(seed.itemC.recordRef);
+    fetched.title = 'MUTATED';
+    assert.equal((await writer.logicalStorage.getItem(seed.itemC.recordRef)).title, 'Dune');
+
+    // Concurrent logical write + legacy write serialize cleanly with zero lost updates
+    await Promise.all([
+      writer.logicalStorage.runTransaction({ stores: ['userData'] }, async tx => {
+        await tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState('reading', 30, '55555555-5555-4555-8555-555555555555') });
+      }),
+      writer.execute('saveOwnershipPolicy', [{ providers: { kobo: true } }]),
+    ]);
+    assert.equal((await writer.logicalStorage.getUserData('readingStates', seed.itemC.recordRef))?.status, 'reading');
+    assert.equal(area.peek(DATABASE_STORAGE_KEY).ownershipPolicy.providers.kobo, true);
+    // Wrapped storageArea updated PROFILE_HINTS
+    assert.equal(area.peek('galacticLibraryProviderProfileHints')?.kobo?.profileId, seed.koboProfile.profileId);
+
+    // Simulated worker restart over same storageArea reads committed state
+    const restarted = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+    assert.equal((await restarted.logicalStorage.getUserData('readingStates', seed.itemC.recordRef))?.progress, 30);
+    assert.equal((await restarted.logicalStorage.getRevision()).digest, (await writer.logicalStorage.getRevision()).digest);
+  });
+
+  add('storageWriter preserves Phase 1C sender-isolation and 2 MiB-char chunk step', async () => {
+    const seed = makeSeed();
+    const db = createEmptyDatabase();
+    db.providerProfiles[seed.steamProfile.profileId] = seed.steamProfile;
+    db.providerItems[seed.itemA.id] = seed.itemA;
+    // Pad items so JSON > 2 MiB chars
+    for (let i = 0; i < 6000; i++) {
+      const item = normalizeProviderItem({
+        provider: 'steam',
+        profileId: seed.steamProfile.profileId,
+        providerItemId: `pad-${i}`,
+        title: `Padding Game Title ${i} ${'x'.repeat(200)}`,
+        mediaType: 'game',
+        ownership: 'owned',
+      }, '2026-12-20T00:00:00.000Z', { profileKeySpace: seed.steamProfile.keySpace });
+      db.providerItems[item.id] = item;
+    }
+    const area = createMemoryStorageArea({ [DATABASE_STORAGE_KEY]: db });
+    const writer = createStorageWriter(area, Promise.resolve(), { cacheQuerySnapshots: true });
+
+    const { restoreToken } = await writer.execute('beginBackupRestore', [{ totalBytes: 1024 }], null, { senderContext: 'tab-a' });
+    await assert.rejects(
+      writer.execute('abortBackupRestore', [restoreToken], null, { senderContext: 'tab-b' }),
+      /another page context/iu
+    );
+    await writer.execute('abortBackupRestore', [restoreToken], null, { senderContext: 'tab-a' });
+
+    const read = await writer.execute('beginChunkedRead', ['backupExport', null], null, { senderContext: 'tab-a' });
+    assert.equal(read.inline, false);
+    assert.equal(read.maxChunkBytes, Math.floor(BACKUP_RESTORE_CHUNK_BYTES / 2), 'chunk step must stay 2 MiB chars');
+    await assert.rejects(
+      writer.execute('closeChunkedRead', [read.readToken], null, { senderContext: 'tab-b' }),
+      /another page context/iu
+    );
+    await writer.execute('closeChunkedRead', [read.readToken], null, { senderContext: 'tab-a' });
   });
 
   return tests;

@@ -297,6 +297,8 @@ export function createMonolithStoreAdapter({
   runExclusive,
   getReadSnapshot,
   getRevisionDigest = async () => null,
+  getEpoch = null,
+  validateBeforeCommit = null,
   onCommitted = () => {},
 } = {}) {
   if (!storageArea || typeof storageArea.get !== 'function' || typeof storageArea.set !== 'function') {
@@ -309,7 +311,8 @@ export function createMonolithStoreAdapter({
     throw new StorageInterfaceError('storage-validation', 'Monolith adapter requires getReadSnapshot().');
   }
 
-  let epoch = 0;
+  let localEpoch = 0;
+  const currentEpoch = () => (typeof getEpoch === 'function' ? getEpoch() : localEpoch);
   const stagedScans = new Map();
 
   const readDb = async () => {
@@ -321,7 +324,7 @@ export function createMonolithStoreAdapter({
   };
 
   const makeRevision = async db => ({
-    epoch,
+    epoch: currentEpoch(),
     digest: await getRevisionDigest(db),
     schemaVersion: db?.schemaVersion ?? DATABASE_SCHEMA_VERSION,
   });
@@ -339,7 +342,7 @@ export function createMonolithStoreAdapter({
     }
     if (store === 'canonical') return clone(db.canonicalItems?.[key] ?? null);
     if (store === 'history') return clone(db.providerHistory?.[key] ?? null);
-    if (store === 'meta') return clone(db.meta?.[key] ?? null);
+    if (store === 'settings' && key === 'ownershipPolicy') return clone(db.ownershipPolicy ?? null);
     return null;
   }
 
@@ -395,6 +398,13 @@ export function createMonolithStoreAdapter({
       const key = value?.key ?? value?.item?.recordRef;
       if (!key) throw new StorageInterfaceError('storage-validation', 'History record requires key or item.recordRef.');
       db.providerHistory[key] = clone(value);
+      return;
+    }
+    if (store === 'settings') {
+      if (removeKey !== undefined || value?.key !== 'ownershipPolicy') {
+        throw new StorageInterfaceError('storage-validation', 'Only settings key "ownershipPolicy" is writable in monolith-v1 transaction.');
+      }
+      db.ownershipPolicy = clone(value.value);
       return;
     }
     throw new StorageInterfaceError('storage-validation', `Store "${store}" is not writable in monolith-v1 transaction.`);
@@ -512,73 +522,124 @@ export function createMonolithStoreAdapter({
         const stored = await storageArea.get({ [DATABASE_STORAGE_KEY]: null });
         const current = stored[DATABASE_STORAGE_KEY];
         if (spec.expectedRevision !== undefined && spec.expectedRevision !== null) {
-          const currentDigest = await getRevisionDigest(current);
           const expected = spec.expectedRevision;
-          if (
-            (Number.isSafeInteger(expected.epoch) && expected.epoch !== epoch)
-            || (typeof expected.digest === 'string' && expected.digest && currentDigest && expected.digest !== currentDigest)
-          ) {
-            throw new StorageInterfaceError('storage-conflict', 'Storage revision changed before commit.', { retryable: true });
+          const epochNow = currentEpoch();
+          if (Number.isSafeInteger(expected.epoch) && expected.epoch !== epochNow) {
+            throw new StorageInterfaceError('storage-conflict', 'Storage revision epoch changed before commit.', { retryable: true });
+          }
+          if (typeof expected.digest === 'string' && expected.digest) {
+            const currentDigest = await getRevisionDigest(current);
+            if (!currentDigest || expected.digest !== currentDigest) {
+              throw new StorageInterfaceError('storage-conflict', 'Storage revision digest changed before commit.', { retryable: true });
+            }
           }
         }
         const working = clone(current);
         if (!working) {
           throw new StorageInterfaceError('storage-not-found', 'Database has not been initialized.');
         }
-        let dirty = false;
+        let dirtyDb = false;
+        const metaWrites = new Map();
+        const metaDeletes = new Set();
+        const pendingStaged = new Map();
+        const pendingCommittedScans = new Set();
+        const pendingAbortedScans = new Set();
+        const assertMetaKey = key => {
+          if (typeof key !== 'string' || !key || key === DATABASE_STORAGE_KEY) {
+            throw new StorageInterfaceError('storage-validation', 'Meta key must be a non-empty non-database key.');
+          }
+        };
         const requireStore = store => {
           if (!allowed.has(store)) {
             throw new StorageInterfaceError('storage-validation', `Store "${store}" was not declared in transaction.`);
           }
         };
-        const pendingStaged = new Set();
+        const readMetaInTx = async key => {
+          assertMetaKey(key);
+          if (metaDeletes.has(key)) return null;
+          if (metaWrites.has(key)) return clone(metaWrites.get(key));
+          const res = await storageArea.get({ [key]: null });
+          return clone(res[key] ?? null);
+        };
         const tx = {
           stores: Object.freeze([...allowed]),
           async get(store, key) {
             requireStore(store);
+            if (store === 'meta') return readMetaInTx(key);
             return readFromDb(working, store, key);
           },
           async put(store, value) {
             requireStore(store);
+            if (store === 'meta') {
+              assertMetaKey(value?.key);
+              metaWrites.set(value.key, clone(value.value));
+              metaDeletes.delete(value.key);
+              return;
+            }
             writeToDb(working, store, value);
-            dirty = true;
+            dirtyDb = true;
           },
           async delete(store, key) {
             requireStore(store);
+            if (store === 'meta') {
+              assertMetaKey(key);
+              metaWrites.delete(key);
+              metaDeletes.add(key);
+              return;
+            }
             writeToDb(working, store, null, key);
-            dirty = true;
+            dirtyDb = true;
           },
           async getMany(store, keys) {
             requireStore(store);
+            if (store === 'meta') {
+              const out = [];
+              for (const key of keys) out.push(await readMetaInTx(key));
+              return out;
+            }
             return keys.map(key => readFromDb(working, store, key));
           },
           async putMany(store, values) {
             requireStore(store);
+            if (store === 'meta') {
+              for (const value of values) {
+                assertMetaKey(value?.key);
+                metaWrites.set(value.key, clone(value.value));
+                metaDeletes.delete(value.key);
+              }
+              return;
+            }
             for (const value of values) writeToDb(working, store, value);
-            if (values.length) dirty = true;
+            if (values.length) dirtyDb = true;
           },
           async stageBatch(scanId, rows) {
             requireStore('syncStaging');
             if (typeof scanId !== 'string' || !scanId) {
               throw new StorageInterfaceError('storage-validation', 'stageBatch requires a scanId.');
             }
-            const existing = stagedScans.get(scanId) ?? [];
-            stagedScans.set(scanId, [...existing, ...rows.map(clone)]);
-            pendingStaged.add(scanId);
+            const base = pendingAbortedScans.has(scanId)
+              ? []
+              : (pendingStaged.get(scanId) ?? stagedScans.get(scanId) ?? []);
+            pendingAbortedScans.delete(scanId);
+            pendingStaged.set(scanId, [...base, ...rows.map(clone)]);
           },
           async commitStagedScan(scanId) {
             requireStore('syncStaging');
             requireStore('providerItems');
-            const rows = stagedScans.get(scanId) ?? [];
+            const rows = pendingAbortedScans.has(scanId)
+              ? []
+              : (pendingStaged.get(scanId) ?? stagedScans.get(scanId) ?? []);
             for (const row of rows) writeToDb(working, 'providerItems', row);
-            stagedScans.delete(scanId);
             pendingStaged.delete(scanId);
-            if (rows.length) dirty = true;
+            pendingCommittedScans.add(scanId);
+            pendingAbortedScans.delete(scanId);
+            if (rows.length) dirtyDb = true;
           },
           async abortStagedScan(scanId) {
             requireStore('syncStaging');
-            stagedScans.delete(scanId);
             pendingStaged.delete(scanId);
+            pendingCommittedScans.delete(scanId);
+            pendingAbortedScans.add(scanId);
           },
         };
 
@@ -586,16 +647,30 @@ export function createMonolithStoreAdapter({
         try {
           result = await work(tx);
         } catch (error) {
-          for (const scanId of pendingStaged) stagedScans.delete(scanId);
           if (error instanceof StorageInterfaceError) throw error;
           throw new StorageInterfaceError('storage-aborted', error?.message ?? 'Transaction aborted.', { cause: error });
         }
 
-        if (dirty) {
+        let dbToWrite = working;
+        if (dirtyDb && typeof validateBeforeCommit === 'function') {
           try {
-            await storageArea.set({ [DATABASE_STORAGE_KEY]: working });
-            epoch += 1;
-            onCommitted(working);
+            dbToWrite = validateBeforeCommit(working);
+          } catch (error) {
+            throw new StorageInterfaceError('storage-validation', error?.message ?? 'Transaction failed schema validation.', { cause: error });
+          }
+        }
+
+        const hasMetaWrites = metaWrites.size > 0;
+        const hasMetaDeletes = metaDeletes.size > 0;
+        if (dirtyDb || hasMetaWrites || hasMetaDeletes) {
+          const updates = {};
+          if (dirtyDb) updates[DATABASE_STORAGE_KEY] = dbToWrite;
+          for (const [k, v] of metaWrites) updates[k] = v;
+          try {
+            if (dirtyDb || hasMetaWrites) await storageArea.set(updates);
+            if (hasMetaDeletes && typeof storageArea.remove === 'function') {
+              await storageArea.remove([...metaDeletes]);
+            }
           } catch (error) {
             const quota = /quota|QUOTA/iu.test(String(error?.message ?? ''));
             throw new StorageInterfaceError(
@@ -604,8 +679,18 @@ export function createMonolithStoreAdapter({
               { retryable: false, cause: error }
             );
           }
+          if (dirtyDb) {
+            localEpoch += 1;
+            onCommitted(dbToWrite);
+          }
         }
-        return { result, revision: await makeRevision(dirty ? working : current) };
+
+        // Apply staged-scan updates only after storage commit succeeds.
+        for (const scanId of pendingAbortedScans) stagedScans.delete(scanId);
+        for (const scanId of pendingCommittedScans) stagedScans.delete(scanId);
+        for (const [scanId, rows] of pendingStaged) stagedScans.set(scanId, rows);
+
+        return { result, revision: await makeRevision(dirtyDb ? dbToWrite : current) };
       });
     },
   });
