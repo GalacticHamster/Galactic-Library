@@ -5,7 +5,7 @@ Implements `src/lib/storage-interface.js` and exposes `storageWriter.logicalStor
 ## Production Adoption Status (Acceptance Audit)
 
 - **Exported & wired:** `storageWriter.logicalStorage` is constructed once in `src/background/storage-writer.js` using the **wrapped** `storageArea` (preserving `PROFILE_HINTS`, `beginObservationSave`/`finishObservationSave`, `certificates.clear()`, and `publishQuerySnapshot`), shared `querySnapshotEpoch`, deadlock-free `getRevisionDigest(db)` (never re-entering `tail` / `execute()`), and `validateBeforeCommit: db => validateDatabase(db)`.
-- **Current production caller adoption:** **`0 / 98`** existing `STORAGE_OPERATIONS` currently route through `storageWriter.logicalStorage`. All `98 / 98` remain implemented through legacy monolith helpers inside `storage-writer.js` (`getDatabase()`, `persistDatabase()`, and wrapped `storageArea` methods). No wholesale rewrite of working legacy operations was undertaken in Phase 2B.
+- **Current production caller adoption:** **`0 / 98`** existing `STORAGE_OPERATIONS` currently route through `storageWriter.logicalStorage`. All `98 / 98` remain implemented through legacy monolith helpers inside `storage-writer.js` (`getDatabase()`, `persistDatabase()`, and wrapped `storageArea` methods). No wholesale rewrite of working legacy operations was undertaken in Phase 2B. *(Phase 2C update: account binding (`storageWriter.accountBinding`) is built on `logicalStorage` and runs inside the replace and merge operations; the operations themselves still use the legacy helpers.)*
 - **Direct `DATABASE_STORAGE_KEY` access outside storage layer:**
   - `src/lib/constants.js` (key constant definition)
   - `src/lib/storage-interface.js` & `src/background/storage-writer.js` (storage layer itself)

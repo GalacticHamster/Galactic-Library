@@ -1,22 +1,42 @@
 # Phase 2D — Provider Metadata Acquisition & Legacy Console Continuity
 
-Implements verified, zero-extra-request metadata acquisition across existing provider payloads and reconciles legacy console (`nintendo`, `playstation`, `xbox`) historical account-continuity checks with the **Presumption of Account Continuity** policy.
+Phase 2D extracts provider metadata that existing requests already return. It also reconciles the legacy console (`nintendo`, `playstation`, `xbox`) account-continuity checks with the **Presumption of Account Continuity**. It adds no requests, permissions, or migrations.
 
-## 1. Verified Provider Metadata Improvements (Zero New Requests or Permissions)
+## 1. Extracted Metadata and Evidence Status
 
-All changes extract strictly verified fields already present in existing provider responses, omitting missing or malformed values rather than inventing metadata:
+Each field is omitted when it is missing or malformed. Missing metadata is neutral: it never blocks Owned and never creates a contradiction.
 
-| Provider | File(s) | Extracted Verified Fields | Duplicate-Purchase & Phase 2E Benefit |
-|---|---|---|---|
-| **Steam** | `src/providers/steam-store.js` | `developers` (`basic_info.developers`), `publisher` (`basic_info.publishers`), `publicationDate` (`release.steam_release_date`, Unix seconds → `YYYY-MM-DD`) | Immediately feeds Phase 1D S4 developer and release-year contradiction detection on Steam games with zero extra requests (`include_basic_info: true` was already requested) |
-| **GOG** | `src/providers/gog.js` | `publicationDate` (`releaseDate` Unix seconds, `{ date }`, or ISO string), `detailUrl` (`url`, strictly bounded to `https://gog.com` / `https://www.gog.com`) | Adds release-year contradiction evidence and verified storefront links when present |
-| **Epic Games** | `src/providers/epic.js`, `src/lib/metadata-validation.js` | `epicNamespace` (from `record.namespace`, already queried in `USER_LIBRARY_QUERY`, bounded to 128 chars) | Preserves Epic catalog namespace for Phase 2E `MATCH_ITEMS` v2 without altering the GraphQL query |
-| **Kindle** | `src/providers/kindle.js` | `acquiredAt` fallback adds `acquiredTime` (epoch ms) | Captures epoch-ms acquisition timestamps when `acquiredDate` is absent |
+| Provider | Field (source) | Evidence | Production effect today | Phase 2E use |
+|---|---|---|---|---|
+| **Steam** | `developers` (`basic_info.developers[].name`), `publisher` (`basic_info.publishers[0].name`) | **Live verified**: the exact `IStoreBrowseService/GetItems` request GL sends (`include_basic_info: true`) returns both | Saved, backed up, restored and shown. They can separate two owned Steam records in Library grouping; they cannot change storefront badges because `MATCH_ITEMS` v1 requests carry no developers | Ready as offer-vs-library contradiction evidence once v2 requests carry developers; compare names with the existing creator normalization |
+| **Steam** | Release date | **Live verified as not delivered**: `release` is returned only with `include_release: true`, which GL does not send. When requested, `steam_release_date` is the Steam store release, which differs from the original release for re-released games | None. The Phase 2D mapping to `publicationDate` was removed at closure | Not a work release year. If needed, request it explicitly and store it under a separate store-release field |
+| **GOG** | `detailUrl` (`url`, limited to `gog.com` / `www.gog.com`) | Unverified live (no authorized GOG session); parsed defensively | Display link only | Display only |
+| **GOG** | Release date (`releaseDate`) | Unverified: presence and meaning (store or original release) are unknown | None. The Phase 2D mapping to `publicationDate` was removed at closure because it would feed release-year contradictions | Not usable until observed on a real library |
+| **Epic Games** | `epicNamespace` (`record.namespace`, already in `USER_LIBRARY_QUERY`, ≤128 chars) | Field is requested by the existing query; values unverified live | Stored only | Candidate `epicNamespace` identifier for v2 after a live check confirms values |
+| **Kindle** | `acquiredAt` fallback from `acquiredTime` (epoch seconds or milliseconds) | Unverified (`KIN-a` open; no captured payload contains `acquiredTime`) | Acquisition date display only; never matching evidence | Not matching evidence |
 
-### Unverified Fields Explicitly Deferred (No Speculation)
+All saved fields pass `metadata-validation.js`, survive `normalizeProviderItem`, persistence, `createBackup` and restore (`tests/phase2d-metadata-roundtrip.test.mjs`).
 
-- **Fanatical `steam.id` app-vs-package semantics:** Local fixtures do not contain a live `steam` object; no speculative reinterpretation or migration is active. Bounded live verification (≤5 orders on an authorized session) remains required before storing `steamPackageId` separately or relying on Fanatical AppID conflicts for grouping.
-- **Additional live provider probes:** Steam `rgOwnedPackages` / `E-S7`, GOG `/user/data/games` DLC separation, Audible Plus structural marker, Kobo live label survey, Manning pagination, and Fandango post-July-2026 domain check remain gated on live authorized sessions and are not fabricated offline.
+### Fanatical `steam.id`
+
+- **Order details carry no Steam identifiers.** A bounded read-only check (December 2026) read one order list and three order details from an authorized validation session. None of the 11 Steam-DRM game items had a `steam` object or any Steam application or package field. This matches the earlier observed-shape fixture (`observed-steam-games.json` in FAN).
+- **The public catalog does.** Product records from `/api/products-group/<slug>/en` carry `steam: { type, id, packages, dlc, ... }`. For three products `type` was `app`, and Steam's public `appdetails` confirmed each `id` as that product's application ID. A product with any other `type` value was not observed.
+- **Current exposure:** GL and FAN read `leaf.steam.id` only from order details, so live scans store no Fanatical `steamAppId`. If a package ID were ever stored as `steamAppId`, it could only affect Library grouping between owned records. Storefront ownership badges are unaffected: `MATCH_ITEMS` v1 rejects request AppIDs, and GL's own overlays send none.
+- **Conservative treatment (proposed, not implemented):** do not migrate or rewrite stored values. If Fanatical Steam identifiers are added later (catalog enrichment or a changed order payload), accept them as `steamAppId` only when the same object declares `type: 'app'`. Any other or missing `type` keeps the record title-matched with its existing ownership. The change belongs to the shared Fanatical engine (`fanatical-v1`), so it needs a coordinated FAN and GL engine revision.
+
+### Live Probes Not Run (Authentication)
+
+The available authorized validation profiles hold Fanatical and Humble sessions only. These probes need an authorized session for the named provider and remain open:
+
+- Steam: `rgOwnedPackages`, `/account/licenses/` package IDs and `E-S7` (`rgOwnedApps ∩ rgMasterSubApps`). GL keeps the `subscription` precedence.
+- GOG: `/account/getFilteredProducts` DLC separation and `releaseDate` shape.
+- Audible: Plus structural marker.
+- Kobo: purchase and subscription label survey (`E-K1..4`).
+- Manning: first live record and pagination (`MAN-1`).
+- Kindle: `KIN-a..e`.
+- Fandango at Home: rental and purchase labels.
+
+The Fandango at Home domain (`FAH-0`) was checked without signing in: `athome.fandango.com` and its `/content/browse/mylibrary` path serve directly. `vudu.com` and `fandangoathome.com` redirect permanently (`301`) to `athome.fandango.com`. GL's host permission and page checks are current.
 
 ## 2. Legacy Console Account-Continuity Reconciliation (`nintendo`, `playstation`, `xbox`)
 
@@ -24,12 +44,13 @@ Reviewed `beginProviderScan` and `commitProviderScan` in `src/background/storage
 
 - **Preserved mid-scan account-change protection:** If a console scan starts with a `sourceAccountFingerprint`, `commitProviderScan` still requires the exact matching 64-hex fingerprint and aborts cleanly on any mid-scan account change.
 - **Removed historical continuity blocks:**
-  1. Removed the restriction that forbade syncing a saved single-account console profile containing items but lacking a `sourceAccountFingerprint` (restored/legacy profiles now sync and associate cleanly).
-  2. Allowed subsequent single-account scans when `sourceAccountFingerprint` is omitted (`null`), preserving the existing saved fingerprint without requiring historical verification solely because identity was previously supplied.
-  3. Added structured user-resolvable metadata (`code: 'account-mismatch' | 'matched-other-profile'`, `userResolvable: true`, `resolutionOptions`) and intentional `confirmAccountReplace` reassociation when affirmative evidence identifies a different console account.
+  1. A saved single-account console profile that has items but no `sourceAccountFingerprint` (restored or legacy) now syncs and binds.
+  2. A later single-account scan without a fingerprint (`null`) keeps the saved fingerprint instead of failing.
+  3. Affirmative evidence of a different console account returns structured, user-resolvable metadata (`code: 'account-mismatch' | 'matched-other-profile'`, `userResolvable: true`, `resolutionOptions`), and `confirmAccountReplace` performs an intentional reassociation. This replaces the earlier unconditional error for the same condition; no new detection was added.
 
-## 3. Account Identity Acquisition & UI Resolution Boundary
+## 3. Account Identity and Release Gates
 
 - Account identity acquisition remains opportunistic, never a prerequisite for provider support or normal single-account synchronization.
-- Phase 2D does **not** activate new provider `accountIdentity` mismatch detection; ordinary single-account workflows remain identical to GL `1.2.0` with zero added prompts.
-- **Scheduled for Phase 2F:** Interactive Options UI dialogs for `confirmAccountReplace` / `confirmedProfileSelection` (paired with any future provider that activates `accountIdentity` mismatch detection), legacy console `sourceAccountFingerprint` HMAC migration, HB `F-P2-10` (`D11`) backup ID privacy follow-up, and unified sync completeness / shrink-hold / retry hardening.
+- Phase 2D activates no new provider `accountIdentity` mismatch detection; ordinary single-account workflows are unchanged from GL `1.2.0` with no added prompts.
+- **Phase 2F release gates:** a user-facing Options flow for `confirmAccountReplace` and `confirmedProfileSelection` (required before any provider activates `accountIdentity` mismatch detection) and HMAC migration of the remaining legacy console `sourceAccountFingerprint` values. Phase 2F also carries the HB `F-P2-10` (`D11`) backup-ID privacy follow-up and the sync completeness, shrink-hold and retry hardening.
+- **Phase 2F UI cleanup:** the Kobo "assume owned" account preference (`assumeUnconfirmedOwned`) is still saved and shown in Options. Since Phase 2C no ownership code reads it, because ordinary library presence is Owned by default. The control text still describes an effect. Remove or relabel it; keep the saved preference readable for backup compatibility.
