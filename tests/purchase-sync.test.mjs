@@ -251,6 +251,10 @@ test('a Fanatical review changes the transfer reference, never the stable accoun
  await assert.rejects(A.snapshot('fan',state,before.accountRef),error=>Y.failureKind(error)==='source-busy');
  const current=await A.snapshot('fan',state,after.accountRef);assert.equal(current.records.length,1);assert.equal(current.records[0].providerItemId,'product_1');assert.equal(current.records[0].origins[0].keyReview.action,'dismissed');
  for(const message of ['Invalid key reminder review.','Companion returned an unexpected purchase-sharing response. Update and check pairing.','Saved account data changed unexpectedly.'])assert.equal(Y.failureKind(message),'operation-failed');
+ // A concurrent manual import holding the writer lock is transient (Phase 2F collision fix): automatic
+ // sharing waits and resumes; it never drops the confirmed relationship for a user decision.
+ assert.equal(Y.failureKind('A purchase handoff is already importing. Wait for it to finish.'),'source-busy');assert(Y.retryable('source-busy'));
+ assert.equal(Y.needsRepair({status:'attention',error:'A purchase handoff is already importing. Wait for it to finish.'}),false);
 });
 
 // Deterministic in-flight mutation races. Barriers are message boundaries and the snapshot hook; scheduling is

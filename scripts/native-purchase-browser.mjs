@@ -253,9 +253,12 @@ export async function collisionChecks({navigate,evaluate,pollOperation,call,inst
  const during=await counts();measurements.push({collisionPhase2:{second,status:st2?.status,errorCode:st2?.errorCode??null,during}});
  assert.equal(manual.ok,true,manual.error);assert.equal(during.unique,during.rows,'no duplicate GL records');
  assert.equal(during.by.Second,hbNow,'the manual import into the second account completed in full');
- if(st2?.status==='attention'){await navigate('hb');const retry=await call('hb','syncRetry','humble');assert.equal(retry.ok,true,retry.error);await navigate('gl');await call('gl','syncNow','humble');}
+ // A manual import holding the writer lock is transient: automatic sharing waits and resumes on its own
+ // (Phase 2F). It previously stopped with Needs attention, cleared the peer confirmation and, when the
+ // companion re-handshook meanwhile, could remain waiting for a confirmation that never came.
+ assert.notEqual(st2?.status,'attention','a concurrent manual import must not stop automatic sharing for a user decision');assert.notEqual(st2?.status,'confirmation','automatic sharing must keep its confirmed relationship');
  await navigate('gl');await waitSynced(call);const recovered=await counts();
  assert.equal(recovered.by.Personal,5501,'after recovery the late purchase arrives exactly once');assert.equal(recovered.by.Second,hbNow);assert.equal(recovered.unique,recovered.rows);
- checks.push('documented case: '+(st2?.status==='attention'?'GL automatic sync stopped with Needs attention ('+String(st2.errorCode)+') while a manual import held the lock; Retry recovered':'automatic sync was not stopped this time')+'; no purchase lost or duplicated');
+ checks.push('manual import holding the lock: automatic sync waited without Needs attention and completed afterwards; no purchase lost or duplicated');
  checks.push('manual import colliding with automatic sync: manual import completes, no purchase lost or duplicated in HB or GL, '+(race.auto.error?'automatic sync deferred ("'+String(race.auto.error).slice(0,60)+'") and completed later':'automatic sync was not affected this time'));
 }
