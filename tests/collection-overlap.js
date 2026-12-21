@@ -13,9 +13,13 @@ export const collectionOverlapTests=[
    const a=coverageBook('kobo',undefined,{provider:'kobo',ownership:'unknown'}),b=coverageBook('owned');
    a.metadata.ownershipBasis='library-presence-only';const db=coverageDatabase(a,b);
    db.contentReviews[a.id]=confirmed([issue()]);
-   assert.equal(collectionOverlap(overlapProjectionInput(db)).pairs.length,0);
-   db.providerProfiles={[a.profileId]:{provider:'kobo',assumeUnconfirmedOwned:true}};
+   // Phase 2C Presumption of Ownership: personal library membership defaults to Owned without opt-in.
    assert.equal(collectionOverlap(overlapProjectionInput(db)).pairs.length,1);
+   // Explicit Kobo Plus availability alone does not establish ownership even with legacy opt-in.
+   a.metadata.ownershipBasis='kobo-plus-availability';
+   db.providerProfiles={[a.profileId]:{provider:'kobo',assumeUnconfirmedOwned:true}};
+   assert.equal(collectionOverlap(overlapProjectionInput(db)).pairs.length,0);
+   a.metadata.ownershipBasis='library-presence-only';
    db.ownershipReviews[a.recordRef]={ownership:'owned',expiresAt:'2020-01-01',source:'user',confirmedAt:'2019-01-01'};
    assert.equal(collectionOverlap(overlapProjectionInput(db)).pairs.length,0);
  }],

@@ -149,7 +149,7 @@ test('GL handoff never exports display ownership overrides as underlying purchas
 
 test('Expired Humble key purchases retain purchase evidence without implying destination ownership',async()=>{
  const database=createEmptyDatabase(),profile=newProviderProfile('humble','Personal');database.providerProfiles[profile.profileId]=profile;
- const item=normalizeProviderItem({provider:'humble',profileId:profile.profileId,providerItemId:'purchase:key:1',title:'Expired key purchase',mediaType:'game',ownership:'owned',metadata:{purchaseId:'purchase',entitlement:'third-party-key',keyStatus:'expired'}});database.providerItems[item.id]=item;assert.equal(item.ownership,'unknown');
+ const item=normalizeProviderItem({provider:'humble',profileId:profile.profileId,providerItemId:'purchase:key:1',title:'Expired key purchase',mediaType:'game',ownership:'owned',metadata:{purchaseId:'purchase',entitlement:'third-party-key',keyStatus:'expired'}});database.providerItems[item.id]=item;assert.equal(item.ownership,'expired');
  const data=await purchaseSnapshot(database,'humble',profile.profileId);assert.equal(data.records.length,1);assert.equal(data.records[0].metadata.keyStatus,'expired');
 });
 

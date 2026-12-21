@@ -1,6 +1,7 @@
 import '../providers/kobo-ownership.js';
 import '../providers/kindle-ownership.js';
 import {PROVIDERS,normalizeOwnership} from './constants.js';
+import {resolveEffectiveEntitlement} from './entitlement.js';
 
 export const defaultOwnershipPolicy = () => ({allOwned:false,providers:{}});
 
@@ -25,8 +26,40 @@ export function providerOwnership(provider, ownership, metadata) {
     if(['returned-access','revoked-access','expired-access','inactive-access','conflicting-access-evidence'].includes(access.basis))return access.ownership;
   }
   if(provider==='kobo')return globalThis.GalacticKoboOwnership.fromMetadata(ownership,metadata);
-  if(provider==='humble'&&metadata?.entitlement==='third-party-key'&&['expired','unavailable'].includes(metadata.keyStatus))return 'unknown';
+  if(provider==='humble'&&metadata?.entitlement==='third-party-key'&&['expired','unavailable'].includes(metadata.keyStatus))return 'expired';
   return ownership;
+}
+
+function isExpiredUnclaimedKey(item, now) {
+  const key = item.metadata?.entitlement === 'third-party-key'
+    || (item.provider === 'fanatical' && ['game', 'software'].includes(item.mediaType));
+  if (!key) return false;
+  if (['expired', 'unavailable'].includes(item.metadata?.keyStatus)) return true;
+  // A passed claim/redemption deadline must not automatically invalidate
+  // previously obtained or revealed/redeemed keys.
+  if (item.metadata?.keyStatus === 'revealed') return false;
+  return Boolean(item.metadata?.expiresAt && Date.parse(item.metadata.expiresAt) <= now);
+}
+
+function inferPersonalLibraryOwnership(item) {
+  if (!item || item.ownership !== 'unknown') return null;
+  const meta = item.metadata ?? {};
+  // Presumption of Ownership: verified personal library membership without
+  // affirmative non-ownership evidence defaults to Owned while retaining provenance.
+  if (item.provider === 'kindle' && meta.source === 'amazon-kindle-content-library'
+    && !String(meta.originType ?? '').trim()
+    && !['returned-access', 'revoked-access', 'expired-access', 'inactive-access', 'conflicting-access-evidence'].includes(meta.ownershipBasis)) {
+    return { ownership: 'owned', basis: 'library-presence-only' };
+  }
+  if (item.provider === 'kobo' && (meta.ownershipBasis === 'library-presence-only'
+    || (meta.source === 'kobo-my-books-library' && !meta.ownershipBasis))) {
+    return { ownership: 'owned', basis: 'library-presence-only' };
+  }
+  if (item.provider === 'audible' && meta.source === 'audible-library-page'
+    && !meta.audibleRefundDates && meta.libraryAvailability !== 'unavailable') {
+    return { ownership: 'owned', basis: 'library-presence-only' };
+  }
+  return null;
 }
 
 export function effectiveOwnershipRecord(item,database={},now=Date.now(),{ignoreOverride=false}={}){
@@ -52,32 +85,34 @@ export function effectiveOwnershipRecord(item,database={},now=Date.now(),{ignore
   if(terminal(item.ownership)||terminal(observed))return {...item,ownership:terminal(observed)?observed:item.ownership};
   if(item.provider==='kindle'&&observed==='unknown'&&observed!==item.ownership)item={...item,ownership:observed};
   if(item.provider==='steam'&&observed!==item.ownership)item={...item,ownership:observed};
+  if(item.provider==='kobo'&&observed!==item.ownership)item={...item,ownership:observed};
   const policy=database.ownershipPolicy;
   if(!ignoreOverride&&(policy?.allOwned===true||policy?.providers?.[item.provider]===true)){
     return {...item,ownership:'owned',ownershipOverride:{observedOwnership:item.ownership,
       scope:policy.allOwned?'all':'provider'}};
   }
-  const key=item.metadata?.entitlement==='third-party-key'||item.provider==='fanatical'&&['game','software'].includes(item.mediaType);
-  const expiredKey=key&&item.metadata?.expiresAt&&Date.parse(item.metadata.expiresAt)<=now;
+  const expiredKey=isExpiredUnclaimedKey(item,now);
   if(!review){
-    const profile=database.providerProfiles?.[item.profileId];
-    if(!ignoreOverride&&item.provider==='kobo'&&profile?.provider==='kobo'&&profile.assumeUnconfirmedOwned===true&&item.ownership==='unknown'
-      &&[undefined,'','library-presence-only','kobo-plus-availability'].includes(item.metadata?.ownershipBasis)){
-      return {...item,ownership:'owned',ownershipOverride:{observedOwnership:item.ownership,scope:'profile-unconfirmed'}};
-    }
-    if(expiredKey)return {...item,ownership:'unknown'};
+    if(expiredKey)return {...item,ownership:'expired'};
     const inferred=globalThis.GalacticKindleOwnership.infer(item);
-    return inferred?{...item,ownership:inferred.ownership,ownershipInference:{observedOwnership:item.ownership,basis:inferred.basis}}:item;
+    if(inferred)return {...item,ownership:inferred.ownership,ownershipInference:{observedOwnership:item.ownership,basis:inferred.basis}};
+    const libraryInferred=inferPersonalLibraryOwnership(item);
+    if(libraryInferred)return {...item,ownership:libraryInferred.ownership,ownershipInference:{observedOwnership:item.ownership,basis:libraryInferred.basis}};
+    return item;
   }
   return reviewedOwnershipRecord(item,review,now);
 }
 
 function reviewedOwnershipRecord(item,review,now){
   const expired=review.expiresAt&&Date.parse(review.expiresAt)<=now;
-  const key=item.metadata?.entitlement==='third-party-key'||item.provider==='fanatical'&&['game','software'].includes(item.mediaType);
-  const negativeKey=key&&item.metadata?.expiresAt&&Date.parse(item.metadata.expiresAt)<=now||item.metadata?.entitlement==='third-party-key'&&['expired','unavailable'].includes(item.metadata.keyStatus);
-  const ownership=expired||negativeKey&&normalizeOwnership(review.ownership)==='owned'?'unknown':normalizeOwnership(review.ownership);
+  const negativeKey=isExpiredUnclaimedKey(item,now);
+  const ownership=expired?'unknown':negativeKey&&normalizeOwnership(review.ownership)==='owned'?'expired':normalizeOwnership(review.ownership);
   return {...item,ownership,manualOwnershipEvidence:{source:review.source,confirmedAt:review.confirmedAt,evidenceDate:review.evidenceDate,expiresAt:review.expiresAt}};
+}
+
+export function effectiveEntitlementSummary(item, database = {}, now = Date.now(), options = {}) {
+  const effective = effectiveOwnershipRecord(item, database, now, options);
+  return resolveEffectiveEntitlement(effective, { database, now, ignoreOverride: options.ignoreOverride });
 }
 
 export function coverageAccessExclusion(item,database={},now=Date.now()){
@@ -87,8 +122,7 @@ export function coverageAccessExclusion(item,database={},now=Date.now()){
   if(unavailable[effective.ownership])return {ownership:effective.ownership,reason:effective.ownership,explanation:unavailable[effective.ownership]};
   const review=database.ownershipReviews?.[item.recordRef];
   if(review?.expiresAt&&Date.parse(review.expiresAt)<=now)return {ownership:effective.ownership,reason:'expired',explanation:'The saved temporary access has expired.'};
-  const key=item.metadata?.entitlement==='third-party-key'||item.provider==='fanatical'&&['game','software'].includes(item.mediaType);
-  if(key&&(item.metadata?.keyStatus==='expired'||item.metadata?.expiresAt&&Date.parse(item.metadata.expiresAt)<=now))return {ownership:effective.ownership,reason:'expired',explanation:'The saved key access has expired.'};
+  if(isExpiredUnclaimedKey(item,now))return {ownership:effective.ownership,reason:'expired',explanation:'The saved key access has expired.'};
   if(review?.ownership==='unknown')return {ownership:effective.ownership,reason:'user-unconfirmed',explanation:'Your saved ownership correction leaves this book unconfirmed.'};
   if(item.provider==='kindle'){
     if(/^(?:expired|access expired|loan expired)$/iu.test(item.metadata?.itemStatus??''))return {ownership:effective.ownership,reason:'expired',explanation:'The provider reports expired access.'};

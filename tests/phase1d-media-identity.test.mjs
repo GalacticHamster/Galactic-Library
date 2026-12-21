@@ -17,7 +17,8 @@ test('S1: shared matching policy is version-stamped, matches pin, and bumped val
   assert.equal(policy.POLICY_VERSION, pin.policyVersion);
   assert.equal(policy.NORMALIZER_VERSION, pin.normalizerVersion);
   assert.equal(crypto.createHash('sha256').update(block).digest('hex'), pin.sha256);
-  assert.match(VALIDATION_ALGORITHM_VERSION, /phase1d-identity/u);
+  assert.notEqual(VALIDATION_ALGORITHM_VERSION, 'database-validation-2026-10-16-provider-differences-v1');
+  assert.match(VALIDATION_ALGORITHM_VERSION, /phase(?:1d-identity|2c-entitlements)/u);
 });
 
 test('S2: trademark/service-mark/registered/copyright stripped before NFKC; particle surnames; subtitled dotted acronyms', () => {

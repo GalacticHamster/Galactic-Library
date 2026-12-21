@@ -16,14 +16,20 @@
     if(freeClaim)return {ownership:'owned',ownershipBasis:'free-claim'};
     if(card?.isPurchased===false)return {ownership:'unknown',ownershipBasis:'not-purchased'};
     if(type==='free'||labels.some(value=>/^free$/iu.test(value)))return {ownership:'unknown',ownershipBasis:'free-availability'};
-    return {ownership:'unknown',ownershipBasis:labels.some(value=>/^kobo plus$/iu.test(value))?'kobo-plus-availability':'library-presence-only'};
+    // Presumption of Ownership (Phase 2C): explicit Kobo Plus availability alone
+    // is not purchase evidence; verified personal library membership without
+    // affirmative non-ownership evidence defaults to Owned.
+    if(labels.some(value=>/^kobo plus$/iu.test(value)))return {ownership:'unknown',ownershipBasis:'kobo-plus-availability'};
+    return {ownership:'owned',ownershipBasis:'library-presence-only'};
   };
   function fromMetadata(ownership,metadata) {
-    if(metadata.ownershipBasis==='kobo-plus-subscription')return 'subscription';
-    if(['borrowed','rental'].includes(metadata.ownershipBasis))return metadata.ownershipBasis;
-    if(['purchase-attribute','purchase-label'].includes(metadata.ownershipBasis))return ownership==='owned'?'owned':'unknown';
-    if(metadata.ownershipBasis==='free-claim')return ['owned','claimed','permanently_claimed'].includes(ownership)?'owned':'unknown';
-    return 'unknown';
+    if(metadata?.ownershipBasis==='kobo-plus-subscription')return 'subscription';
+    if(['borrowed','rental'].includes(metadata?.ownershipBasis))return metadata.ownershipBasis;
+    if(['purchase-attribute','purchase-label'].includes(metadata?.ownershipBasis))return ownership==='owned'?'owned':'unknown';
+    if(metadata?.ownershipBasis==='free-claim')return ['owned','claimed','permanently_claimed'].includes(ownership)?'owned':'unknown';
+    if(metadata?.ownershipBasis==='library-presence-only')return ['returned','revoked','expired'].includes(ownership)?ownership:'owned';
+    if(['kobo-plus-availability','not-purchased','free-availability','conflicting-evidence'].includes(metadata?.ownershipBasis))return 'unknown';
+    return ownership;
   }
   global.GalacticKoboOwnership={classify,fromMetadata};
 }(globalThis));

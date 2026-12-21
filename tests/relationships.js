@@ -32,7 +32,7 @@ export const relationshipTests = [
     const parse=globalThis.GalacticHumble.humbleItemsFromOrder;
     const details={subproducts:[{human_name:'Game',platform:'steam'}],all_tpks:[{human_name:'Game',machine_name:'game',is_expired:true,redeemed_key_val:'__GALACTIC_REDACTED_REDEMPTION_VALUE__',expiration_date:'2026-09-01'}]};
     const imported=parse(details,{},'order');assert.equal(imported.length,1);
-    const item=normalizeProviderItem({...imported[0],provider:'humble'});assert.equal(item.ownership,'unknown');
+    const item=normalizeProviderItem({...imported[0],provider:'humble'});assert.equal(item.ownership,'expired');
     const query={title:'Game',mediaType:'game'};
     const result=handleExternalApiRequest({...createEmptyDatabase(),providerItems:records(item)},{type:'MATCH_ITEMS',apiVersion:1,items:[query]}).results[0];
     assert.equal(result.owned,false);assert.equal(result.matches[0].evidence.keyStatus,'expired');
@@ -46,10 +46,11 @@ export const relationshipTests = [
       const response=handleExternalApiRequest({...createEmptyDatabase(),providerItems:records(active)},{type:'MATCH_ITEMS',apiVersion:1,items:[query]}).results[0];
       assert.equal(response.owned,true);assert.equal(response.matches[0].evidence.activationStatus,'unknown');
     }
-    const dateExpired=normalizeProviderItem({...imported[0],provider:'humble',metadata:{...imported[0].metadata,keyStatus:'revealed'}});assert.equal(matchItems(records(dateExpired,steam),[query])[0].owned,true);assert.equal(matchItems(records(dateExpired),[query])[0].owned,false);
+    const revealedPastDeadline=normalizeProviderItem({...imported[0],provider:'humble',metadata:{...imported[0].metadata,keyStatus:'revealed'}});assert.equal(matchItems(records(revealedPastDeadline,steam),[query])[0].owned,true);assert.equal(matchItems(records(revealedPastDeadline),[query])[0].owned,true);
+    const unclaimedExpired=normalizeProviderItem({...imported[0],provider:'humble',metadata:{...imported[0].metadata,keyStatus:'unrevealed'}});assert.equal(matchItems(records(unclaimedExpired,steam),[query])[0].owned,true);assert.equal(matchItems(records(unclaimedExpired),[query])[0].owned,false);
     const invalid={...imported[0],provider:'humble',metadata:{...imported[0].metadata,keyStatus:'activated'}};
     assert.throws(()=>normalizeProviderItem(invalid),/key status/);
-    const restored=validateDatabase({...createEmptyDatabase(),providerItems:records(item)});assert.equal(restored.providerItems[item.id].ownership,'unknown');
+    const restored=validateDatabase({...createEmptyDatabase(),providerItems:records(item)});assert.equal(restored.providerItems[item.id].ownership,'expired');
   }],
   ['legacy Humble game product duplicates cannot conceal an expired key on restore or incremental refresh',async()=>{
     const duplicate=normalizeProviderItem({provider:'humble',providerItemId:'legacy-product',title:'Game',mediaType:'game',ownership:'owned',metadata:{purchaseId:'order',entitlement:'direct-download'}});
@@ -64,24 +65,24 @@ export const relationshipTests = [
     const withSteam=await writer.mergeProviderItems('steam',[{providerItemId:'123',title:'Game',ownership:'owned'}]);
     assert.equal(matchItems(withSteam.providerItems,[{title:'Game',mediaType:'game'}],withSteam)[0].owned,true);
   }],
-  ['Kobo library presence is unknown, subscription evidence is temporary and explicit purchases can be owned', () => {
+  ['Kobo personal library presence defaults to owned, Kobo Plus availability stays unknown, and subscriptions remain temporary', () => {
     const base={providerItemId:'bookId=11111111-1111-1111-1111-111111111111',title:'Kobo Plus Purchased Adventures',detailUrl:'https://www.kobo.com/ebook/adventures',typeText:'eBook',authors:['Author']};
     const parse=globalThis.GalacticKobo.koboItemFromCardData;
-    assert.equal(parse(base).ownership,'unknown');
+    assert.equal(parse(base).ownership,'owned');
     assert.equal(parse({...base,ownershipLabels:['Kobo Plus']}).ownership,'unknown');
     assert.equal(parse({...base,isKoboPlus:true}).ownership,'subscription');
     assert.equal(parse({...base,ownershipLabels:['Read with Kobo Plus']}).ownership,'subscription');
     assert.equal(parse({...base,isPurchased:true}).ownership,'owned');
     assert.equal(parse({...base,ownershipLabels:['Purchased','Kobo Plus']}).ownership,'owned');
     assert.equal(parse({...base,isPurchased:true,isKoboPlus:true}).ownership,'unknown');
-    const item=normalizeProviderItem({...parse(base),provider:'kobo',ownership:'owned'});assert.equal(item.ownership,'unknown');
+    const item=normalizeProviderItem({...parse({...base,ownershipLabels:['Kobo Plus']}),provider:'kobo',ownership:'owned'});assert.equal(item.ownership,'unknown');
     const owned=normalizeProviderItem({...parse({...base,isPurchased:true}),provider:'kobo'});
     const subscription=normalizeProviderItem({...parse({...base,isKoboPlus:true}),provider:'kobo'});
     assert.equal(matchItems(records(subscription),[{title:base.title,mediaType:'book',authors:['Author']}])[0].owned,false);
     assert.equal(matchItems(records(owned),[{title:base.title,mediaType:'book',authors:['Author']}])[0].owned,true);
   }],
-  ['legacy Kobo owned claims downgrade on storage read and cannot contribute confirmed contents', async () => {
-    const item=book('legacy',{authors:['Author']});item.provider='kobo';item.id='kobo:legacy';item.ownership='owned';
+  ['Kobo Plus availability claims downgrade on storage read and cannot contribute confirmed contents', async () => {
+    const item=book('legacy',{authors:['Author']});item.provider='kobo';item.id='kobo:legacy';item.ownership='owned';item.metadata.ownershipBasis='kobo-plus-availability';
     const database={...createEmptyDatabase(),providerItems:{[item.id]:item},contentReviews:{[item.id]:{entries:[{series:'Comic',run:'2020',unitType:'issue',number:'1',language:'en'}]}}};
     const validated=validateDatabase(database);assert.equal(validated.providerItems[item.id].ownership,'unknown');
     assert.equal(contentCoverage(validated,validated.contentReviews[item.id].entries).owned,0);

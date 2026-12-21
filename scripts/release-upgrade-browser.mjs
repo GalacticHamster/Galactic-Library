@@ -68,12 +68,26 @@ try{
   const storage=()=>evaluate('return await chrome.storage.local.get(null);');
   // Sync bookkeeping that a running coordinator may add or refresh; relationship identity is checked separately.
   const bookkeeping=key=>/^galacticPurchaseDiscovery(After|Attempts):/.test(key)||key==='galacticPurchaseSharing';
+  function stripAdditiveV14(db){
+    if(!db||typeof db!=='object'||db.schemaVersion!==14)return db;
+    const copy=structuredClone(db);
+    copy.schemaVersion=13;
+    for(const item of Object.values(copy.providerItems??{}))delete item.entitlement;
+    for(const entry of Object.values(copy.providerHistory??{}))if(entry?.item)delete entry.item.entitlement;
+    return copy;
+  }
   function compare(before,after,label){
     // The purchase-sync coordinator moves a legacy account registry into each account's embedded stable ID and then
     // removes it (migrateAccounts). That loses nothing when every account keeps its ID, which the readers compare.
     const migrated=k=>k==='galacticPurchaseAccountIds';
     const removed=Object.keys(before).filter(k=>!Object.hasOwn(after,k)&&!migrated(k)),added=Object.keys(after).filter(k=>!Object.hasOwn(before,k)&&!bookkeeping(k));
-    const changed=Object.keys(before).filter(k=>Object.hasOwn(after,k)&&!bookkeeping(k)&&k!=='galacticPurchaseSync'&&JSON.stringify(before[k])!==JSON.stringify(after[k]));
+    const changed=Object.keys(before).filter(k=>{
+      if(!Object.hasOwn(after,k)||bookkeeping(k)||k==='galacticPurchaseSync')return false;
+      if(k==='galacticLibraryDatabase'&&before[k]?.schemaVersion===13&&after[k]?.schemaVersion===14){
+        return JSON.stringify(before[k])!==JSON.stringify(stripAdditiveV14(after[k]));
+      }
+      return JSON.stringify(before[k])!==JSON.stringify(after[k]);
+    });
     assert.deepEqual({removed,added,changed},{removed:[],added:[],changed:[]},label+': saved data must be kept unchanged');
     const relationship=s=>Object.fromEntries(Object.entries(s??{}).map(([p,v])=>[p,v&&{id:v.id,peerId:v.peerId,localId:v.localId,remoteId:v.remoteId,confirmed:v.confirmed}]));
     assert.deepEqual(relationship(after.galacticPurchaseSync),relationship(before.galacticPurchaseSync),label+': the companion relationship is kept');

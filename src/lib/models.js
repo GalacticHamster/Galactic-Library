@@ -9,6 +9,7 @@ import { validateProviderStates } from './provider-state.js';
 import { object, text, strings, date } from './validation.js';
 import { editionBarriers, validateEditionSeparations } from './relationships.js';
 import { providerOwnership, defaultOwnershipPolicy, validateOwnershipPolicy } from './ownership.js';
+import { deriveStoredEntitlement, validateEntitlement, validateEntitlements, resolveMultipleEntitlements, entitlementToLegacyOwnership } from './entitlement.js';
 import {validateEnrichmentReviews} from './enrichment-state.js';
 import {validateCompanionFeeds} from './companion-entitlements.js';
 import {validateReadingStates,validateReadingOrders} from './reading.js';
@@ -62,7 +63,8 @@ export function normalizeProviderItem(value, now = new Date().toISOString(), opt
   const metadata=validateMetadata(provider,value.metadata,options);
   if (observedOwnership !== ownership) metadata.acquisitionMethod = 'permanent-claim';
 
-  return {
+  const resolvedOwnership = providerOwnership(provider, ownership, metadata);
+  const record = {
     id: providerItemKey(provider, providerItemId, options.profileKeySpace??value.profileId??''),
     ...(value.profileId?{profileId:profileRef(value.profileId)}:{}),
     recordRef: /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/iu.test(value.recordRef ?? '') ? value.recordRef : crypto.randomUUID(),
@@ -73,13 +75,28 @@ export function normalizeProviderItem(value, now = new Date().toISOString(), opt
     baseTitle: titleParts.baseTitle,
     edition: titleParts.edition,
     mediaType,
-    ownership:providerOwnership(provider,ownership,metadata),
+    ownership: resolvedOwnership,
     platform: strings(value.platform,30,80,'Platforms'),
     metadata,
     acquiredAt: date(value.acquiredAt,'Acquisition date'),
     observedAt: value.observedAt===null?null:date(value.observedAt??now,'Observation date'),
     updatedAt: date(now,'Update date')
   };
+  const validatedEntitlements = validateEntitlements(value.entitlements);
+  if (validatedEntitlements?.length) {
+    record.entitlements = validatedEntitlements;
+    const combined = resolveMultipleEntitlements([...validatedEntitlements, ...(value.entitlement ? [validateEntitlement(value.entitlement)] : [])]);
+    record.entitlement = combined;
+    // Subscription availability never negates independent purchase evidence.
+    if (entitlementToLegacyOwnership(combined) === 'owned' && ['unknown', 'subscription'].includes(record.ownership)) {
+      record.ownership = 'owned';
+    }
+  } else if (value.entitlement !== undefined) {
+    record.entitlement = validateEntitlement(value.entitlement);
+  } else {
+    record.entitlement = deriveStoredEntitlement(record);
+  }
+  return record;
 }
 
 export function rebuildCanonicalItems(providerItems, manualMatchDecisions = {}, previousCanonicalItems = {}, editionSeparations = {}) {
@@ -186,7 +203,7 @@ export function validateDatabaseAsync(value,options){return finishWorkAsync(data
 function* databaseSteps(value) {
   yield 'validation_records';
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Backup does not contain a database object.');
-  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, DATABASE_SCHEMA_VERSION].includes(value.schemaVersion)) throw new Error(`Unsupported database schema version: ${value.schemaVersion ?? '(missing)'}.`);
+  if (![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, DATABASE_SCHEMA_VERSION].includes(value.schemaVersion)) throw new Error(`Unsupported database schema version: ${value.schemaVersion ?? '(missing)'}.`);
   if (!value.providerItems || typeof value.providerItems !== 'object' || Array.isArray(value.providerItems)) throw new Error('Backup is missing provider items.');
   if (Object.keys(value.providerItems).length>500000) throw new Error('The database contains too many provider records.');
   value=migrateProviderProfiles(value);

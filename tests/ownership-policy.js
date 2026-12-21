@@ -26,7 +26,7 @@ export const ownershipPolicyTests=[
     const item=record();const old=database([item]);old.schemaVersion=11;delete old.ownershipPolicy;
     const migrated=validateDatabase(old);
     assert.deepEqual(migrated.ownershipPolicy,{allOwned:false,providers:{}});
-    assert.equal(migrated.schemaVersion,13);
+    assert.equal(migrated.schemaVersion,14);
     assert.equal(query(migrated).owned,false);
     assert.deepEqual(migrated.providerItems[item.id],{...item,profileId:migrated.providers[item.provider].activeProfileId});
   }],
@@ -55,17 +55,17 @@ export const ownershipPolicyTests=[
     assert.equal(query(db).owned,true);
     assert.equal(query(db,{title:audible.title,mediaType:'audiobook'}).owned,false);
   }],
-  ['override bypasses expired keys and conflicting ownership reviews but retains the original evidence',()=>{
+  ['override respects confirmed expired keys while bypassing conflicting reviews and retaining original evidence',()=>{
     const item=record('humble','owned',{mediaType:'game',metadata:{entitlement:'third-party-key',keyStatus:'expired',expiresAt:'2020-01-01'}});
     const db=database([item],{allOwned:true,providers:{}});
     db.ownershipReviews[item.recordRef]={ownership:'rental',confirmedAt:'2025-01-01',expiresAt:'2025-02-01',source:'checked-source'};
     const before=structuredClone(db);const result=query(db,{title:item.title,mediaType:'game'});
-    assert.equal(result.owned,true);assert.equal(result.matches[0].ownership,'owned');
+    // Confirmed expired keys are explicit loss of access and are not overridden by allOwned.
+    assert.equal(result.owned,false);assert.equal(result.matches[0].ownership,'expired');
     assert.equal(result.matches[0].evidence.keyStatus,'expired');
-    assert.equal(result.matches[0].evidence.ownershipBasis,'user-assumed-owned');
     assert.deepEqual(db,before);
     db.ownershipPolicy.allOwned=false;
-    assert.equal(effectiveOwnershipRecord(item,db).ownership,'unknown');
+    assert.equal(effectiveOwnershipRecord(item,db).ownership,'expired');
     assert.equal(query(db,{title:item.title,mediaType:'game'}).owned,false);
   }],
   ['override cannot turn a different edition or a shortened title into exact ownership',()=>{

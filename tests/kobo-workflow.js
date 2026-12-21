@@ -20,7 +20,7 @@ export const koboWorkflowTests=[
      writes.length=0;
      const scan=await writer.beginProviderScan('kobo','Personal','incremental',false,1,id,true);
      const result=await writer.commitProviderScan('kobo',items.slice(0,24),{syncMode:'incremental'},null,scan.scanToken,1,true);
-     assert.deepEqual(result.database.providerItems,original.providerItems);assert.equal(result.database.providers.kobo.syncHealth.status,'succeeded');assert(result.database.providers.kobo.lastSync>=original.providers.kobo.lastSync);assert.equal(result.scanResult.changes.updated,0);assert.equal(result.scanResult.changes.added,0);assert.equal(result.scanResult.ownership.review,24);
+     assert.deepEqual(result.database.providerItems,original.providerItems);assert.equal(result.database.providers.kobo.syncHealth.status,'succeeded');assert(result.database.providers.kobo.lastSync>=original.providers.kobo.lastSync);assert.equal(result.scanResult.changes.updated,0);assert.equal(result.scanResult.changes.added,0);assert.equal(result.scanResult.ownership.review,0);
      assert(writes.every(write=>!('galacticLibraryDatabase' in write)));assert.equal(await writer.getQueryDatabase(),snapshot);
      await assert.rejects(writer.commitProviderScan('kobo',items.slice(0,24),{syncMode:'incremental'},null,scan.scanToken,1),/superseded/);
    }
@@ -45,7 +45,7 @@ export const koboWorkflowTests=[
      db=await writer.saveKoboOwnershipAssumption(id,enabled);const before=structuredClone(db.providerItems);
      const scan=await writer.beginProviderScan('kobo','Personal','incremental',false,1,id,true);
      const result=await writer.commitProviderScan('kobo',items,{syncMode:'incremental'},null,scan.scanToken,1,true);
-     assert.deepEqual(result.scanResult.ownership,{unconfirmed:2,covered:Number(enabled),review:enabled?1:2,subscriptions:1});assert.deepEqual(result.database.providerItems,before);
+     assert.deepEqual(result.scanResult.ownership,{unconfirmed:1,covered:0,review:1,subscriptions:1});assert.deepEqual(result.database.providerItems,before);
    }
  }],
  ['Kobo display hints survive a worker restart but never authorize stale, switched, restored or ambiguous accounts',async()=>{
@@ -66,16 +66,21 @@ export const koboWorkflowTests=[
    reference.providerItems[records[0].id].recordRef=crypto.randomUUID();assert.equal(recoverKoboActionTitles(current,reference).changes.length,0);
  }],
  ['Kobo opt-in account assumption affects only unconfirmed access and survives imports, rename and backup restore',async()=>{
-   const {writer}=memory();let db=await writer.mergeProviderItems('kobo',[item(1),{...item(2,{ownershipBasis:'kobo-plus-subscription'}),ownership:'subscription'},item(3,{ownershipBasis:'conflicting-evidence'}),item(4,{ownershipBasis:'not-purchased'}),item(5,{ownershipBasis:'free-availability'}),{...item(6,{ownershipBasis:'free-claim'}),ownership:'claimed'},{...item(7,{ownershipBasis:'borrowed'}),ownership:'borrowed'},{...item(8,{ownershipBasis:'rental'}),ownership:'rental'}],{profileLabel:'Personal'});
+   const {writer}=memory();let db=await writer.mergeProviderItems('kobo',[item(1),{...item(2,{ownershipBasis:'kobo-plus-subscription'}),ownership:'subscription'},item(3,{ownershipBasis:'conflicting-evidence'}),item(4,{ownershipBasis:'not-purchased'}),item(5,{ownershipBasis:'free-availability'}),{...item(6,{ownershipBasis:'free-claim'}),ownership:'claimed'},{...item(7,{ownershipBasis:'borrowed'}),ownership:'borrowed'},{...item(8,{ownershipBasis:'rental'}),ownership:'rental'},item(9,{ownershipBasis:'kobo-plus-availability'})],{profileLabel:'Personal'});
    const original=structuredClone(db.providerItems),id=db.providers.kobo.activeProfileId;
+   // Presumption of Ownership: library-presence-only (item 1) is Owned by default without opt-in;
+   // kobo-plus-availability (item 9) and explicit non-ownership stay non-Owned even with legacy opt-in.
    db=await writer.saveKoboOwnershipAssumption(id,true);assert.deepEqual(db.providerItems,original);
    for(const r of Object.values(db.providerItems))assert.equal(effectiveOwnershipRecord(r,db).ownership,r.providerItemId==='1'?'owned':r.ownership);
-   const unknown=Object.values(db.providerItems)[0];assert.equal(effectiveOwnershipRecord(unknown,db,Date.now(),{ignoreOverride:true}).ownership,'unknown');
-   assert.equal(matchItems(db.providerItems,[{title:unknown.title,mediaType:'book',authors:['Writer']}],db)[0].owned,true);
-   const reviewed=structuredClone(db);reviewed.ownershipReviews[unknown.recordRef]={ownership:'unknown',source:'manual-confirmation',confirmedAt:'2026-10-01',expiresAt:null};assert.equal(effectiveOwnershipRecord(unknown,reviewed).ownership,'unknown');
-   db=await writer.mergeProviderItems('kobo',[item(1)]);db=await writer.renameProviderProfile(id,'Renamed');db=parseBackup(createBackup(db));assert(db.providerProfiles[id].assumeUnconfirmedOwned);assert.equal(effectiveOwnershipRecord(db.providerItems[unknown.id],db).ownership,'owned');
-   db=await writer.mergeProviderItems('kobo',[item(1)],{profileLabel:'Other'});const other=Object.values(db.providerItems).find(r=>r.profileId!==id);assert.equal(effectiveOwnershipRecord(other,db).ownership,'unknown');
-   db=await writer.saveKoboOwnershipAssumption(id,false);assert.equal(effectiveOwnershipRecord(db.providerItems[unknown.id],db).ownership,'unknown');
+   const libraryBook=Object.values(db.providerItems).find(r=>r.providerItemId==='1');
+   const plusAvail=Object.values(db.providerItems).find(r=>r.providerItemId==='9');
+   assert.equal(effectiveOwnershipRecord(libraryBook,db,Date.now(),{ignoreOverride:true}).ownership,'owned');
+   assert.equal(effectiveOwnershipRecord(plusAvail,db).ownership,'unknown');
+   assert.equal(matchItems(db.providerItems,[{title:libraryBook.title,mediaType:'book',authors:['Writer']}],db)[0].owned,true);
+   const reviewed=structuredClone(db);reviewed.ownershipReviews[libraryBook.recordRef]={ownership:'unknown',source:'manual-confirmation',confirmedAt:'2026-10-01',expiresAt:null};assert.equal(effectiveOwnershipRecord(libraryBook,reviewed).ownership,'unknown');
+   db=await writer.mergeProviderItems('kobo',[item(1)]);db=await writer.renameProviderProfile(id,'Renamed');db=parseBackup(createBackup(db));assert(db.providerProfiles[id].assumeUnconfirmedOwned);assert.equal(effectiveOwnershipRecord(db.providerItems[libraryBook.id],db).ownership,'owned');
+   db=await writer.mergeProviderItems('kobo',[item(1)],{profileLabel:'Other'});const other=Object.values(db.providerItems).find(r=>r.profileId!==id);assert.equal(effectiveOwnershipRecord(other,db).ownership,'owned');
+   db=await writer.saveKoboOwnershipAssumption(id,false);assert.equal(effectiveOwnershipRecord(db.providerItems[libraryBook.id],db).ownership,'owned');
    await assert.rejects(writer.saveKoboOwnershipAssumption(id,'yes'),/valid ownership preference/);
  }],
  ['Kobo 24-card quick observations preserve 137 records and two unchanged scans report zero changes',async()=>{
@@ -112,7 +117,7 @@ export const koboWorkflowTests=[
  }],
  ['Kobo explicit contradictory access replaces earlier purchase evidence, while UI availability does not invent purchases',async()=>{
    const parse=globalThis.GalacticKobo.koboItemFromCardData,base={title:'Example',detailUrl:'https://www.kobo.com/ebook/example',typeText:'ebook'};
-   for(const [data,ownership]of [[{},'unknown'],[{isPurchased:true},'owned'],[{isKoboPlus:true},'subscription'],[{ownershipLabels:['Borrowed until tomorrow']},'borrowed'],[{ownershipType:'rental'},'rental'],[{ownershipType:'free'},'unknown'],[{ownershipType:'free-claim'},'owned'],[{isPurchased:false},'unknown'],[{isPurchased:true,isKoboPlus:true},'unknown']]){
+   for(const [data,ownership]of [[{},'owned'],[{ownershipLabels:['Kobo Plus']},'unknown'],[{isPurchased:true},'owned'],[{isKoboPlus:true},'subscription'],[{ownershipLabels:['Borrowed until tomorrow']},'borrowed'],[{ownershipType:'rental'},'rental'],[{ownershipType:'free'},'unknown'],[{ownershipType:'free-claim'},'owned'],[{isPurchased:false},'unknown'],[{isPurchased:true,isKoboPlus:true},'unknown']]){
      const value=parse({...base,...data});assert.equal(value.ownership,ownership);assert.equal(normalizeProviderItem({...value,provider:'kobo'}).ownership,ownership);
    }
    const {writer}=memory();let db=await writer.mergeProviderItems('kobo',[{...item(1,{ownershipBasis:'purchase-label'}),ownership:'owned'}]);

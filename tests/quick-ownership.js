@@ -24,7 +24,7 @@ export const quickOwnershipTests=[
    db=await writer.getDatabase();for(const r of selected)assert.equal(effectiveOwnershipRecord(r,db).ownership,'borrowed');assert.equal(effectiveOwnershipRecord(f.miles[1],db).ownership,'owned');
    await writer.mergeProviderItems('kindle',f.miles,{profileId:f.personal.profileId,profileLabel:'Personal'});db=await writer.getDatabase();assert.equal(effectiveOwnershipRecord(db.providerItems[f.miles[0].id],db).ownership,'borrowed');
    await writer.restoreDatabase(parseBackup(createBackup(db)));db=await writer.getDatabase();for(const r of selected)assert.equal(effectiveOwnershipRecord(r,db).ownership,'borrowed');
-   db=await writer.saveOwnershipCorrections(selected.map(r=>ownershipCorrectionTarget(r,db)),{ownership:null});for(const r of selected)assert(!db.ownershipReviews[r.recordRef]);assert.equal(effectiveOwnershipRecord(f.miles[0],db).ownership,'owned');assert.equal(effectiveOwnershipRecord(f.otherProvider,db).ownership,'unknown');
+   db=await writer.saveOwnershipCorrections(selected.map(r=>ownershipCorrectionTarget(r,db)),{ownership:null});for(const r of selected)assert(!db.ownershipReviews[r.recordRef]);assert.equal(effectiveOwnershipRecord(f.miles[0],db).ownership,'owned');assert.equal(effectiveOwnershipRecord(f.otherProvider,db).ownership,'owned');
  }],
  ['bulk access save rejects stale, wrong-account, missing or duplicate targets atomically',async()=>{
    const f=quickAccessFixture(),{writer}=memory();await writer.restoreDatabase(f.database);let db=await writer.getDatabase();const target=r=>ownershipCorrectionTarget(r,db);
@@ -40,7 +40,7 @@ export const quickOwnershipTests=[
    assert.throws(()=>validateOwnershipReview({...db.ownershipReviews[f.miles[0].recordRef],source:'manual-confirmation'}),/evidence|date/);
    await assert.rejects(writer.saveOwnershipReview(f.miles[0].recordRef,{ownership:'returned',note:'',evidenceDate:null},db.ownershipReviews[f.miles[0].recordRef].reviewRef),/evidence/);
    const ref=db.ownershipReviews[f.miles[0].recordRef].reviewRef;db=await writer.saveOwnershipReview(f.miles[0].recordRef,{ownership:'returned',note:'Checked detailed evidence',evidenceDate:'2026-10-13'},ref);assert.equal(db.ownershipReviews[f.miles[0].recordRef].source,'manual-confirmation');
-   const key={provider:'humble',mediaType:'game',ownership:'owned',recordRef:'key',metadata:{entitlement:'third-party-key',keyStatus:'expired'}};assert.equal(effectiveOwnershipRecord(key,{ownershipReviews:{key:{ownership:'owned',source:'user-correction'}}}).ownership,'unknown');
+   const key={provider:'humble',mediaType:'game',ownership:'owned',recordRef:'key',metadata:{entitlement:'third-party-key',keyStatus:'expired'}};assert.equal(effectiveOwnershipRecord(key,{ownershipReviews:{key:{ownership:'owned',source:'user-correction'}}}).ownership,'expired');
  }],
  ['a failed bulk persistence leaves every correction and source record unchanged',async()=>{
    const f=quickAccessFixture(),m=memory();await m.writer.restoreDatabase(f.database);const db=await m.writer.getDatabase();m.fail();await assert.rejects(m.writer.saveOwnershipCorrections(f.miles.map(r=>ownershipCorrectionTarget(r,db)),{ownership:'returned'}),/storage failure/);assert.deepEqual(await m.writer.getDatabase(),db);

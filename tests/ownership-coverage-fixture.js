@@ -7,6 +7,6 @@ export function ownershipCoverageFixture(){
     const book=coverageBook(id,'Collects Alpha (2001) #1-3',{title:'Access fixture '+id,ownership});
     Object.assign(book.metadata,{source:'amazon-kindle-content-library',libraryCategory:'books',originType:origin});return book;
   };
-  const subscription=access('subscription','subscription','ComicsUnlimited'),unknown=access('unknown','unknown',''),borrowed=access('borrowed','borrowed','PublicLibraryLending');
+  const subscription=access('subscription','subscription','ComicsUnlimited'),unknown=access('unknown','unknown','Sample'),borrowed=access('borrowed','borrowed','PublicLibraryLending');
   return {gods,perez,subscription,unknown,borrowed,database:coverageDatabase(gods,perez,subscription,unknown,borrowed)};
 }

@@ -72,7 +72,7 @@ try{
     <li class="book-card"><h3 class="book-title">Purchase proof</h3><span class="ownership-label">Purchased</span><a data-book-title="Purchase proof" href="https://www.kobo.com/ebook/purchase-proof">Read now</a></li>
     </ul>`,'text/html');
   const koboItems=globalThis.GalacticKobo.koboItemsFromDocument(koboDocument);
-  assert(koboItems.length===3&&koboItems[0].ownership==='subscription'&&koboItems[1].ownership==='unknown'&&koboItems[2].ownership==='owned','Kobo ownership leaks between cards or from title text.');
+  assert(koboItems.length===3&&koboItems[0].ownership==='subscription'&&koboItems[1].ownership==='owned'&&koboItems[1].metadata.ownershipBasis==='library-presence-only'&&koboItems[2].ownership==='owned'&&koboItems[2].metadata.ownershipBasis==='purchase-label','Kobo ownership leaks between cards or from title text.');
   checks.push('Kobo actual DOM parser scopes purchase/subscription evidence to each card and ignores title words');
   const originalFetch=globalThis.fetch;let koboFetches=0;
   try{
