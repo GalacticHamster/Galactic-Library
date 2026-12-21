@@ -1,3 +1,4 @@
+import {contained} from './observation-containment-assert.js';
 import assert from 'node:assert/strict';
 import {PROVIDERS} from '../src/lib/constants.js';
 import {validateDatabase} from '../src/lib/models.js';
@@ -41,14 +42,14 @@ export const observationOverlayTests=[
  ...[
   ['unknown version',p=>p.format=99],['unknown field',p=>p.extra=true],['missing revision',p=>delete p.revision],['negative revision',p=>p.revision=-1],['unknown validator',p=>p.validationVersion='future'],['wrong profile',p=>p.entries[0].profileId=crypto.randomUUID()],['ownership mutation',p=>p.entries[0].observations.items[0].ownership='owned'],['invalid date',p=>p.entries[0].observations.items[0].observedAt='yesterday'],['new origin',p=>p.entries[0].observations.items[0].origins=[{occurrenceRef:'a'.repeat(64),observedAt:observationDate}]],['changed counts',p=>p.entries[0].state.recordCount=900],['non-success',p=>p.entries[0].state.syncHealth.status='failed'],['missing completeness',p=>delete p.entries[0].state.snapshotValidation]
  ].map(([name,mutate])=>['observations: '+name+' rejects the entire packet without touching library data',async()=>{
-  const db=library('epic'),h=performanceWriter(db),p=await observationPacket(db,'epic');mutate(p);h.stored[HEAD]=observationHead(p);h.stored[KEY]=p;await assert.rejects(h.writer.getQueryDatabase());assert.deepEqual(h.stored.galacticLibraryDatabase,db);assert.equal(h.counts.databaseWrites,0);
+  const db=library('epic'),h=performanceWriter(db),p=await observationPacket(db,'epic');mutate(p);h.stored[HEAD]=observationHead(p);h.stored[KEY]=p;assert.equal(first(await contained(h)).observedAt,first(db).observedAt,'no unverified observation is applied');assert.deepEqual(h.stored.galacticLibraryDatabase,db);assert.equal(h.counts.databaseWrites,0);
  }]),
  ['observations: missing member, partial write, unreadable metadata, and removed active evidence fail closed',async()=>{
-  const db=library('epic');for(const missing of [HEAD,KEY]){const h=performanceWriter(db);injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));delete h.stored[missing];await assert.rejects(h.writer.getQueryDatabase());}
+  const db=library('epic');for(const missing of [HEAD,KEY]){const h=performanceWriter(db);injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));delete h.stored[missing];await contained(h);}
   let refuse=false;const h=performanceWriter(db,{beforeGet:defaults=>{if(refuse&&Object.hasOwn(defaults,HEAD))throw Error('Synthetic read failure');}});injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));await h.writer.getQueryDatabase();refuse=true;h.writer.invalidateObservationSnapshot();await assert.rejects(h.writer.getQueryDatabase(),/read failure/);refuse=false;delete h.stored[KEY];delete h.stored[HEAD];h.writer.invalidateObservationSnapshot();await assert.rejects(h.writer.getQueryDatabase(),/missing/);
  }],
  ['observations: stale base is not attached to a replacement catalog; unknown versions still error',async()=>{
-  const db=library('epic'),h=performanceWriter(db),p=await observationPacket(db,'epic');p.baseDigest='f'.repeat(64);injectObservations(h.stored,h.writer,p);assert.equal(first(await h.writer.getQueryDatabase()).observedAt,oldObservation);p.format=2;injectObservations(h.stored,h.writer,p);await assert.rejects(h.writer.getQueryDatabase());
+  const db=library('epic'),h=performanceWriter(db),p=await observationPacket(db,'epic');p.baseDigest='f'.repeat(64);injectObservations(h.stored,h.writer,p);assert.equal(first(await h.writer.getQueryDatabase()).observedAt,oldObservation);p.format=2;injectObservations(h.stored,h.writer,p);await contained(h);
  }],
  ['observations: consolidation is bounded across alternating scopes and origin/record limits',async()=>{
   const raw=value('xbox'),db=library('xbox',[raw,{...raw,providerItemId:'9N0000000002',title:'Second',metadata:{...raw.metadata,productId:'9N0000000002'}}]),digest=await providerCheckDigest(db),items=Object.values(db.providerItems);let p=null;
@@ -79,7 +80,7 @@ export const observationOverlayTests=[
  }],
  ['observations: a restarted writer reconstructs effective evidence and a lost-ack save fails closed',async()=>{
   const db=library('epic'),h=performanceWriter(db);injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));const restarted=performanceWriter(null,{stored:h.stored});assert.equal(first(await restarted.writer.getQueryDatabase()).observedAt,observationDate);
-  let lose=true;const other=performanceWriter(null,{stored:h.stored,afterSet:updates=>{if(lose&&updates.galacticLibraryDatabase){lose=false;throw Error('Lost acknowledgement');}}});await assert.rejects(other.writer.saveOwnershipPolicy({providers:{kobo:true}}),/acknowledgement/);assert.equal(first(h.stored.galacticLibraryDatabase).observedAt,observationDate);await assert.rejects(performanceWriter(null,{stored:h.stored}).writer.getQueryDatabase());
+  let lose=true;const other=performanceWriter(null,{stored:h.stored,afterSet:updates=>{if(lose&&updates.galacticLibraryDatabase){lose=false;throw Error('Lost acknowledgement');}}});await assert.rejects(other.writer.saveOwnershipPolicy({providers:{kobo:true}}),/acknowledgement/);assert.equal(first(h.stored.galacticLibraryDatabase).observedAt,observationDate);await contained(performanceWriter(null,{stored:h.stored}));
  }],
  ['observations: concurrent matching reads the prior complete effective view during a materialized save',async()=>{
   let hold,release;const gate=new Promise(done=>{release=done;});const db=library('epic'),h=performanceWriter(db,{beforeSet:async updates=>{if(hold&&updates.galacticLibraryDatabase){hold();await gate;}}});injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));const old=await h.writer.getQueryDatabase();let entered;const waiting=new Promise(done=>{entered=done;});hold=entered;
@@ -101,20 +102,20 @@ export const observationOverlayTests=[
  }],
  ['observations: interrupted materialized save retains packet and blocks ambiguous restart until explicit recovery',async()=>{
   let refuse=false;const db=library('epic'),h=performanceWriter(db,{beforeSet:updates=>{if(refuse&&updates.galacticLibraryDatabase)throw Error('Synthetic write failure');}});injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));refuse=true;await assert.rejects(h.writer.saveOwnershipPolicy({providers:{kobo:true}}),/write failure/);assert(h.stored[KEY]);assert.equal(h.stored[HEAD].status,'retiring');assert.deepEqual(h.stored.galacticLibraryDatabase,db);
-  const next=performanceWriter(null,{stored:h.stored});await assert.rejects(next.writer.getQueryDatabase());await next.writer.restoreDatabase(parseBackup(createBackup(db)));assert.equal(first(await next.writer.getDatabase()).observedAt,oldObservation);
+  const next=performanceWriter(null,{stored:h.stored});await contained(next);await next.writer.restoreDatabase(parseBackup(createBackup(db)));assert.equal(first(await next.writer.getDatabase()).observedAt,oldObservation);
  }],
  ['observations: missing raw base and identity migration cannot discard active evidence',async()=>{
   const db=library('epic'),packet=await observationPacket(db,'epic');
   for(const queryRead of [true,false]){
    const h=performanceWriter(null,{stored:{[HEAD]:observationHead(packet),[KEY]:packet}});
-   await assert.rejects(queryRead?h.writer.getQueryDatabase():h.writer.getDatabase(),/original library/);assert.equal(h.counts.databaseWrites,0);
+   await contained(h,queryRead?'query':'database');assert.equal(h.counts.databaseWrites,0);
   }
   const h=performanceWriter(db);injectObservations(h.stored,h.writer,packet);delete first(h.stored.galacticLibraryDatabase).recordRef;
-  await assert.rejects(h.writer.getDatabase(),/original library/);assert.equal(h.counts.databaseWrites,0);
+  await contained(h,'database');assert.equal(h.counts.databaseWrites,0);
  }],
  ['observations: a lost acknowledgement of retirement never keeps a stale local read cache',async()=>{
   const db=library('epic');let reject=true;const h=performanceWriter(db,{afterSet:updates=>{if(reject&&updates[HEAD]?.status==='retiring'){reject=false;throw Error('Lost barrier acknowledgement');}}});injectObservations(h.stored,h.writer,await observationPacket(db,'epic'));await h.writer.getQueryDatabase();
-  await assert.rejects(h.writer.saveOwnershipPolicy({providers:{kobo:true}}),/barrier/);await assert.rejects(h.writer.getQueryDatabase());assert.equal(h.counts.databaseWrites,0);
+  await assert.rejects(h.writer.saveOwnershipPolicy({providers:{kobo:true}}),/barrier/);await contained(h);assert.equal(h.counts.databaseWrites,0);
  }],
  ['observations: failed and cancelled old leases cannot replace newer successful observations',async()=>{
   for(const cancel of [false,true]){const db=library('epic'),h=performanceWriter(db),s=await h.writer.beginProviderScan('epic','Personal','full',false,1),attempt=h.stored.galacticLibraryProviderScans.epic.attemptRef;

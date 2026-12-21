@@ -1,3 +1,4 @@
+import {contained} from './observation-containment-assert.js';
 import assert from 'node:assert/strict';
 import {scanConcurrencyTests} from './scan-concurrency.js';
 import {PROVIDERS} from '../src/lib/constants.js';
@@ -65,14 +66,14 @@ export const observationCompletionTests=[
   await assert.rejects(finishCompletion(h,'epic',s,rows),/Lost catalog/);const cold=completionWriter(null,{stored:h.stored}),saved=await cold.writer.getDatabase();assert.equal(Object.values(saved.providerItems)[0].title,'Real new metadata');assert.deepEqual(await finishCompletion(cold,'epic',s,rows),saved);assert.equal(cold.counts.databaseWrites,0);
  }],
  ['observation recovery: registered missing or malformed receipts are corruption, never empty observations',async()=>{
-  for(const malformed of [null,{format:2,kind:'active'}]){const base=await completionBaseline('epic'),h=completionWriter(base),s=await admitCompletion(h,'epic');await finishCompletion(h,'epic',s,[value('epic')]);h.stored[KEY]=malformed;const next=completionWriter(null,{stored:h.stored});await assert.rejects(next.writer.getDatabase(),/damaged/);assert.equal(next.counts.databaseWrites,0);}
+  for(const malformed of [null,{format:2,kind:'active'}]){const base=await completionBaseline('epic'),h=completionWriter(base),s=await admitCompletion(h,'epic');await finishCompletion(h,'epic',s,[value('epic')]);h.stored[KEY]=malformed;const next=completionWriter(null,{stored:h.stored});await contained(next,'database');assert.equal(next.counts.databaseWrites,0);}
  }],
  ['observation completion: format-2 payload validation remains mandatory on warm and cold reads',async()=>{
   for(const cold of [false,true]){
    const h=completionWriter(await completionBaseline('epic')),s=await admitCompletion(h,'epic');await finishCompletion(h,'epic',s,[value('epic')]);await h.writer.getQueryDatabase();
    h.stored[KEY].packet.entries[0].observations.observedAt='not-a-date';
    const next=cold?completionWriter(null,{stored:h.stored}):h;if(!cold)next.writer.invalidateObservationSnapshot();
-   await assert.rejects(next.writer.getQueryDatabase(),/incomplete or invalid/);assert.equal(next.counts.databaseWrites,0);
+   await contained(next);assert.equal(next.counts.databaseWrites,0);
   }
  }],
  ['observation recovery: concurrent queries never undo an in-flight restore or clear journal',async()=>{

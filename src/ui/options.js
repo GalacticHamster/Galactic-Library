@@ -69,7 +69,8 @@ import { createSeriesCoverageView } from './series-coverage.js';
 import {createCollectionOverlapView} from './collection-overlap.js';
 import {createComicCoverageView} from './comic-coverage.js';
 import { identityEvidence } from '../lib/identity.js';
-import {PRIVATE_STORAGE_CHANGED,isFirefoxRuntime} from '../background/private-storage.js';
+import {PRIVATE_STORAGE_CHANGED,isFirefoxRuntime,libraryStorageArea} from '../background/private-storage.js';
+import {exportRawLibraryData} from './raw-library-export.js';
 
 async function reviewCompanionSource(clientId){
   if(!isExtensionId(clientId))throw Error('Configure the companion link first.');
@@ -926,7 +927,8 @@ async function refreshView(context,diagnosticLookupId = null) {
   const endTotal=timing?.begin('options_total');
   let endStage=timing?.begin('options_read');
   try {
-  const {database:loadedDatabase,preferences,performance:workerTiming}=await getCommittedLibraryView(diagnosticLookupId);
+  const {database:loadedDatabase,preferences,libraryHealth,performance:workerTiming}=await getCommittedLibraryView(diagnosticLookupId);
+  showLibraryHealth(libraryHealth);
   globalThis.GalacticContentsPerformance.merge(timing,workerTiming);
   database = loadedDatabase;
   downloadComixologyListButton.disabled = false;
@@ -946,7 +948,16 @@ async function refreshView(context,diagnosticLookupId = null) {
   }
 }
 
-const libraryLoader=createLibraryLoader({panel:document.querySelector('#library-load-status'),message:document.querySelector('#library-load-status span'),retry:document.querySelector('#retry-library-load'),content:document.querySelector('#library-section'),load:refreshView});
+// Presumption of Library Accessibility: explain degraded reads plainly; the library stays usable.
+function showLibraryHealth(health){
+  const notice=document.querySelector('#library-health-notice');if(!notice)return;
+  notice.hidden=!health;
+  notice.textContent=!health?'':health.kind==='repair-pending'
+    ?'Your library is shown as it was last saved. A one-time update could not be completed safely, so changes are paused; browsing, searching and backups still work. Nothing was removed.'
+    :'Your library is shown as it was last fully saved. Some saved scan details could not be verified, so imports and other changes are paused to protect them; browsing, searching and backups still work. Nothing was removed.';
+}
+document.querySelector('#export-raw-library')?.addEventListener('click',()=>exportRawLibraryData(libraryStorageArea(chrome,globalThis.indexedDB)).catch(error=>{document.querySelector('#library-load-status span').textContent='Could not export saved data: '+error.message;}));
+const libraryLoader=createLibraryLoader({panel:document.querySelector('#library-load-status'),message:document.querySelector('#library-load-status span'),retry:document.querySelector('#retry-library-load'),rawExport:document.querySelector('#export-raw-library'),content:document.querySelector('#library-section'),load:refreshView});
 const refresh=(...args)=>libraryLoader.refresh(...args);
 
 const backupExporter=createBackupExporter({button:document.querySelector('#export'),status:backupStatus,readBlob:()=>exportBackupBlob(),canStart:()=>!backupRestore.saving&&!clearOperation.busy});

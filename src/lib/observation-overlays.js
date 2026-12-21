@@ -11,7 +11,8 @@ export const OBSERVATION_LIMITS=Object.freeze({bytes:1048576,records:5000,origin
 // Keep existing packets readable while catalog validation certificates expire.
 const OBSERVATION_VALIDATION_VERSION='database-validation-2026-10-16-provider-differences-v1';
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu,hash=/^[a-f0-9]{64}$/u;
-const fail=()=>{throw Error('Saved observation information is incomplete or invalid. Your library was kept. Restore a complete backup or retry the interrupted operation.');};
+// Same code as observationCorruption: reads contain it, writes refuse it.
+const fail=()=>{throw Object.assign(Error('Saved observation information is incomplete or invalid. Your library was kept. Restore a complete backup or retry the interrupted operation.'),{code:'observation-unverified'});};
 const exact=(value,keys)=>{if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length!==keys.length||keys.some(k=>!Object.hasOwn(value,k)))fail();};
 const iso=value=>{if(typeof value!=='string'||!Number.isFinite(Date.parse(value))||new Date(value).toISOString()!==value)fail();return value;};
 const integer=value=>{if(!Number.isSafeInteger(value)||value<1)fail();};

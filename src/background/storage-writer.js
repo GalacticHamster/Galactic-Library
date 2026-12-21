@@ -18,7 +18,7 @@ import { equalDatabaseData, equalStoredJson } from '../lib/data-equality.js';
 import { createValidationCertificates } from '../lib/validation-certificate.js';
 import { registerCommittedSnapshot, committedSnapshotSequence, registerEffectiveSnapshot, isCommittedSnapshot, committedCatalogSnapshot, reuseCommittedIdentity } from '../lib/committed-snapshot.js';
 import { OBSERVATION_KEY, OBSERVATION_HEAD_KEY, validateObservationOverlay, materializeObservations, observationToken, observationStatusChecks, consolidateObservations } from '../lib/observation-overlays.js';
-import { OBSERVATION_REGISTRATION, isObservationTransaction, activeObservationEnvelope, validateActiveEnvelope, validateObservationJournal, providerObservationToken, retainedCompletions, observationCorruption } from '../lib/observation-transactions.js';
+import { OBSERVATION_FAULT, OBSERVATION_REGISTRATION, isObservationTransaction, activeObservationEnvelope, validateActiveEnvelope, validateObservationJournal, providerObservationToken, retainedCompletions, observationCorruption } from '../lib/observation-transactions.js';
 import { validateProviderStates } from '../lib/provider-state.js';
 import { observationCompletionEntry } from '../lib/observation-completion.js';
 import { diagnosticStorageKey } from '../lib/query-diagnostics.js';
@@ -26,7 +26,7 @@ import '../lib/contents-performance.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeUiPreferences } from '../lib/ui-preferences.js';
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
 import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
-import { createMonolithStoreAdapter } from '../lib/storage-interface.js';
+import { createMonolithStoreAdapter, STORAGE_OPERATION_MATRIX } from '../lib/storage-interface.js';
 import { INSTALL_SECRET_META_KEY, ACCOUNT_BINDING_VERSION, generateInstallSecretRecord, isValidInstallSecretRecord, validateAccountBinding, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding, CONSOLE_BINDING_PROVIDERS, consoleAccountKey, consoleAccountRelation, consoleVerifiedBinding, migrateConsoleFingerprints } from '../lib/account-binding.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
 import { supportedKindleContentsBook, contentsParseState, kindleContentsPlan, KINDLE_CONTENTS_EXTRACTOR_VERSION } from '../lib/kindle-contents.js';
@@ -179,7 +179,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (isObservationTransaction(stored[OBSERVATION_KEY])) {
       validateActiveEnvelope(stored[OBSERVATION_KEY], createEmptyDatabase(), null); return;
     }
-    if (stored[OBSERVATION_HEAD_KEY] || stored[OBSERVATION_KEY]) throw Error('Saved observations require their original library. Restore a complete backup before repairing or replacing this library.');
+    if (stored[OBSERVATION_HEAD_KEY] || stored[OBSERVATION_KEY]) throw Object.assign(Error('Saved observations require their original library. Restore a complete backup before repairing or replacing this library.'), { code: OBSERVATION_FAULT });
   }
   async function readObservations(base, force = false) {
     if (!force && retiringObservation?.base === base) return retiringObservation;
@@ -447,6 +447,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           if (journal) await finishObservationSave(journal, updates[DATABASE_STORAGE_KEY]);
           if (retirement) { await committedArea.remove([OBSERVATION_HEAD_KEY, OBSERVATION_KEY]); observationVersions.clear(); invalidateObservationSnapshot(); }
           publishQuerySnapshot(updates[DATABASE_STORAGE_KEY]);
+          libraryFault = null; // a committed catalog (repair, restore or import) resolves a degraded read
           // Valid receipts were folded before the database commit. Retire them
           // only after that commit; failed cleanup leaves digest-rejected state,
           // never a lost catalog save or a false ownership acknowledgement.
@@ -466,10 +467,25 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       } finally { if (journal) { retiringObservation = null; recoveryChecked = false; } end(); }
     }
   };
+  // Presumption of Library Accessibility: supporting observation metadata that
+  // cannot be verified never hides the committed, validated catalog. Reads fall
+  // back to that catalog (without the unverified observations) and report the
+  // condition; every write path still validates the observations and is
+  // refused, so nothing unverified is committed, folded or discarded.
+  let libraryFault = null;
+  const isObservationFault = error => error?.code === OBSERVATION_FAULT;
+  async function readableRecovery() {
+    try { await recoverObservations(); return true; }
+    catch (error) { if (!isObservationFault(error)) throw error; libraryFault = { kind: 'observations-unverified' }; return false; }
+  }
+  function libraryHealth() { return libraryFault ? { ...libraryFault } : null; }
   async function getQueryDatabase(options = {}) {
     if (retiringObservation?.view) return retiringObservation.view;
     for (; ;) {
-      const epoch = observationEpoch, base = await getRawQueryDatabase(options), catalogEpoch = querySnapshotEpoch, observations = await readObservations(base);
+      const epoch = observationEpoch, base = await getRawQueryDatabase(options), catalogEpoch = querySnapshotEpoch;
+      let observations;
+      try { observations = await readObservations(base); }
+      catch (error) { if (!isObservationFault(error)) throw error; if (libraryFault?.kind !== 'repair-pending') libraryFault = { kind: 'observations-unverified' }; return base; }
       if (epoch !== observationEpoch || catalogEpoch !== querySnapshotEpoch) continue;
       return observations.view ?? base;
     }
@@ -477,7 +493,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function getRawQueryDatabase({ beginSpan = () => { }, onValidationSlice = () => { }, onValidationWait = () => { } } = {}) {
     const span = async (stage, work) => { const end = beginSpan(stage), endActivity = activity(stage); try { return await work(); } finally { end?.(); endActivity(); } };
     const sync = (stage, work) => { const end = beginSpan(stage); try { return work(); } finally { end?.(); } };
-    querySnapshotsUsed = true; await ready; await recoverObservations();
+    querySnapshotsUsed = true; await ready; await readableRecovery();
     if (cacheQuerySnapshots && querySnapshot) return sync('snapshot_hit', () => querySnapshot);
     if (querySnapshotPending) return span('snapshot_wait', () => querySnapshotPending);
     const loading = (async () => {
@@ -489,7 +505,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         // result over a newer committed revision, including clear/restore.
         if (epoch !== querySnapshotEpoch) { sync('snapshot_retry', () => { }); continue; }
         const raw = stored[DATABASE_STORAGE_KEY];
-        if (!raw) await requireNoObservations();
+        if (!raw) { try { await requireNoObservations(); } catch (error) { if (!isObservationFault(error)) throw error; libraryFault = { kind: 'observations-unverified' }; } }
         const certified = raw && await span('snapshot_certificate', () => certificates.verifyDigest(raw, { beginSpan }));
         sync(certified ? 'certificate_hit' : 'certificate_miss', () => { });
         if (epoch !== querySnapshotEpoch) { sync('snapshot_retry', () => { }); continue; }
@@ -504,7 +520,14 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           // Preserve the existing ordered migration; never expose identities
           // synthesized from a read that has not been committed. Normal active
           // refresh data is already validated and does not take this fallback.
-          await span('snapshot_migration', () => execute('getDatabase')); continue;
+          // A one-time repair that cannot be committed (for example pending
+          // observations that need their original library) leaves the last
+          // committed library readable: serve the validated form read-only,
+          // without publishing or certifying it; writes stay refused.
+          libraryFault = null;
+          await span('snapshot_migration', () => execute('getDatabase'));
+          if (libraryFault?.kind === 'repair-pending') return freezeQuerySnapshot(database);
+          continue;
         }
         sync('snapshot_freeze', () => registerCommittedSnapshot(freezeQuerySnapshot(database)));
         if (certified) checkDigests.set(database, Promise.resolve(certified));
@@ -665,7 +688,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       database = await providerCheckView(database);
     }
     finally { end?.(); endActivity(); }
-    return { database: sanitizeProfilesForView(providerScanDisplay(database, scans[SCANS])), preferences, ...(timing ? { performance: globalThis.GalacticContentsPerformance.clean(timing.finish('reparsed')) } : {}) };
+    const health = libraryHealth();
+    return { database: sanitizeProfilesForView(providerScanDisplay(database, scans[SCANS])), preferences, ...(health ? { libraryHealth: health } : {}), ...(timing ? { performance: globalThis.GalacticContentsPerformance.clean(timing.finish('reparsed')) } : {}) };
   }
   // Private, bounded read-only eligibility answers. No database/source snapshot
   // is reused for a write. Only the worker with change observation enables this.
@@ -1203,7 +1227,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (!['committedView', 'backupExport'].includes(kind)) throw Error('Unsupported chunked read kind.');
     const payload = kind === 'committedView'
       ? await getCommittedLibraryView(arg)
-      : createBackup(await getDatabase(), await getUiPreferences());
+      : createBackup(await readableDatabase(), await getUiPreferences());
     const json = JSON.stringify(payload);
     // Small libraries (<= 2 MiB chars, guaranteed <= 6 MiB UTF-8 even for dense Unicode) return inline in one IPC round-trip.
     const step = Math.floor(BACKUP_RESTORE_CHUNK_BYTES / 2);
@@ -1241,6 +1265,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const database = await getDatabase();
     if (database.providers[provider]?.profileLabel) throw new Error('Reload the provider page and start a confirmed profile scan.');
     return details.syncMode === 'incremental' ? mergeProviderItems(provider, values, details) : replaceProviderItems(provider, values, details, snapshot);
+  }
+  // Read-only callers (the getDatabase operation and backup export) receive the
+  // committed catalog when saved observations cannot be verified.
+  async function readableDatabase() {
+    try { return await getDatabase(); }
+    catch (error) {
+      if (!isObservationFault(error)) throw error;
+      libraryFault = { kind: 'repair-pending' };
+      // The last committed catalog in its validated form, without observations.
+      // Nothing is written; a repair or synthesized identity is never persisted here.
+      const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
+      return raw ? structuredClone(await validateForWriter(raw)) : createEmptyDatabase();
+    }
   }
   async function getDatabase() {
     return readDatabase(cacheQuerySnapshots, { enableSnapshotCache: false });
@@ -1305,7 +1342,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       // Completion receipts alone carry no record observations.
       const saved = await committedArea.get({ [OBSERVATION_HEAD_KEY]: null, [OBSERVATION_KEY]: null }), envelope = saved[OBSERVATION_KEY];
       const pending = isObservationTransaction(envelope) ? Boolean(envelope.packet) : Boolean(saved[OBSERVATION_HEAD_KEY] || envelope);
-      if (pending && !sameRecordIdentities(stored[DATABASE_STORAGE_KEY], database)) throw Error('Saved observations require their original library. Restore a complete backup before repairing or replacing this library.');
+      if (pending && !sameRecordIdentities(stored[DATABASE_STORAGE_KEY], database)) throw Object.assign(Error('Saved observations require their original library. Restore a complete backup before repairing or replacing this library.'), { code: OBSERVATION_FAULT });
       const original = registerCommittedSnapshot(freezeQuerySnapshot(structuredClone(stored[DATABASE_STORAGE_KEY])));
       const repaired = await checkedProviderView(database, original);
       const jobState = await storageArea.get({ [GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY]: null });
@@ -1874,6 +1911,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
 
   async function clearDatabase() {
+    libraryFault = null;
     const retirement = await GalacticPurchaseSync.retirementPatch(storageArea);
     await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY]);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
@@ -2722,7 +2760,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     beginCompanionFeed, appendCompanionFeed, commitCompanionFeed, removeCompanionFeed,
     saveReadingState, removeReadingState, saveReadingOrder, removeReadingOrder,
     saveReminderReview, getReminderNotificationSettings, saveReminderNotificationSettings, reserveReminderNotification, releaseReminderNotification,
-    ensurePurchaseAccount, importPurchaseSnapshot, getDatabase, restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, beginProviderScan, commitProviderScan, selectProviderProfile, renameProviderProfile, getProviderProfiles, previewProviderProfileRemoval, removeProviderProfile, resetProviderProfileBaseline, importUnscopedProviderItems, failProviderScan, cancelProviderScan,
+    ensurePurchaseAccount, importPurchaseSnapshot, getDatabase: readableDatabase, restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, beginProviderScan, commitProviderScan, selectProviderProfile, renameProviderProfile, getProviderProfiles, previewProviderProfileRemoval, removeProviderProfile, resetProviderProfileBaseline, importUnscopedProviderItems, failProviderScan, cancelProviderScan,
     getGoogleBooksApiKey, saveGoogleBooksApiKey, getGoogleBooksEnrichmentJob,
     saveGoogleBooksEnrichmentJob: async value => { const job = await getGoogleBooksEnrichmentJob(); if (job?.runId && job.leaseUntil > Date.now()) throw new Error('Use the active enrichment checkpoint to update progress.'); return saveGoogleBooksEnrichmentJob(value); }, clearGoogleBooksEnrichmentJob, startGoogleBooksEnrichmentJob, acquireEnrichmentRun, commitEnrichmentBatch, finishEnrichmentRun,
     getAllowedExternalClientIds, saveAllowedExternalClientIds, addAllowedExternalClientId,
@@ -2745,7 +2783,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     pendingScanCompletion = null;
     pendingAdmission = null;
     pendingIdentityCatalog = null;
-    try { await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
+    try { if (STORAGE_OPERATION_MATRIX[operation]?.mode === 'read') await readableRecovery(); else await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
   }
 
   function execute(operation, args = [], timing = null, options = {}) {

@@ -13,6 +13,7 @@ import { providerCheckDigest } from '../src/lib/provider-scan-checks.js';
 import { activeObservationEnvelope, OBSERVATION_REGISTRATION } from '../src/lib/observation-transactions.js';
 import { OBSERVATION_KEY, OBSERVATION_HEAD_KEY, consolidateObservations } from '../src/lib/observation-overlays.js';
 import { createBackup, parseBackup } from '../src/lib/storage.js';
+import { contained } from './observation-containment-assert.js';
 import { observationEntry, observationDate } from './observation-fixture.js';
 
 const AT = '2026-10-01T00:00:00.000Z', uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -90,7 +91,8 @@ test('regression: pending observations are folded into the repaired catalog, not
 test('regression: observations that do not belong to the library are still rejected, and nothing changes', async () => {
   const { values } = await savedWithReceipts({ foreignDigest: 'c'.repeat(64) });
   const before = structuredClone(values), mem = memory(values);
-  await assert.rejects(createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true }).getDatabase(), loadError);
+  // Still rejected for writes; the committed records stay readable (Presumption of Library Accessibility).
+  await contained({ writer: createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true }) }, 'database');
   assert.deepEqual(mem.values, before);
 });
 
@@ -115,6 +117,6 @@ test('regression: an identity repair proceeds with receipts only, but never disc
   const library = v13Library(); delete library.db.providerItems[library.items[0].id].recordRef;
   const digest = await providerCheckDigest(library.db), packet = consolidateObservations(library.db, digest, null, observationEntry(library.db, 'kobo'));
   const pending = await savedWithReceipts({ library, packet }), before = structuredClone(pending.values), held = memory(pending.values);
-  await assert.rejects(createStorageWriter(held.area, Promise.resolve(), { cacheQuerySnapshots: true }).getDatabase(), /original library/);
+  await contained({ writer: createStorageWriter(held.area, Promise.resolve(), { cacheQuerySnapshots: true }) }, 'database');
   assert.deepEqual(held.values, before);
 });

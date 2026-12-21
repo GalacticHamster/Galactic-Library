@@ -1,3 +1,4 @@
+import {contained} from './observation-containment-assert.js';
 import assert from 'node:assert/strict';
 import {createStorageWriter} from '../src/background/storage-writer.js';
 import {normalizeProviderItem,validateDatabase} from '../src/lib/models.js';
@@ -69,7 +70,7 @@ export const permanentClaimTests=[
   foreign.stored[OBSERVATION_KEY]=activeObservationEnvelope(packet.baseDigest,packet);
   foreign.stored[OBSERVATION_HEAD_KEY]=structuredClone(OBSERVATION_REGISTRATION);
   const original=structuredClone(foreign.stored.galacticLibraryDatabase);
-  await assert.rejects(foreign.writer.getDatabase(),/observation|library|damaged/i);
+  await contained(foreign,'database');
   assert.deepEqual(foreign.stored.galacticLibraryDatabase,original);
  }],
  ['Cold Library loading normalizes claims with a registered observation envelope without re-entering its own queue',async()=>{

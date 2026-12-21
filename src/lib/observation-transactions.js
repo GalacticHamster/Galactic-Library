@@ -5,7 +5,8 @@ import {equalDatabaseData} from './data-equality.js';
 // Single-value commit records. No atomicity across storage keys is assumed.
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu,hash=/^[a-f0-9]{64}$/u;
 export const OBSERVATION_REGISTRATION=Object.freeze({format:2,registered:true});
-export const observationCorruption=()=>{throw Error('Saved observation information is damaged or does not belong to this library. Your records were kept. Export a backup if available and use a complete backup to recover.');};
+export const OBSERVATION_FAULT='observation-unverified';
+export const observationCorruption=()=>{throw Object.assign(Error('Saved observation information is damaged or does not belong to this library. Changes are paused to protect it; your saved records are unchanged and remain available to browse, search and export.'),{code:OBSERVATION_FAULT});};
 function exact(v,keys){if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).length!==keys.length||keys.some(k=>!Object.hasOwn(v,k)))observationCorruption();}
 export const isObservationTransaction=value=>value?.format===2;
 export const providerObservationToken=(envelope,packet,provider)=>`${envelope?.epoch??'legacy'}:${packet?.entries.find(e=>e.provider===provider)?.attemptRef??'none'}`;
