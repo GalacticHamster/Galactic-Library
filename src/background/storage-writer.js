@@ -554,10 +554,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const legacyConsoleFingerprint = syncDetails.sourceAccountFingerprint ?? snapshot?.sourceAccountFingerprint ?? null;
     const reliableIdentityProof = syncDetails.reliableIdentityProof === true;
     const purchaseOverlapCount = Number.isInteger(syncDetails.purchaseOverlapCount) ? syncDetails.purchaseOverlapCount : 0;
+    const confirmAccountReplace = syncDetails.confirmAccountReplace === true;
+    const explicitProfileSelection = syncDetails.confirmedProfileSelection === true;
     const providerProfiles = Object.values(database.providerProfiles ?? {}).filter(p => p?.provider === provider);
     const hasAnyBinding = providerProfiles.some(p => p?.accountBinding && p.accountBinding.status !== 'unbound');
-    // Strip transient binding fields so raw account IDs never enter provider state.
-    const { accountIdentity: _aid, reliableIdentityProof: _rip, purchaseOverlapCount: _poc, ...cleanDetails } = syncDetails;
+    // Strip transient binding fields so raw account IDs or confirmation flags never enter provider state.
+    const {
+      accountIdentity: _aid,
+      reliableIdentityProof: _rip,
+      purchaseOverlapCount: _poc,
+      confirmAccountReplace: _car,
+      confirmedProfileSelection: _cps,
+      ...cleanDetails
+    } = syncDetails;
     if (!rawAccountId && !hasAnyBinding) return cleanDetails;
 
     let secret = (await committedArea.get({ [INSTALL_SECRET_META_KEY]: null }))[INSTALL_SECRET_META_KEY];
@@ -574,23 +583,28 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       legacyConsoleFingerprint,
       reliableIdentityProof,
       purchaseOverlapCount,
+      explicitProfileSelection,
+      confirmAccountReplace,
       installSecret: secret,
     });
-    if (verdict.decision === 'account-mismatch' || verdict.decision === 'matched-other-profile') {
-      throw new Error('This provider account does not match the saved account profile. Switch accounts or create a separate profile before syncing.');
-    }
-    if (mode === 'replace') {
-      if (verdict.decision === 'needs-reverify' && !verdict.allowReplace) {
-        throw new Error('This saved account needs identity reverification before a replacing sync can run. Existing ownership is preserved; run an additive sync or confirm your account first.');
+    const allowed = mode === 'replace' ? verdict.allowReplace : verdict.allowAdditive;
+    if (!allowed) {
+      let message;
+      if (verdict.decision === 'matched-other-profile') {
+        const matchedProfile = providerProfiles.find(p => p.profileId === verdict.profileId);
+        const label = matchedProfile?.nickname ? ` ("${matchedProfile.nickname}")` : '';
+        message = `This provider account matches another saved profile${label}. Switch to that profile to sync without overwriting this one.`;
+      } else if (verdict.decision === 'account-mismatch') {
+        message = 'A different provider account was detected for this saved profile. Switch profiles, create a separate profile, or explicitly confirm replacing this saved account.';
+      } else {
+        message = 'Multiple saved accounts exist for this provider. Select and confirm the intended destination profile before syncing.';
       }
-      if (verdict.decision === 'missing-identity-on-bound-profile' && !verdict.allowReplace) {
-        throw new Error('This saved account is bound to a verified identity that was not returned by the provider. Existing ownership is preserved.');
-      }
-      if (verdict.decision === 'ambiguous-multi-account' && !verdict.allowReplace && (rawAccountId || hasAnyBinding)) {
-        throw new Error('Multiple saved accounts exist for this provider and account identity could not be verified. Select or bind the intended account before replacing.');
-      }
-    } else if (verdict.decision === 'ambiguous-multi-account' && !verdict.allowAdditive && (rawAccountId || hasAnyBinding)) {
-      throw new Error('Multiple saved accounts exist for this provider and account identity could not be verified. Select the intended account before syncing.');
+      const err = new Error(message);
+      err.code = verdict.decision;
+      err.userResolvable = verdict.userResolvable === true;
+      err.resolutionOptions = verdict.resolutionOptions ?? [];
+      if (verdict.decision === 'matched-other-profile') err.matchedProfileId = verdict.profileId;
+      throw err;
     }
     if (verdict.needsBind && verdict.computedHmac && isValidInstallSecretRecord(secret)) {
       profile.accountBinding = validateAccountBinding({

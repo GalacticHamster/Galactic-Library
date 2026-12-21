@@ -4,18 +4,21 @@
  * Hybrid Soft Account Binding (`installSecret` + HMAC-SHA-256) built on
  * `storageWriter.logicalStorage` (Phase 2C).
  *
- * Privacy & UX guarantees:
+ * Privacy & UX guarantees (Presumption of Account Continuity):
  * - `installSecret` lives in external `'meta'` storage (`galacticLibraryInstallSecret`)
  *   and is NEVER included in portable backups, exported diagnostics, or companion payloads.
  * - Raw provider account identifiers are NEVER stored or logged; only salted
  *   HMAC-SHA-256 digests (`64` hex chars) scoped to `(secretId, provider)` are stored.
- * - Ordinary single-account users get automatic recognition and routine sync with
- *   zero profile setup or repeated account prompts.
- * - Restored ownership stays immediately visible before reverification; backups
- *   carry `status: 'needs-reverify'` with `hmac: null, secretId: null`.
- * - Overlapping purchases alone are NEVER sufficient to establish account identity.
- * - Ambiguous identity prevents destructive replacement or cross-account merging,
- *   never access to existing ownership.
+ * - Presumption of Account Continuity: unless affirmative, reliable evidence identifies
+ *   a different account, assume account continuity. Missing, unavailable, or inconclusive
+ *   account identity evidence (including restored backups, missing/regenerated install
+ *   secrets, or extension reinstalls) NEVER independently blocks ordinary single-account
+ *   Quick or Full Updates.
+ * - Overlapping purchases alone are NEVER sufficient to automatically rebind a profile.
+ * - Affirmative different-account detection and ambiguous multi-account targets return
+ *   user-resolvable decisions (switch profile, select destination, or confirm replacement)
+ *   rather than unconditional prohibitions, while never silently overwriting another
+ *   known profile.
  *
  * Monolith atomicity safety:
  * - Never relies on cross-key `storageArea.set` + `storageArea.remove` atomicity.
@@ -169,12 +172,19 @@ export async function ensureInstallSecret(logicalStorage) {
 /**
  * Evaluate how an incoming scan relates to existing profiles for `provider`.
  *
- * Rules:
- * - Overlapping purchases alone NEVER satisfy `reliableIdentityProof`.
- * - Ordinary single-account users bind/sync silently without mandatory prompts.
- * - Restored or secret-rotated profiles remain readable; destructive replacement
- *   is blocked until reliable identity is verified or the user confirms.
- * - Multi-account mismatches halt before destructive replacement or cross-account merge.
+ * Rules (Presumption of Account Continuity):
+ * - Unless affirmative, reliable evidence indicates a different account, assume
+ *   account continuity for ordinary single-account workflows.
+ * - Missing/unavailable identity evidence, restored backups (`needs-reverify`),
+ *   and lost/regenerated install secrets NEVER block ordinary single-account
+ *   Quick or Full Updates.
+ * - Overlapping purchases alone NEVER satisfy `reliableIdentityProof` or trigger
+ *   automatic rebinding.
+ * - Affirmative different-account detection (`account-mismatch`, `matched-other-profile`)
+ *   is user-resolvable: intentional account replacement (`confirmAccountReplace`)
+ *   rebinds the target profile without ever silently overwriting another known profile.
+ * - Advanced multi-account configurations preserve profile isolation while allowing
+ *   explicit user profile selection (`explicitProfileSelection`) to resolve ambiguity.
  */
 export async function evaluateAccountBinding({
   provider,
@@ -184,6 +194,8 @@ export async function evaluateAccountBinding({
   legacyConsoleFingerprint = null,
   reliableIdentityProof = false,
   purchaseOverlapCount = 0, // Explicitly ignored for identity proof; tracked for diagnostics only
+  explicitProfileSelection = false,
+  confirmAccountReplace = false,
   installSecret = null,
 } = {}) {
   if (!PROVIDERS.includes(provider)) throw new Error(`Unsupported provider: ${provider}.`);
@@ -217,9 +229,12 @@ export async function evaluateAccountBinding({
       return {
         decision: switched ? 'matched-other-profile' : 'verified-match',
         profileId: matched.profileId,
+        ...(switched ? { targetProfileId: active.profileId } : {}),
         allowAdditive: !switched,
         allowReplace: !switched,
         needsBind: false,
+        userResolvable: switched,
+        ...(switched ? { resolutionOptions: ['switch-profile'] } : {}),
         reason: switched ? 'detected-different-saved-account' : 'hmac-verified',
         computedHmac,
         purchaseOverlapIgnored: purchaseOverlapCount > 0,
@@ -227,21 +242,37 @@ export async function evaluateAccountBinding({
     }
   }
 
-  // 2. Active profile is verified under current secret, and incoming HMAC differs -> MISMATCH
+  // 2. Active profile is verified under current secret, and incoming HMAC differs ->
+  //    affirmative evidence of a different account (user-resolvable; intentional replacement allowed)
   if (computedHmac && active && isLocallyVerified(active) && active.accountBinding.hmac !== computedHmac) {
+    if (confirmAccountReplace === true) {
+      return {
+        decision: 'confirmed-account-replace',
+        profileId: active.profileId,
+        allowAdditive: true,
+        allowReplace: true,
+        needsBind: true,
+        userResolvable: false,
+        reason: 'user-confirmed-account-replace',
+        computedHmac,
+        purchaseOverlapIgnored: purchaseOverlapCount > 0,
+      };
+    }
     return {
       decision: 'account-mismatch',
       profileId: active.profileId,
       allowAdditive: false,
       allowReplace: false,
       needsBind: false,
-      reason: 'hmac-mismatch-blocks-cross-account-merge',
+      userResolvable: true,
+      resolutionOptions: ['confirm-replace', 'switch-profile', 'create-profile'],
+      reason: 'affirmative-different-account-detected',
       computedHmac,
       purchaseOverlapIgnored: purchaseOverlapCount > 0,
     };
   }
 
-  // 3. Restored or secret-lost profile (`needs-reverify`)
+  // 3. Restored backup (`needs-reverify`) or lost/regenerated installSecret (`secretId` mismatch)
   if (active && needsReverify(active)) {
     const legacyConsoleMatch = Boolean(
       legacyConsoleFingerprint
@@ -259,22 +290,50 @@ export async function evaluateAccountBinding({
         allowAdditive: true,
         allowReplace: true,
         needsBind: true,
+        userResolvable: false,
         reason: legacyConsoleMatch ? 'legacy-console-fingerprint-verified' : 'reliable-identity-verified',
         computedHmac,
         purchaseOverlapIgnored: purchaseOverlapCount > 0,
       };
     }
-    // Restored ownership stays immediately accessible; additive merge allowed on single-account,
-    // destructive replacement blocked until reverified.
+    if (providerProfiles.length === 1) {
+      // Presumption of Account Continuity: restored or secret-regenerated single-account
+      // profiles allow both Quick and Full Updates immediately without friction, while
+      // refraining from automatic rebinding until reliable identity is observed.
+      return {
+        decision: 'continuity-assumed-reverify',
+        profileId: active.profileId,
+        allowAdditive: true,
+        allowReplace: true,
+        needsBind: false,
+        userResolvable: false,
+        reason: 'single-account-continuity-assumed',
+        computedHmac,
+        purchaseOverlapIgnored: purchaseOverlapCount > 0,
+      };
+    }
+    if (explicitProfileSelection === true) {
+      return {
+        decision: 'explicit-profile-confirmed',
+        profileId: active.profileId,
+        allowAdditive: true,
+        allowReplace: true,
+        needsBind: Boolean(computedHmac && (reliableIdentityProof === true || legacyConsoleMatch)),
+        userResolvable: false,
+        reason: 'multi-account-user-selected-profile',
+        computedHmac,
+        purchaseOverlapIgnored: purchaseOverlapCount > 0,
+      };
+    }
     return {
       decision: 'needs-reverify',
       profileId: active.profileId,
-      allowAdditive: providerProfiles.length === 1,
+      allowAdditive: false,
       allowReplace: false,
       needsBind: false,
-      reason: providerProfiles.length > 1
-        ? 'multi-account-ambiguous-reverify'
-        : 'needs-reverify-overlap-insufficient',
+      userResolvable: true,
+      resolutionOptions: ['select-profile'],
+      reason: 'multi-account-ambiguous-reverify',
       computedHmac,
       purchaseOverlapIgnored: purchaseOverlapCount > 0,
     };
@@ -288,6 +347,7 @@ export async function evaluateAccountBinding({
       allowAdditive: true,
       allowReplace: true,
       needsBind: true,
+      userResolvable: false,
       reason: 'single-account-initial-bind',
       computedHmac,
       purchaseOverlapIgnored: purchaseOverlapCount > 0,
@@ -298,24 +358,42 @@ export async function evaluateAccountBinding({
   if (!hasRawId) {
     if (providerProfiles.length <= 1) {
       const wasVerified = Boolean(active && isLocallyVerified(active));
+      // Presumption of Account Continuity: unavailable account identity never blocks
+      // ordinary single-account Quick or Full Updates; existing binding is preserved.
       return {
-        decision: wasVerified ? 'missing-identity-on-bound-profile' : 'single-account-unbound',
+        decision: wasVerified ? 'continuity-assumed-missing-identity' : 'single-account-unbound',
         profileId: active?.profileId ?? null,
         allowAdditive: true,
-        allowReplace: !wasVerified,
+        allowReplace: true,
         needsBind: false,
-        reason: wasVerified ? 'provider-omitted-expected-account-id' : 'single-account-routine-sync',
+        userResolvable: false,
+        reason: wasVerified ? 'single-account-continuity-missing-identity' : 'single-account-routine-sync',
         computedHmac: null,
         purchaseOverlapIgnored: purchaseOverlapCount > 0,
       };
     }
-    // Multiple profiles and no account ID -> ambiguous: block destructive replace & cross-account merge
+    if (explicitProfileSelection === true && active) {
+      return {
+        decision: 'explicit-profile-confirmed',
+        profileId: active.profileId,
+        allowAdditive: true,
+        allowReplace: true,
+        needsBind: false,
+        userResolvable: false,
+        reason: 'multi-account-user-selected-profile',
+        computedHmac: null,
+        purchaseOverlapIgnored: purchaseOverlapCount > 0,
+      };
+    }
+    // Multiple profiles and no account ID -> ambiguous until user selects destination
     return {
       decision: 'ambiguous-multi-account',
       profileId: active?.profileId ?? null,
       allowAdditive: false,
       allowReplace: false,
       needsBind: false,
+      userResolvable: true,
+      resolutionOptions: ['select-profile'],
       reason: 'multi-account-missing-identity',
       computedHmac: null,
       purchaseOverlapIgnored: purchaseOverlapCount > 0,
@@ -323,12 +401,27 @@ export async function evaluateAccountBinding({
   }
 
   // 6. Multiple profiles exist, active is unbound, and new HMAC didn't match any verified profile
+  if (explicitProfileSelection === true && active) {
+    return {
+      decision: 'explicit-profile-confirmed',
+      profileId: active.profileId,
+      allowAdditive: true,
+      allowReplace: true,
+      needsBind: Boolean(computedHmac),
+      userResolvable: false,
+      reason: 'multi-account-user-selected-profile',
+      computedHmac,
+      purchaseOverlapIgnored: purchaseOverlapCount > 0,
+    };
+  }
   return {
     decision: 'ambiguous-multi-account',
     profileId: active?.profileId ?? null,
     allowAdditive: false,
     allowReplace: false,
     needsBind: false,
+    userResolvable: true,
+    resolutionOptions: ['select-profile', 'create-profile'],
     reason: 'multi-account-unbound-requires-choice',
     computedHmac,
     purchaseOverlapIgnored: purchaseOverlapCount > 0,

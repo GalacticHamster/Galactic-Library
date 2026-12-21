@@ -317,9 +317,10 @@ test('Phase 2C: Hybrid HMAC account binding via logicalStorage — single-accoun
     purchaseOverlapCount: 250,
     reliableIdentityProof: false,
   });
-  assert.equal(evalOverlapOnly.decision, 'needs-reverify');
+  assert.equal(evalOverlapOnly.decision, 'continuity-assumed-reverify');
   assert.equal(evalOverlapOnly.allowAdditive, true);
-  assert.equal(evalOverlapOnly.allowReplace, false, 'Overlapping purchases alone must never authorize destructive replacement');
+  assert.equal(evalOverlapOnly.allowReplace, true, 'Presumption of Account Continuity allows restored single-account Full Update');
+  assert.equal(evalOverlapOnly.needsBind, false, 'Overlapping purchases alone must never trigger automatic rebinding');
 
   // With reliable independent identity proof, single-account silently rebinds
   const evalReliable = await restoredWriter.accountBinding.evaluate({
@@ -329,15 +330,17 @@ test('Phase 2C: Hybrid HMAC account binding via logicalStorage — single-accoun
   });
   assert.equal(evalReliable.decision, 'silent-rebind');
   assert.equal(evalReliable.allowReplace, true);
+  assert.equal(evalReliable.needsBind, true);
   await restoredWriter.accountBinding.bind({ profileId: profileA.profileId, provider: 'steam', rawAccountId: 'steam-user-A' });
 
-  // 6. Secret loss / regeneration deterministically invalidates old binding via secretId mismatch
+  // 6. Secret loss / regeneration allows single-account continuity without auto-rebinding on overlap alone
   delete restoredMem.data[INSTALL_SECRET_META_KEY];
   const newSecret = await restoredWriter.accountBinding.ensureInstallSecret();
   assert.notEqual(newSecret.secretId, secret.secretId);
   const evalAfterLoss = await restoredWriter.accountBinding.evaluate({ provider: 'steam', rawAccountId: 'steam-user-A', purchaseOverlapCount: 100 });
-  assert.equal(evalAfterLoss.decision, 'needs-reverify');
-  assert.equal(evalAfterLoss.allowReplace, false);
+  assert.equal(evalAfterLoss.decision, 'continuity-assumed-reverify');
+  assert.equal(evalAfterLoss.allowReplace, true);
+  assert.equal(evalAfterLoss.needsBind, false);
 
   // 7. Interrupted / quota-failed write & stale revision cannot associate wrong account
   const staleRev = await writer.logicalStorage.getRevision();
@@ -497,17 +500,17 @@ test('Phase 2C acceptance: production replaceProviderItems & mergeProviderItems 
   db = await writer.mergeProviderItems('gog', [itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' });
   assert.equal(Object.keys(db.providerItems).length, 2);
 
-  // 3. Accidental account switch (even with 500 overlapping items) is BLOCKED on both replace & merge
+  // 3. Accidental account switch (even with 500 overlapping items) returns user-resolvable mismatch on both replace & merge
   const itemB = { providerItemId: 'g-99', title: 'Other Account Game', mediaType: 'game', ownership: 'owned' };
   await assert.rejects(
     writer.replaceProviderItems('gog', [itemB], { profileLabel: 'Main', accountIdentity: 'gog-acct-B', purchaseOverlapCount: 500 }, gogSnap([itemB])),
-    /does not match the saved account profile/iu
+    err => err.code === 'account-mismatch' && err.userResolvable === true && err.resolutionOptions.includes('confirm-replace')
   );
   await assert.rejects(
     writer.mergeProviderItems('gog', [itemB], { profileLabel: 'Main', accountIdentity: 'gog-acct-B', purchaseOverlapCount: 500 }),
-    /does not match the saved account profile/iu
+    err => err.code === 'account-mismatch' && err.userResolvable === true
   );
-  assert.equal(Object.keys((await writer.getDatabase()).providerItems).length, 2, 'Blocked account switch must leave original records intact');
+  assert.equal(Object.keys((await writer.getDatabase()).providerItems).length, 2, 'Unconfirmed account switch must leave original records intact');
 
   // 4. Privacy audit: getCommittedLibraryView, createBackup, MATCH_ITEMS v1, GET_REMINDERS v1 expose ZERO secrets/HMACs
   const view = await writer.getCommittedLibraryView();
@@ -528,26 +531,103 @@ test('Phase 2C acceptance: production replaceProviderItems & mergeProviderItems 
   assert.equal(JSON.stringify(matchRes).includes(boundHmac), false);
   assert.equal(JSON.stringify(remRes).includes(boundHmac), false);
 
-  // 5. Restored backup on fresh install: ownership immediately visible, additive merge allowed, destructive replace BLOCKED until reliableIdentityProof
+  // 5. Restored backup on fresh install: ownership immediately visible, BOTH Quick and Full Updates succeed without friction, overlap alone never auto-rebinds
   const freshMem = createMemoryStorage({ [DATABASE_STORAGE_KEY]: parseBackup(backup) });
   const freshWriter = createStorageWriter(freshMem.area, Promise.resolve(), { cacheQuerySnapshots: true });
   assert.equal(Object.keys((await freshWriter.getCommittedLibraryView()).database.providerItems).length, 2);
-  // Destructive replace blocked with overlap-only
-  await assert.rejects(
-    freshWriter.replaceProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', purchaseOverlapCount: 200 }, gogSnap([itemA])),
-    /needs identity reverification/iu
-  );
-  // Additive merge succeeds on single-account restored profile
+  const fullAfterRestore = await freshWriter.replaceProviderItems('gog', [itemA, itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', purchaseOverlapCount: 200 }, gogSnap([itemA, itemA2]));
+  assert.equal(Object.keys(fullAfterRestore.providerItems).length, 2);
+  assert.equal(fullAfterRestore.providerProfiles[profileId].accountBinding.status, 'needs-reverify', 'Overlap alone must never auto-rebind');
   const merged = await freshWriter.mergeProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' });
   assert.equal(Object.keys(merged.providerItems).length, 2);
-  // Reliable identity proof enables silent rebind + replacing commit
+  // Reliable identity proof enables silent rebind
   const rebound = await freshWriter.replaceProviderItems('gog', [itemA, itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', reliableIdentityProof: true }, gogSnap([itemA, itemA2]));
   assert.equal(rebound.providerProfiles[profileId].accountBinding.status, 'verified');
 
-  // 6. Secret loss deterministically blocks destructive replace via secretId mismatch
+  // 6. Secret loss / regeneration still allows single-account Full & Quick Updates immediately (and silent rebind on reliable proof)
   delete freshMem.data[INSTALL_SECRET_META_KEY];
+  const fullAfterSecretLoss = await freshWriter.replaceProviderItems('gog', [itemA, itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' }, gogSnap([itemA, itemA2]));
+  assert.equal(Object.keys(fullAfterSecretLoss.providerItems).length, 2);
+  const reboundAfterLoss = await freshWriter.replaceProviderItems('gog', [itemA, itemA2], { profileLabel: 'Main', accountIdentity: 'gog-acct-A', reliableIdentityProof: true }, gogSnap([itemA, itemA2]));
+  assert.equal(reboundAfterLoss.providerProfiles[profileId].accountBinding.secretId, freshMem.data[INSTALL_SECRET_META_KEY].secretId);
+});
+
+test('Phase 2C account continuity policy: zero-friction single-account sync, intentional replace, multi-account isolation, and scan-safety separation', async () => {
+  const mem = createMemoryStorage();
+  const writer = createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  const gogSnap = items => completeProviderSnapshot('gog', items, [completedScope('games', items.length, items.length, 'reported-count')]);
+  const item1 = { providerItemId: 'g-1', title: 'Baldur Gate 3', mediaType: 'game', ownership: 'owned' };
+  const item2 = { providerItemId: 'g-2', title: 'Disco Elysium', mediaType: 'game', ownership: 'owned' };
+  const item3 = { providerItemId: 'g-3', title: 'Hollow Knight', mediaType: 'game', ownership: 'owned' };
+
+  // 1. Normal Quick and Full Updates without any account identity evidence
+  let db = await writer.mergeProviderItems('gog', [item1], { profileLabel: 'Main' });
+  db = await writer.replaceProviderItems('gog', [item1, item2], { profileLabel: 'Main' }, gogSnap([item1, item2]));
+  const mainProfileId = db.providers.gog.activeProfileId;
+  assert.equal(Object.keys(db.providerItems).length, 2);
+
+  // Add a manual ownership correction to verify user state preservation across continuity syncs
+  const record1 = Object.values(db.providerItems).find(i => i.providerItemId === 'g-1');
+  await writer.saveOwnershipCorrections([{ recordRef: record1.recordRef, provider: 'gog', profileId: mainProfileId, expectedReviewRef: null }], { ownership: 'owned', note: 'Verified purchase' });
+
+  // 2. Bind profile, then provider stops returning account identity -> Quick & Full Updates STILL succeed; binding & user state preserved
+  db = await writer.replaceProviderItems('gog', [item1, item2], { profileLabel: 'Main', accountIdentity: 'acct-1' }, gogSnap([item1, item2]));
+  const originalHmac = db.providerProfiles[mainProfileId].accountBinding.hmac;
+  assert.equal(db.providerProfiles[mainProfileId].accountBinding.status, 'verified');
+
+  db = await writer.mergeProviderItems('gog', [item3], { profileLabel: 'Main' });
+  assert.equal(Object.keys(db.providerItems).length, 3);
+  db = await writer.replaceProviderItems('gog', [item1, item2, item3], { profileLabel: 'Main' }, gogSnap([item1, item2, item3]));
+  assert.equal(Object.keys(db.providerItems).length, 3);
+  assert.equal(db.providerProfiles[mainProfileId].accountBinding.hmac, originalHmac, 'Missing identity must preserve existing binding');
+  assert.equal(Object.keys(db.ownershipReviews).length, 1, 'Existing user corrections must survive continuity sync');
+
+  // 3. Scan safety remains strictly separate from account identity:
+  //    verified accountIdentity NEVER bypasses incomplete-snapshot rejection
+  const incompleteSnap = { provider: 'gog', version: 1, complete: false, scopes: [completedScope('games', 1, 3, 'reported-count')] };
   await assert.rejects(
-    freshWriter.replaceProviderItems('gog', [itemA], { profileLabel: 'Main', accountIdentity: 'gog-acct-A' }, gogSnap([itemA])),
-    /needs identity reverification/iu
+    writer.replaceProviderItems('gog', [item1], { profileLabel: 'Main', accountIdentity: 'acct-1' }, incompleteSnap),
+    /incomplete|snapshot|complete/iu
   );
+  assert.equal(Object.keys((await writer.getDatabase()).providerItems).length, 3, 'Failed incomplete scan must preserve all 3 records');
+
+  // 4. Positively identified different account -> user-resolvable warning; intentional confirmAccountReplace succeeds and rebinds
+  const otherItem = { providerItemId: 'g-other', title: 'Replacement Account Game', mediaType: 'game', ownership: 'owned' };
+  await assert.rejects(
+    writer.replaceProviderItems('gog', [otherItem], { profileLabel: 'Main', accountIdentity: 'acct-2' }, gogSnap([otherItem])),
+    err => err.code === 'account-mismatch' && err.userResolvable === true
+  );
+  db = await writer.replaceProviderItems('gog', [otherItem], { profileLabel: 'Main', accountIdentity: 'acct-2', confirmAccountReplace: true }, gogSnap([otherItem]));
+  assert.equal(db.providerProfiles[mainProfileId].accountBinding.status, 'verified');
+  assert.notEqual(db.providerProfiles[mainProfileId].accountBinding.hmac, originalHmac, 'Intentional account replace must rebind to new account');
+  assert.equal(JSON.stringify(db).includes('confirmAccountReplace'), false, 'Transient confirmation flag must not persist');
+
+  // 5. Advanced multi-account: create a second bound profile, verify isolation & user-resolvable selection
+  const altItem = { providerItemId: 'g-alt', title: 'Alt Account Game', mediaType: 'game', ownership: 'owned' };
+  const altProfile = newProviderProfile('gog', 'Alt');
+  await writer.logicalStorage.runTransaction({ stores: ['accounts'] }, async tx => {
+    await tx.put('accounts', altProfile);
+  });
+  // Unconfirmed multi-account sync without identity is blocked as ambiguous (user-resolvable)
+  await assert.rejects(
+    writer.mergeProviderItems('gog', [altItem], { profileId: altProfile.profileId }),
+    err => err.code === 'ambiguous-multi-account' && err.userResolvable === true && err.resolutionOptions.includes('select-profile')
+  );
+  // Explicit user profile selection resolves ambiguity and binds Alt to acct-3
+  db = await writer.replaceProviderItems(
+    'gog',
+    [altItem],
+    { profileId: altProfile.profileId, accountIdentity: 'acct-3', confirmedProfileSelection: true },
+    gogSnap([altItem])
+  );
+  assert.equal(db.providerProfiles[altProfile.profileId].accountBinding.status, 'verified');
+
+  // Trying to sync acct-3 into Main (even with confirmAccountReplace) MUST NOT silently overwrite or duplicate another known profile
+  await assert.rejects(
+    writer.replaceProviderItems('gog', [altItem], { profileId: mainProfileId, accountIdentity: 'acct-3', confirmAccountReplace: true }, gogSnap([altItem])),
+    err => err.code === 'matched-other-profile' && err.userResolvable === true && err.matchedProfileId === altProfile.profileId
+  );
+  // Main profile retains its own item untouched
+  const mainItems = Object.values((await writer.getDatabase()).providerItems).filter(i => i.profileId === mainProfileId);
+  assert.deepEqual(mainItems.map(i => i.providerItemId), ['g-other']);
 });
