@@ -33,7 +33,7 @@ function createMemoryStorage(initial = {}) {
   return { area, data };
 }
 
-test('Phase 2D: Steam extracts verified developers, publisher, and release date from existing GetItems payload and feeds S4 contradiction detection', () => {
+test('Phase 2D: Steam extracts verified developers and publisher; the store release date is not treated as a work publication date', () => {
   const { libraryItemsFromStoreItems } = globalThis.GalacticSteamStore;
   const items = libraryItemsFromStoreItems({
     response: {
@@ -68,11 +68,15 @@ test('Phase 2D: Steam extracts verified developers, publisher, and release date 
   assert.equal(items.length, 3);
   assert.deepEqual(items[0].metadata.developers, ['Valve']);
   assert.equal(items[0].metadata.publisher, 'Valve');
-  assert.equal(items[0].metadata.publicationDate, '2011-04-19');
+  // GetItems `release.steam_release_date` is the Steam store release (a 1993 game
+  // re-released on Steam carries its Steam date), and GL does not request it.
+  assert.equal(items[0].metadata.publicationDate, undefined);
+  assert.equal(items[1].metadata.publicationDate, undefined);
   assert.equal(items[2].metadata.developers, undefined);
   assert.equal(items[2].metadata.publicationDate, undefined);
 
-  // Validated through metadata-validation and models.js, feeding S4 contradiction detection:
+  // Validated through metadata-validation and models.js. Offer-side developers reach
+  // the matcher only by a direct call (MATCH_ITEMS v1 does not carry them):
   const steamProfile = newProviderProfile('steam', 'Main');
   const prey2017 = normalizeProviderItem({ provider: 'steam', profileId: steamProfile.profileId, ...items[1] }, '2026-12-20T00:00:00.000Z', { profileKeySpace: steamProfile.keySpace });
   const rawDb = createEmptyDatabase();
@@ -86,11 +90,11 @@ test('Phase 2D: Steam extracts verified developers, publisher, and release date 
     developers: ['Human Head Studios'],
     publicationDate: '2006-07-11',
   }], db)[0];
-  assert.equal(offer2006.owned, false, 'Different developer & release year must degrade homonym to Possible');
+  assert.equal(offer2006.owned, false, 'Different developer must degrade homonym to Possible');
   assert.equal(offer2006.possibleMatches.length, 1);
 });
 
-test('Phase 2D: GOG extracts verified releaseDate and safe gog.com detailUrl when present; rejects unsafe URLs', () => {
+test('Phase 2D: GOG keeps a safe gog.com detailUrl, rejects unsafe URLs, and does not map the unverified releaseDate', () => {
   const { gogItemsFromProducts } = globalThis.GalacticGog;
   const items = gogItemsFromProducts({
     products: [
@@ -99,15 +103,15 @@ test('Phase 2D: GOG extracts verified releaseDate and safe gog.com detailUrl whe
       { id: 1207658693, title: 'Bare Game', isGame: true, worksOn: { Windows: true } },
     ],
   });
-  assert.equal(items[0].metadata.publicationDate, '2015-05-19');
+  assert.equal(items[0].metadata.publicationDate, undefined);
   assert.equal(items[0].metadata.detailUrl, 'https://www.gog.com/game/the_witcher_3_wild_hunt');
-  assert.equal(items[1].metadata.publicationDate, '2020-12-10');
+  assert.equal(items[1].metadata.publicationDate, undefined);
   assert.equal(items[1].metadata.detailUrl, undefined, 'Non-GOG host must be dropped');
   assert.equal(items[2].metadata.publicationDate, undefined);
   assert.equal(items[2].metadata.detailUrl, undefined);
 
   const normalized = normalizeProviderItem({ provider: 'gog', ...items[0] });
-  assert.equal(normalized.metadata.publicationDate, '2015-05-19');
+  assert.equal(normalized.metadata.publicationDate, undefined);
   assert.equal(normalized.metadata.detailUrl, 'https://www.gog.com/game/the_witcher_3_wild_hunt');
 });
 

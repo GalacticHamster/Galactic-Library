@@ -47,13 +47,6 @@
     return out;
   }
 
-  function releaseIsoDate(value) {
-    const seconds = Number(value);
-    if (!Number.isSafeInteger(seconds) || seconds <= 0 || seconds > 4102444800) return '';
-    const d = new Date(seconds * 1000);
-    return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
-  }
-
   function libraryItemsFromStoreItems(value, allowedIds) {
     const libraryItems = [];
     const allowed=new Set([...allowedIds].map(appId).filter(Boolean));
@@ -65,7 +58,6 @@
       const parentAppId = appId(item?.related_items?.parent_appid);
       const developers = entityNames(item?.basic_info?.developers);
       const publishers = entityNames(item?.basic_info?.publishers);
-      const publicationDate = releaseIsoDate(item?.release?.steam_release_date);
       libraryItems.push({
         providerItemId,
         title,
@@ -75,8 +67,7 @@
           source: 'steam-store-browse-items',
           ...(type === 4 && parentAppId ? { parentProviderItemId: parentAppId } : {}),
           ...(developers.length ? { developers } : {}),
-          ...(publishers.length ? { publisher: publishers[0] } : {}),
-          ...(publicationDate ? { publicationDate } : {})
+          ...(publishers.length ? { publisher: publishers[0] } : {})
         }
       });
     }
