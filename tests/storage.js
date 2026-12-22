@@ -86,7 +86,10 @@ function memoryStorage() {
           held.started.resolve();
           await held.released.promise;
         }
-        return structuredClone({ ...defaults, ...Object.fromEntries(Object.keys(defaults).filter((key) => key in values).map((key) => [key, values[key]])) });
+        // Mirror chrome.storage: a key, a list of keys, or an object of defaults.
+        const keys = typeof defaults === 'string' ? [defaults] : Array.isArray(defaults) ? defaults : Object.keys(defaults);
+        const base = defaults && typeof defaults === 'object' && !Array.isArray(defaults) ? defaults : {};
+        return structuredClone({ ...base, ...Object.fromEntries(keys.filter((key) => key in values).map((key) => [key, values[key]])) });
       }),
       set: (updates) => access(() => {
         if (failSet) {

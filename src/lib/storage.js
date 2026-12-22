@@ -108,6 +108,7 @@ export function createBackup(database, preferences) {
 }
 
 export function parseBackup(value) {
+  if (value?.format === 'galactic-library-raw-export') throw new Error('This file is recovery data exported as it was stored, not a backup. It cannot be restored; choose a Galactic Library backup.');
   if (!value || typeof value !== 'object' || value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) {
     throw new Error('This is not a Galactic Library backup version 1.');
   }
