@@ -64,3 +64,28 @@ for (const version of ['1.1.0', '1.2.0']) {
     assert.deepEqual(mem.values, before, 'nothing was repaired, discarded or written');
   });
 }
+
+// Review F7: persisted companion feeds and an interrupted feed upload, produced by the
+// historical releases themselves, survive the upgrade without being committed or lost.
+const COMPANION = 'abcdefghijklmnopabcdefghijklmnop';
+const reminder = n => ({ itemRef: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, title: `Synthetic reminder ${n}`, mediaType: 'game', keyStatus: 'unrevealed', expiresAt: null, checkedAt: '2026-06-01T00:00:00.000Z', purchaseEvidence: 'confirmed', activationStatus: 'unknown' });
+for (const version of ['1.1.0', '1.2.0']) {
+  test(`upgrade: companion feeds and an interrupted feed upload from GL ${version} survive the upgrade`, async () => {
+    const { stored, summary } = fixture(version);
+    assert.deepEqual(summary.companionFeeds, [2]); assert.deepEqual(summary.feedUploads, [{ count: 3, received: 2 }], 'fixture carries a feed and an interrupted upload');
+    const feeds = structuredClone(stored[DATABASE_STORAGE_KEY].companionFeeds), upload = structuredClone(Object.values(stored.galacticLibraryCompanionFeedUploads)[0]);
+    const mem = memory(structuredClone(stored)), writer = worker(mem);
+    assert.equal((await writer.getCommittedLibraryView()).libraryHealth, undefined);
+    assert.deepEqual((await writer.getDatabase()).companionFeeds, feeds, 'saved reminders and their local references are kept');
+    // The interrupted upload never becomes a feed: committing it is refused and nothing changes.
+    await assert.rejects(writer.commitCompanionFeed(COMPANION, upload.uploadToken), /expired|incomplete|superseded/);
+    assert.deepEqual(mem.values[DATABASE_STORAGE_KEY].companionFeeds, feeds);
+    // A fresh transfer after the upgrade replaces the feed and keeps local references stable.
+    const next = worker(mem), { uploadToken } = await next.beginCompanionFeed(COMPANION, { profileLabel: 'Personal', count: 2, coverage: 'complete', sentAt: '2026-07-01T00:00:00.000Z' });
+    await next.appendCompanionFeed(COMPANION, uploadToken, 0, [reminder(1), reminder(3)]);
+    await next.commitCompanionFeed(COMPANION, uploadToken);
+    const after = Object.values((await next.getDatabase()).companionFeeds)[0], before = Object.values(feeds)[0];
+    assert.equal(after.entries.find(e => e.itemRef === reminder(1).itemRef).localRef, before.entries.find(e => e.itemRef === reminder(1).itemRef).localRef, 'an existing reminder keeps its local reference');
+    assert.deepEqual(after.entries.map(e => e.itemRef).sort(), [reminder(1).itemRef, reminder(3).itemRef]);
+  });
+}

@@ -44,13 +44,13 @@ test('review F5: a persistent storage failure during a valid historical repair k
   const writer = writerFor(mem);
   const view = await writer.getCommittedLibraryView();
   assert.deepEqual(view.libraryHealth, { kind: 'repair-pending', reason: 'storage' }, 'the condition is reported');
-  assert.equal(Object.keys(view.database.providerItems).length, 10, 'browsing and searching use every committed record');
+  assert.equal(Object.keys(view.database.providerItems).length, Object.keys(before[DATABASE_STORAGE_KEY].providerItems).length, 'browsing and searching use every committed record');
   const answer = await match(writer, 'Synthetic upgrade game 730');
   assert.equal(answer.results[0].owned, true, 'storefront matching works');
   assert.equal(answer.results[0].matches[0].itemRef, Object.values(before[DATABASE_STORAGE_KEY].providerItems).find(i => i.title === 'Synthetic upgrade game 730').recordRef, 'committed references stay available');
   const backup = await backupOf(writer);
   assert.equal(backup.scope, 'committed-catalog', 'the backup says it holds the last saved catalog');
-  assert.equal(Object.keys(parseBackup(backup).providerItems).length, 10, 'the backup restores');
+  assert.equal(Object.keys(parseBackup(backup).providerItems).length, Object.keys(before[DATABASE_STORAGE_KEY].providerItems).length, 'the backup restores');
   await assert.rejects(writer.saveTitleAliases(answer.results[0].matches[0].itemRef, ['Changed']), /could not save a one-time update/, 'writes stay refused');
   for (let i = 0; i < 3; i++) await writer.getCommittedLibraryView();
   assert.equal(mem.databaseWrites, 0);

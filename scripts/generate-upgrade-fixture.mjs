@@ -4,7 +4,8 @@
 // Library implementation (a git worktree of a release tag) through ordinary runtime
 // operations: full and repeated unchanged scans (completion receipts), a pending
 // observation, an interrupted scan lease, several providers and profiles, legacy
-// console bindings, and user corrections. Synthetic titles and identifiers only.
+// console bindings, user corrections, a persisted companion reminder feed and an
+// interrupted (uncommitted) feed upload. Synthetic titles and identifiers only.
 //
 // Usage: node scripts/generate-upgrade-fixture.mjs <source-root> <output.json>
 import { writeFile } from 'node:fs/promises';
@@ -57,6 +58,20 @@ await step('title alias', async () => writer.saveTitleAliases((await ref('steam'
 await step('ownership review', async () => writer.saveOwnershipReview((await ref('gog', '1')).recordRef, { ownership: 'owned', note: 'Synthetic receipt checked', evidenceDate: '2026-01-01', sourceUrl: '', expiresAt: null }, null));
 await step('manual match decision', async () => writer.saveManualMatchDecision({ itemIds: [(await ref('steam', '730')).id, (await ref('gog', '2')).id] }, 'different'));
 await step('reading state', async () => writer.saveReadingState((await ref('kindle', 'B000000001')).recordRef, { status: 'reading', progress: 40, downloaded: true, access: 'accessible' }, null));
+// Companion reminder feeds (HB): one committed feed, then a later upload that the
+// companion began and partly sent but never committed (interrupted transfer).
+const COMPANION = 'abcdefghijklmnopabcdefghijklmnop', HUMBLE = [game('humble', 'synthetic-humble-1'), game('humble', 'synthetic-humble-2')];
+const entry = n => ({ itemRef: `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`, title: `Synthetic reminder ${n}`, mediaType: 'game', keyStatus: 'unrevealed', expiresAt: null, checkedAt: '2026-06-01T00:00:00.000Z', purchaseEvidence: 'confirmed', activationStatus: 'unknown' });
+await step('humble full', () => scan('humble', 'Personal', 'full', HUMBLE));
+await step('companion feed committed', async () => {
+  const { uploadToken } = await writer.beginCompanionFeed(COMPANION, { profileLabel: 'Personal', count: 2, coverage: 'complete', sentAt: '2026-06-01T00:00:00.000Z' });
+  await writer.appendCompanionFeed(COMPANION, uploadToken, 0, [entry(1), entry(2)]);
+  await writer.commitCompanionFeed(COMPANION, uploadToken);
+});
+await step('companion feed upload interrupted', async () => {
+  const { uploadToken } = await writer.beginCompanionFeed(COMPANION, { profileLabel: 'Personal', count: 3, coverage: 'complete', sentAt: '2026-06-02T00:00:00.000Z' });
+  await writer.appendCompanionFeed(COMPANION, uploadToken, 0, [entry(1), entry(3)]);
+});
 await step('repeated unchanged steam scans (receipts)', async () => { for (let n = 0; n < 3; n++) await scan('steam', 'Personal', 'incremental', steam, { tab: 2 + n }); });
 await step('repeated unchanged xbox scans (receipts)', async () => { for (let n = 0; n < 2; n++) await scan('xbox', 'Console', 'incremental', [xbox(1), xbox(2)], { tab: 6 + n }); });
 await step('unchanged gog full scan (pending observation)', () => scan('gog', 'Personal', 'full', gog, { tab: 9 }));
@@ -66,6 +81,8 @@ const summary = {
   steps, schema: values.galacticLibraryDatabase?.schemaVersion, items: Object.keys(values.galacticLibraryDatabase?.providerItems ?? {}).length,
   observations: observations ? { format: observations.format ?? observations.status, kind: observations.kind, packet: Boolean(observations.packet ?? observations.entries), completions: observations.completions?.length ?? 0 } : null,
   leases: Object.keys(values.galacticLibraryProviderScans ?? {}),
+  companionFeeds: Object.values(values.galacticLibraryDatabase?.companionFeeds ?? {}).map(feed => feed.entries.length),
+  feedUploads: Object.values(values.galacticLibraryCompanionFeedUploads ?? {}).map(upload => ({ count: upload.count, received: upload.entries.length })),
 };
 await writeFile(output, JSON.stringify({ generator: 'scripts/generate-upgrade-fixture.mjs', source: process.argv[4] ?? 'historical release', summary, stored: values }, null, 1));
 console.log(JSON.stringify(summary, null, 1));
