@@ -984,7 +984,7 @@ const clearOperation=createOperation({id:'library-clear',name:'Clearing local li
 document.querySelector('#clear').addEventListener('click', async () => {
   if(clearOperation.busy||backupRestore.busy||backupExporter.busy)return;
   if (!confirm(CLEAR_LIBRARY_WARNING)) return;
-  clearOperation.run(async context=>{await clearDatabase();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
+  clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
 });
 downloadComixologyListButton.addEventListener('click', () => performAction({button:downloadComixologyListButton,status:backupStatus,name:'Preparing Comixology review list...',success:'Review list download handed to your browser.',task:() => {
   const blob = new Blob([comixologyReviewMarkdown(database.providerItems, 'Current Galactic Library')], { type: 'text/markdown' });

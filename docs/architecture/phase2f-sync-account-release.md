@@ -289,9 +289,18 @@ A record moved back from history by a repair keeps its reference, which was alre
 
 - `tests/phase2f-recovery-transaction.test.mjs`: first and later recoveries, identical and different catalogs, with and without an earlier quarantine; rejection, lost acknowledgement and interruption at every write, and again during restart reconciliation. Assertions read the stored state.
 - `tests/phase2f-recovery-artifact.test.mjs`, `tests/phase2f-committed-identity.test.mjs`.
-- `scripts/check-recovery-ui-browser.mjs`: Chrome 9/9, Firefox 9/9, `--quota` 5/5. The quota setup writes the library and filler together, sizes the filler from measured usage, and verifies that storage refuses a small write and that the repair reports the quota error.
+- `scripts/check-recovery-ui-browser.mjs`: Chrome 10/10, Firefox 10/10, `--quota` 5/5. The quota setup writes the library and filler together, sizes the filler from measured usage, and verifies that storage refuses a small write and that the repair reports the quota error.
 
-**Limitation.** Clear library leaves the completed recovery quarantine in browser storage.
+### Clear library
+
+Quarantined supporting data can contain rollback copies of the API key and installation secret, so Clear library removes all three recovery records.
+
+- **Order.** The records are removed directly, after the journaled library removal has succeeded. They are not journal metadata: journaling them would copy the secrets again. A clear that fails before the library is removed keeps them.
+- **Concurrency.** Reconciliation is excluded during the removal, so a concurrent read cannot promote an unfinished recovery and store its quarantine again.
+- **Failure.** After a rejected removal the stored records decide. If any remain, or that cannot be read, Clear reports that the library was cleared but the recovery data was not, and asks the user to clear again. An interruption reports no success; clearing again is safe at every step.
+- **Unchanged.** Appearance, panel state and automatic-sharing preferences are kept. Restoring a backup keeps the completed quarantine.
+
+Covered by `tests/phase2f-clear-recovery.test.mjs` and the browser check.
 
 ## 9. Logical storage interface
 

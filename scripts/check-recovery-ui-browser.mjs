@@ -153,4 +153,18 @@ try { scenario: {
   assert.deepEqual(await settled(), { epoch: uuid(8), pending: null, commit: null, transaction: earlier, notice: false }); pass('an uncommitted recovery is undone after a restart; active data and the earlier quarantine are kept');
   await settle(true); await restart(); await openOptions();
   assert.deepEqual(await settled(), { epoch: null, pending: null, commit: null, transaction: uuid(9), notice: true }); pass('a committed recovery is completed after a restart');
+  // Clear library removes every recovery record and the secrets they hold, and
+  // keeps appearance, panel state and automatic-sharing preferences.
+  const kept = { galacticHamsterAppearance: { mode: 'light' }, galacticPurchaseSharing: { version: 1, humble: false, fanatical: true }, syntheticPanelState: { collapsed: true } };
+  const held = { format: 2, transactionId: uuid(9), phase: 'complete', observations: seeded.galacticLibraryObservations };
+  await evaluate(`await faultArea.set(${JSON.stringify({ ...kept, galacticLibraryRecoveryReplacement: held, galacticLibraryRecoveryPending: { ...held, transactionId: uuid(10), phase: 'pending' }, galacticLibraryRecoveryCommit: { transactionId: uuid(10) } })});return true;`);
+  assert(canaries.every(canary => JSON.stringify(held).includes(canary)), 'precondition: the quarantine holds the secrets');
+  await evaluate(`window.confirm=()=>true;document.querySelector('#clear').click();return true;`);
+  await wait(`return /Local library cleared/.test(document.querySelector('#backup-status').textContent)`, 'clear completion');
+  await restart(); await openOptions();
+  const cleared = await evaluate('return faultArea.get(null);'), clearedText = JSON.stringify(cleared);
+  for (const canary of canaries) assert(!clearedText.includes(canary), 'a secret remains after Clear library');
+  for (const key of ['galacticLibraryDatabase', 'galacticLibraryRecoveryReplacement', 'galacticLibraryRecoveryPending', 'galacticLibraryRecoveryCommit']) assert.equal(cleared[key], undefined, key);
+  for (const [key, value] of Object.entries(kept)) assert.deepEqual(cleared[key], value, key);
+  pass('Clear library removes the recovery records and their secrets and keeps appearance and sharing preferences');
 } } finally { await session.close(); }

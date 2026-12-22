@@ -2162,6 +2162,25 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const retirement = await GalacticPurchaseSync.retirementPatch(storageArea);
     await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY]);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
+    await clearRecoveryRecords();
+  }
+  // Recovery records can hold copies of the API key and installation secret.
+  // Clear removes them last and directly: until the library is gone they are
+  // still needed, and journaling their removal would copy them once more.
+  async function clearRecoveryRecords() {
+    const keys = [RECOVERY_KEY, RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY];
+    // A concurrent read must not promote an unfinished recovery meanwhile, which
+    // would store its quarantine again. Let one already running finish first.
+    recoveryTransactionActive = true;
+    try {
+      await recoveryPending?.catch(() => { });
+      try { await committedArea.remove(keys); }
+      catch (error) {
+        // Only the acknowledgement may have been lost; what is stored decides.
+        const left = await committedArea.get(Object.fromEntries(keys.map(key => [key, null]))).catch(() => null);
+        if (!left || keys.some(key => left[key] !== null)) throw Error('Your library was cleared, but data set aside by an earlier recovery could not be removed from this browser. Choose Clear library again to finish. ' + error.message);
+      }
+    } finally { recoveryTransactionActive = false; recoveryChecked = false; }
   }
 
   function normaliseGoogleBooksApiKey(value) {
