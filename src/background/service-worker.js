@@ -18,6 +18,7 @@ import { koboRequiredScopes } from '../lib/kobo-observations.js';
 import { matchItems } from '../lib/matcher.js';
 import { steamTitleStatuses } from '../lib/provider-state.js';
 import { handleExternalApiRequestAsync } from '../lib/external-api.js';
+import { withdrawUncommittedReferences } from '../lib/companion-response.js';
 import '../providers/metadata.js';
 import { googleBooksCandidatesFromSearch, googleBooksSearchUrl } from '../lib/google-books.js';
 import { openLibraryCandidatesFromSearch, openLibrarySearchUrl } from '../lib/open-library.js';
@@ -533,7 +534,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       return undefined;
     }
     storageWriter.getQueryDatabase()
-      .then(database => handleExternalApiRequestAsync(database, { ...request, apiVersion: request.apiVersion ?? 1 }, { cacheImmutableRecords: true, cacheCommittedProjection: true })).then(sendResponse)
+      .then(async database => withdrawUncommittedReferences(await handleExternalApiRequestAsync(database, { ...request, apiVersion: request.apiVersion ?? 1 }, { cacheImmutableRecords: true, cacheCommittedProjection: true }), storageWriter.uncommittedIdentities(database))).then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
@@ -811,7 +812,7 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
         if (timing) timing.snapshotSequence = committedSnapshotSequence(database);
         endStage?.(); endStage = null;
         const result = await handleExternalApiRequestAsync(database, request, { cacheImmutableRecords: true, cacheCommittedProjection: true, beginSpan, onStage: stage => { if (stage === 'matching_execution') workPhase = 'execution'; endStage?.(); endStage = timing?.begin(stage); }, onSlice: (duration, yielded) => { if (timing) { timing.scheduling.yields += Number(yielded); timing.scheduling.maxSliceMs = Math.max(timing.scheduling.maxSliceMs, duration); timing.scheduling.cpuMs += duration; timing.work[workPhase].cpuMs += duration; timing.work[workPhase].yields += Number(yielded); } }, onWait: duration => { if (timing) { timing.scheduling.waitMs += duration; timing.scheduling.maxWaitMs = Math.max(timing.scheduling.maxWaitMs, duration); timing.work[workPhase].waitMs += duration; timing.work[workPhase].maxWaitMs = Math.max(timing.work[workPhase].maxWaitMs, duration); if (duration >= 50 && longWaitCount++ < 16) timing.events.push({ stage: 'matching_yield_wait', attempt: 0, startMs: Math.max(0, contentsPerformance.now() - timing.start - duration), durationMs: duration }); } } });
-        respond(result);
+        respond(withdrawUncommittedReferences(result, storageWriter.uncommittedIdentities(database)));
       });
     })
     .catch(() => respond({ ok: false, error: 'The Galactic Library API is unavailable. Open Galactic Library to check its storage.' }));

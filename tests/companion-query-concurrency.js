@@ -126,8 +126,11 @@ export const companionQueryConcurrencyTests=[
   values[DATABASE_STORAGE_KEY].schemaVersion=11;delete values[DATABASE_STORAGE_KEY].ownershipPolicy;
   delete values[DATABASE_STORAGE_KEY].providerItems['kindle:B000000001'].recordRef;
   const set=store.area.set;store.area.set=async()=>{throw Error('Synthetic migration write failure');};writer.invalidateQuerySnapshot();
-  await assert.rejects(writer.getQueryDatabase(),/migration write failure/);assert.equal(values[DATABASE_STORAGE_KEY].schemaVersion,11,'Failed migration exposed a changed database');
-  store.area.set=set;const migrated=await writer.getQueryDatabase();assert.equal(migrated.schemaVersion,14);assert.equal(values[DATABASE_STORAGE_KEY].schemaVersion,14);
+  // Library Accessibility (review F5): a failed migration write keeps reads available
+  // from a provisional view; its minted identity is marked uncommitted, never durable.
+  const provisional=await writer.getQueryDatabase();assert.equal(values[DATABASE_STORAGE_KEY].schemaVersion,11,'Failed migration exposed a changed database');
+  assert(writer.uncommittedIdentities(provisional).records.has(provisional.providerItems['kindle:B000000001'].recordRef),'Minted identity was not marked uncommitted');
+  store.area.set=set;writer.invalidateQuerySnapshot();const migrated=await writer.getQueryDatabase();assert.equal(migrated.schemaVersion,14);assert.equal(values[DATABASE_STORAGE_KEY].schemaVersion,14);
   assert.equal(migrated.providerItems['kindle:B000000001'].recordRef,values[DATABASE_STORAGE_KEY].providerItems['kindle:B000000001'].recordRef,'Query exposed an uncommitted identity');
   const uncached=createStorageWriter(store.area);assert.equal(query(await uncached.getQueryDatabase()).results[0].owned,false);
   values[DATABASE_STORAGE_KEY].providerItems['kindle:B000000001'].ownership='owned';

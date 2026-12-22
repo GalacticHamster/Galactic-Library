@@ -3,6 +3,7 @@ import {validateComicCoverageNames} from './comic-series-names.js';
 import { BACKUP_FORMAT, BACKUP_VERSION } from './constants.js';
 import { validateDatabase } from './models.js';
 import { stripAccountBindingForBackup, stripConsoleFingerprintForBackup } from './account-binding.js';
+import { sensitiveValues, privacySanitizer, neutralizeBindings } from './recovery-projection.js';
 import { STORAGE_MESSAGE_TYPE, STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from './storage-protocol.js';
 import {validateComicCoverageStarts,validateComicCoverageTransitions} from './ui-preferences.js';
 
@@ -86,10 +87,8 @@ export function exportBackupBlob() {
   return exportBackupBlobFromClient(client);
 }
 
-export function createBackup(database, preferences) {
-  const validated = validateDatabase(database);
-  const sanitizedProfiles = Object.fromEntries(
-    Object.entries(validated.providerProfiles ?? {}).map(([id, stored]) => {
+const backupProfiles = profiles => Object.fromEntries(
+    Object.entries(profiles ?? {}).map(([id, stored]) => {
       // Never export a legacy unsalted console fingerprint or a keyed binding.
       const profile = stripConsoleFingerprintForBackup(stored);
       return [id, profile.accountBinding
@@ -97,16 +96,37 @@ export function createBackup(database, preferences) {
         : profile];
     })
   );
-  const portable = { ...validated, providerProfiles: sanitizedProfiles };
+const backupPreferences = preferences => preferences ? {comicCoverageStarts:validateComicCoverageStarts(preferences.comicCoverageStarts??{}),comicCoverageTransitions:validateComicCoverageTransitions(preferences.comicCoverageTransitions??{}),comicCoverageMerges:validateComicCoverageMerges(preferences.comicCoverageMerges??{}),comicCoverageNames:validateComicCoverageNames(preferences.comicCoverageNames??{})} : {};
+export function createBackup(database, preferences) {
+  const validated = validateDatabase(database);
   return {
     format: BACKUP_FORMAT,
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
-    database: portable,
-    ...(preferences ? {comicCoverageStarts:validateComicCoverageStarts(preferences.comicCoverageStarts??{}),comicCoverageTransitions:validateComicCoverageTransitions(preferences.comicCoverageTransitions??{}),comicCoverageMerges:validateComicCoverageMerges(preferences.comicCoverageMerges??{}),comicCoverageNames:validateComicCoverageNames(preferences.comicCoverageNames??{})} : {})
+    database: { ...validated, providerProfiles: backupProfiles(validated.providerProfiles) },
+    ...backupPreferences(preferences)
   };
 }
-
+// Ordinary, restorable backup of the last committed catalog exactly as stored,
+// used while a one-time repair has not been committed. Validating here would
+// mint identities that were never saved; Restore backup validates and repairs it
+// on commit instead. Fields outside the validated schema are projected through
+// the recovery privacy filter, so no secret or account identifier is exported.
+export function createCommittedCatalogBackup(storedCatalog, preferences, excluded = []) {
+  validateDatabase(structuredClone(storedCatalog)); // restorable: Restore backup accepts it
+  const clean = privacySanitizer(sensitiveValues(storedCatalog));
+  const profiles = backupProfiles(structuredClone(storedCatalog.providerProfiles));
+  const database = neutralizeBindings(clean({ ...structuredClone(storedCatalog), providerProfiles: profiles }));
+  return {
+    format: BACKUP_FORMAT,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    scope: 'committed-catalog',
+    ...(excluded.length ? { excluded: [...excluded] } : {}),
+    database,
+    ...backupPreferences(preferences)
+  };
+}
 export function parseBackup(value) {
   if (value?.format === 'galactic-library-raw-export') throw new Error('This file is recovery data exported as it was stored, not a backup. It cannot be restored; choose a Galactic Library backup.');
   if (!value || typeof value !== 'object' || value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) {

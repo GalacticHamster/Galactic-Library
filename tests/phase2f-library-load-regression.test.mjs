@@ -98,10 +98,16 @@ test('regression: observations that do not belong to the library are still rejec
 
 test('regression: an interrupted repair leaves the original library and observations, and a retry succeeds', async () => {
   const { values } = await savedWithReceipts();
-  const before = structuredClone(values), mem = memory(values, { failDatabaseWrites: 1 });
-  await assert.rejects(createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true }).getDatabase(), /quota/);
+  // Persistent storage failure (for example a full quota) for every catalog write.
+  const before = structuredClone(values), mem = memory(values, { failDatabaseWrites: 1000 });
+  // Review F5: the failed repair commit no longer makes reads unavailable. The
+  // last committed library is served read-only and the condition is reported.
+  const failed = createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  assert.equal(Object.keys((await failed.getDatabase()).providerItems).length, Object.keys(before[DATABASE_STORAGE_KEY].providerItems).length);
+  assert.deepEqual((await failed.getCommittedLibraryView()).libraryHealth, { kind: 'repair-pending', reason: 'storage' });
   assert.deepEqual(mem.values[DATABASE_STORAGE_KEY], before[DATABASE_STORAGE_KEY]);
-  const retry = createStorageWriter(mem.area, Promise.resolve(), { cacheQuerySnapshots: true });
+  // Storage works again (space freed, browser restarted): the repair commits.
+  const retry = createStorageWriter(memory(values).area, Promise.resolve(), { cacheQuerySnapshots: true });
   assert.equal((await retry.getDatabase()).schemaVersion, 14);
   assert.equal(mem.values[OBSERVATION_KEY].baseDigest, await providerCheckDigest(mem.values[DATABASE_STORAGE_KEY]));
 });

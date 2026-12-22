@@ -40,7 +40,7 @@ import { contentsObservation } from '../lib/kindle-contents-observations.js';
 import { createEmptyDatabase, normalizeProviderItem, providerItemKey, rebuildCanonicalItems, validateDatabase, validateDatabaseAsync } from '../lib/models.js';
 import { STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from '../lib/storage-protocol.js';
 import { MUTATION_DELTA_FORMAT } from '../lib/mutation-delta.js';
-import { parseBackup, parseBackupPreferences, createBackup } from '../lib/storage.js';
+import { parseBackup, parseBackupPreferences, createBackup, createCommittedCatalogBackup } from '../lib/storage.js';
 import { validateProviderSnapshot } from '../lib/provider-snapshot.js';
 import { validateContentReview, CONTENTS_PARSER_VERSION } from '../lib/contents.js';
 import { identityConflicts, identityEvidence, editionEnrichmentConflicts } from '../lib/identity.js';
@@ -447,12 +447,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           if (journal) await finishObservationSave(journal, updates[DATABASE_STORAGE_KEY]);
           if (retirement) { await committedArea.remove([OBSERVATION_HEAD_KEY, OBSERVATION_KEY]); observationVersions.clear(); invalidateObservationSnapshot(); }
           publishQuerySnapshot(updates[DATABASE_STORAGE_KEY]);
-          libraryFault = null; // a committed catalog (repair, restore or import) resolves a degraded read
+          leaveProvisional(); // a committed catalog (repair, restore or import) resolves a degraded read
           // Valid receipts were folded before the database commit. Retire them
           // only after that commit; failed cleanup leaves digest-rejected state,
           // never a lost catalog save or a false ownership acknowledgement.
           if (providerChecksPresent) try { await storageArea.remove([PROVIDER_CHECKS_KEY]); providerChecksPresent = false; } catch { }
         }
+      } catch (error) {
+        // A failed catalog write normally changed nothing. Resolve the journal
+        // now (the digest decides between undo and replay), so a persistent
+        // failure leaves the original envelope in place rather than a pending
+        // save. If this also fails, the next operation recovers as before.
+        if (journal) { retiringObservation = null; recoveryChecked = false; try { await recoverObservations(); } catch { recoveryChecked = false; } }
+        throw error;
       } finally { if (retirement || journal) { retiringObservation = null; recoveryChecked = false; } endActivity(); }
     },
     async remove(keys) {
@@ -473,16 +480,57 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   // condition; every write path still validates the observations and is
   // refused, so nothing unverified is committed, folded or discarded.
   let libraryFault = null;
+  const REPAIR_UNCOMMITTED = 'repair-uncommitted';
   const isObservationFault = error => error?.code === OBSERVATION_FAULT;
   async function readableRecovery() {
     try { await recoverObservations(); return true; }
-    catch (error) { if (!isObservationFault(error)) throw error; libraryFault = { kind: 'observations-unverified' }; return false; }
+    catch (error) {
+      // Recovery that cannot finish (unverifiable journal, or a storage failure
+      // while replaying it) leaves the committed catalog readable; writes still
+      // run recovery themselves and are refused until it succeeds.
+      if (isObservationFault(error)) libraryFault = { kind: 'observations-unverified' };
+      else libraryFault = { kind: 'repair-pending', reason: 'storage' };
+      return false;
+    }
   }
   function libraryHealth() { return libraryFault ? { ...libraryFault } : null; }
+  // A one-time repair that cannot commit (unverifiable observations or a storage
+  // failure) leaves one read-only provisional view of the last committed catalog.
+  // It is never published, certified, written or used as a write base. Identities
+  // that exist only in this view (synthesized by the uncommitted repair) are
+  // recorded so that no outward surface presents them as durable references.
+  const PROVISIONAL_RETRY_MS = 30 * 1000;
+  let provisional = null;
+  const provisionalIdentities = new WeakMap(), provisionalRaw = new WeakMap();
+  function uncommittedIdentitySets(raw, view) {
+    const records = new Set(Object.values(raw?.providerItems ?? {}).map(item => item?.recordRef).filter(Boolean));
+    const canonical = new Set(Object.keys(raw?.canonicalItems ?? {})), profiles = new Set(Object.keys(raw?.providerProfiles ?? {}));
+    return Object.freeze({
+      records: new Set(Object.values(view.providerItems).map(item => item.recordRef).filter(ref => !records.has(ref))),
+      canonical: new Set(Object.keys(view.canonicalItems).filter(id => !canonical.has(id))),
+      profiles: new Set(Object.keys(view.providerProfiles).filter(id => !profiles.has(id))),
+    });
+  }
+  function enterProvisional(raw, view, reason) {
+    const frozen = freezeQuerySnapshot(view);
+    provisionalIdentities.set(frozen, uncommittedIdentitySets(raw, frozen)); provisionalRaw.set(frozen, raw);
+    provisional = { epoch: querySnapshotEpoch, view: frozen, at: Date.now() };
+    libraryFault = { kind: 'repair-pending', reason };
+    return frozen;
+  }
+  function currentProvisional({ allowRetry = false } = {}) {
+    if (!provisional || provisional.epoch !== querySnapshotEpoch) return null;
+    if (allowRetry && Date.now() - provisional.at >= PROVISIONAL_RETRY_MS) { provisional = null; return null; }
+    return provisional.view;
+  }
+  function leaveProvisional() { provisional = null; libraryFault = null; }
+  /** Identities in a provisional view that were never committed, or null. */
+  function uncommittedIdentities(view) { return provisionalIdentities.get(view) ?? null; }
   async function getQueryDatabase(options = {}) {
     if (retiringObservation?.view) return retiringObservation.view;
     for (; ;) {
       const epoch = observationEpoch, base = await getRawQueryDatabase(options), catalogEpoch = querySnapshotEpoch;
+      if (provisionalIdentities.has(base)) return base;
       let observations;
       try { observations = await readObservations(base); }
       catch (error) { if (!isObservationFault(error)) throw error; if (libraryFault?.kind !== 'repair-pending') libraryFault = { kind: 'observations-unverified' }; return base; }
@@ -494,6 +542,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const span = async (stage, work) => { const end = beginSpan(stage), endActivity = activity(stage); try { return await work(); } finally { end?.(); endActivity(); } };
     const sync = (stage, work) => { const end = beginSpan(stage); try { return work(); } finally { end?.(); } };
     querySnapshotsUsed = true; await ready; await readableRecovery();
+    const pendingRepair = currentProvisional({ allowRetry: true });
+    if (pendingRepair) return sync('snapshot_provisional', () => pendingRepair);
     if (cacheQuerySnapshots && querySnapshot) return sync('snapshot_hit', () => querySnapshot);
     if (querySnapshotPending) return span('snapshot_wait', () => querySnapshotPending);
     const loading = (async () => {
@@ -520,13 +570,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
           // Preserve the existing ordered migration; never expose identities
           // synthesized from a read that has not been committed. Normal active
           // refresh data is already validated and does not take this fallback.
-          // A one-time repair that cannot be committed (for example pending
-          // observations that need their original library) leaves the last
-          // committed library readable: serve the validated form read-only,
-          // without publishing or certifying it; writes stay refused.
-          libraryFault = null;
+          // A one-time repair that cannot be committed (pending observations
+          // that need their original library, or a storage failure) leaves the
+          // last committed library readable through the provisional view.
           await span('snapshot_migration', () => execute('getDatabase'));
-          if (libraryFault?.kind === 'repair-pending') return freezeQuerySnapshot(database);
+          const pending = currentProvisional();
+          if (pending) return pending;
           continue;
         }
         sync('snapshot_freeze', () => registerCommittedSnapshot(freezeQuerySnapshot(database)));
@@ -1218,6 +1267,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }
     return { aborted: true };
   }
+  // Ordinary backups export the validated library. While the library is read
+  // through the provisional view, they export the last committed catalog as
+  // stored instead, so no identity minted by an uncommitted repair is exported;
+  // Restore backup repairs it on commit. Unverified observations are excluded.
+  async function backupPayload() {
+    const database = await readableDatabase(), preferences = await getUiPreferences();
+    const excluded = libraryFault ? ['unverified-or-uncommitted-supporting-data'] : [];
+    if (provisionalIdentities.has(database)) return createCommittedCatalogBackup(provisionalRaw.get(database), preferences, excluded);
+    const backup = createBackup(database, preferences);
+    return libraryFault ? { ...backup, scope: 'committed-catalog', excluded } : backup;
+  }
   function pruneReadSessions() {
     const now = Date.now();
     for (const [token, session] of readSessions) if (session.expiresAt <= now) readSessions.delete(token);
@@ -1227,7 +1287,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (!['committedView', 'backupExport'].includes(kind)) throw Error('Unsupported chunked read kind.');
     const payload = kind === 'committedView'
       ? await getCommittedLibraryView(arg)
-      : createBackup(await readableDatabase(), await getUiPreferences());
+      : await backupPayload();
     const json = JSON.stringify(payload);
     // Small libraries (<= 2 MiB chars, guaranteed <= 6 MiB UTF-8 even for dense Unicode) return inline in one IPC round-trip.
     const step = Math.floor(BACKUP_RESTORE_CHUNK_BYTES / 2);
@@ -1271,12 +1331,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function readableDatabase() {
     try { return await getDatabase(); }
     catch (error) {
-      if (!isObservationFault(error)) throw error;
-      libraryFault = { kind: 'repair-pending' };
+      const repairFailed = error?.code === REPAIR_UNCOMMITTED;
+      if (!repairFailed && !isObservationFault(error)) throw error;
+      const cached = currentProvisional(); if (cached) return cached;
+      if (repairFailed) return enterProvisional(error.provisional.raw, structuredClone(error.provisional.view), 'storage');
       // The last committed catalog in its validated form, without observations.
       // Nothing is written; a repair or synthesized identity is never persisted here.
       const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
-      return raw ? structuredClone(await validateForWriter(raw)) : createEmptyDatabase();
+      if (!raw) { libraryFault = { kind: 'observations-unverified' }; return createEmptyDatabase(); }
+      const view = await validateForWriter(raw);
+      if (equalDatabaseData(raw, view)) { libraryFault = { kind: 'observations-unverified' }; return view; }
+      return enterProvisional(raw, view, 'observations');
     }
   }
   async function getDatabase() {
@@ -1326,7 +1391,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         // base. Otherwise it tries to load the snapshot currently awaiting this
         // migration and waits on its own queued getDatabase operation.
         const original = registerCommittedSnapshot(freezeQuerySnapshot(structuredClone(stored[DATABASE_STORAGE_KEY])));
-        return persistDatabase(await checkedProviderView(database, original));
+        const repaired = await checkedProviderView(database, original);
+        return commitRepair(stored[DATABASE_STORAGE_KEY], repaired, () => persistDatabase(repaired));
       }
 
       // Saved observations stay bound to their exact original catalog: validate
@@ -1364,13 +1430,25 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         };
       }
       const { [DATABASE_STORAGE_KEY]: _catalog, ...auxiliary } = migrated;
-      return timedAsync('migration_write', () => persistDatabase(repaired, null, auxiliary));
+      return commitRepair(stored[DATABASE_STORAGE_KEY], repaired, () => timedAsync('migration_write', () => persistDatabase(repaired, null, auxiliary)));
     }
     if (reuseCommittedValidation && cacheQuerySnapshots) publishQuerySnapshot(database);
     const base = querySnapshot && equalDatabaseData(stored[DATABASE_STORAGE_KEY], querySnapshot) ? querySnapshot : database;
     return checkedProviderView(database, base, true);
   }
 
+  // The repair was fully computed and validated; only its commit failed (for
+  // example a storage quota or write error). The stored library is unchanged.
+  // Callers that only read receive the provisional view; writers see the error.
+  async function commitRepair(raw, repaired, work) {
+    // The repair's observation read describes the catalog it replaced. Once the
+    // repair commits, an enclosing write must not validate against that base.
+    try { const result = await work(); activeObservationRead = null; return result; }
+    catch (error) {
+      if (isObservationFault(error)) throw error;
+      throw Object.assign(Error('Galactic Library could not save a one-time update to your library, so changes are paused. Your saved library was not changed. ' + (error?.message ?? '')), { code: REPAIR_UNCOMMITTED, cause: error, provisional: { raw, view: repaired } });
+    }
+  }
   function sameRecordIdentities(before, after) {
     const a = before?.providerItems ?? {}, b = after.providerItems, ids = Object.keys(a);
     return ids.length === Object.keys(b).length && ids.every(id => b[id] && a[id]?.recordRef === b[id].recordRef && a[id]?.profileId === b[id].profileId);
@@ -1911,7 +1989,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
 
   async function clearDatabase() {
-    libraryFault = null;
+    leaveProvisional();
     const retirement = await GalacticPurchaseSync.retirementPatch(storageArea);
     await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY]);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
@@ -2889,7 +2967,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     accountBinding,
     invalidateRefreshPreflight,
     getLocalAggregateCounters,
-    getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
+    getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, uncommittedIdentities, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
     ...Object.fromEntries(STORAGE_OPERATIONS.map((name) => [name, (...args) => execute(name, args)]))
   });
 }
