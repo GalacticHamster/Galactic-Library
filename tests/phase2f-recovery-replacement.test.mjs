@@ -17,7 +17,7 @@ import { OBSERVATION_KEY, OBSERVATION_HEAD_KEY } from '../src/lib/observation-ov
 import { createBackup } from '../src/lib/storage.js';
 
 const AT = '2026-10-01T00:00:00.000Z', uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement';
+const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement', PENDING_KEY = 'galacticLibraryRecoveryPending', COMMIT_KEY = 'galacticLibraryRecoveryCommit';
 function library(titles) {
   const steam = newProviderProfile('steam', 'Main'), db = createEmptyDatabase();
   steam.state = { connected: true, lastSync: AT, fullSyncAt: AT, syncMode: 'full', recordCount: titles.length };
@@ -110,7 +110,7 @@ test('review F2: quota failures leave the original state; a retry succeeds', asy
   for (const point of ['quarantine', 'catalog']) {
     const original = damaged(), mem = memory(structuredClone(original)), writer = writerFor(mem);
     const state = await writer.getRecoveryReplacementState(), token = await stage(writer);
-    mem.fail('set', patch => point === 'quarantine' ? Object.hasOwn(patch, RECOVERY_KEY) : Object.hasOwn(patch, DATABASE_STORAGE_KEY));
+    mem.fail('set', patch => point === 'quarantine' ? Object.hasOwn(patch, PENDING_KEY) : Object.hasOwn(patch, DATABASE_STORAGE_KEY));
     await assert.rejects(writer.commitRecoveryReplacement(token, { expectedSourceDigest: state.sourceDigest, confirmed: true }), point === 'quarantine' ? /could not set the unverified data aside/ : /could not be saved; your library was not changed/);
     assert.deepEqual(mem.values, original, `${point}: the original state is preserved exactly`);
     assert.equal((await writer.getCommittedLibraryView()).libraryHealth.kind, 'observations-unverified', 'still readable');
@@ -126,9 +126,9 @@ test('review F2: an interruption after setting the data aside rolls back on rest
   let crashed;
   mem.fail('set', patch => Object.hasOwn(patch, DATABASE_STORAGE_KEY), { onFail: () => { crashed = structuredClone(mem.values); }, message: 'worker stopped' });
   await assert.rejects(writer.commitRecoveryReplacement(token, { expectedSourceDigest: state.sourceDigest, confirmed: true }));
-  assert.equal(crashed[RECOVERY_KEY].phase, 'staged', 'the worker stopped with the data set aside');
+  assert.equal(crashed[PENDING_KEY].phase, 'pending', 'the worker stopped with the data set aside');
   const restarted = memory(crashed), view = await writerFor(restarted).getCommittedLibraryView();
-  assert.equal(restarted.values[RECOVERY_KEY], undefined, 'the staged record is withdrawn');
+  assert.equal(restarted.values[PENDING_KEY], undefined, 'the pending record is withdrawn');
   assert.deepEqual(restarted.values, original, 'the original state is intact');
   assert.equal(view.libraryHealth.kind, 'observations-unverified');
 });
@@ -139,7 +139,7 @@ test('review F2: an interruption after the catalog commits completes on restart'
   let crashed;
   mem.fail('remove', keys => keys.includes(OBSERVATION_KEY), { onFail: () => { crashed = structuredClone(mem.values); } });
   await writer.commitRecoveryReplacement(token, { expectedSourceDigest: state.sourceDigest, confirmed: true }).catch(() => { });
-  assert.equal(crashed[RECOVERY_KEY].phase, 'staged'); assert.deepEqual(crashed[OBSERVATION_KEY], original[OBSERVATION_KEY], 'the worker stopped before retirement');
+  assert.equal(crashed[COMMIT_KEY].transactionId, crashed[PENDING_KEY].transactionId); assert.deepEqual(crashed[OBSERVATION_KEY], original[OBSERVATION_KEY], 'the worker stopped before retirement');
   const restarted = memory(crashed);
   await writerFor(restarted).getCommittedLibraryView();
   await assertRecovered(restarted, original);

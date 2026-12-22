@@ -71,7 +71,10 @@ import { commitCompleteness, planRetirement } from '../lib/retirement-policy.js'
  */
 export function createStorageWriter(storageArea, ready = Promise.resolve(), { cacheRefreshPreflight = false, cacheQuerySnapshots = false, diagnostics = null, certificateArea = null, importSessionArea = null, observationCompletions = false, onPurchaseSyncInvalidated = () => { } } = {}) {
   const PROFILE_HINTS = 'galacticLibraryProviderProfileHints';
-  const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement';
+  // Recovery replacement state. RECOVERY_KEY holds only the last completed
+  // quarantine; an unfinished transaction lives in its own keys (see
+  // reconcileRecoveryReplacement).
+  const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement', RECOVERY_PENDING_KEY = 'galacticLibraryRecoveryPending', RECOVERY_COMMIT_KEY = 'galacticLibraryRecoveryCommit';
   const profileHints = database => Object.fromEntries(['kobo'].map(provider => {
     const profiles = Object.values(database.providerProfiles).filter(p => p.provider === provider), profile = database.providerProfiles[database.providers[provider]?.activeProfileId];
     return [provider, profile ? { profileId: profile.profileId, nickname: profile.nickname, count: profiles.length } : null];
@@ -126,16 +129,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   const observationVersions = new Map();
   const effectiveTokens = new WeakMap();
   let activeEnvelope = null, recoveryChecked = false, recoveryPending = null;
+  // Set while commitRecoveryReplacement owns its transaction, so a concurrent
+  // query read cannot reconcile (and withdraw) a transaction still in progress.
+  let recoveryTransactionActive = false;
   let pendingScanCompletion = null;
   let pendingAdmission = null;
   let pendingIdentityCatalog = null;
   function invalidateObservationSnapshot() { observationEpoch++; observationCache = null; recoveryChecked = false; invalidateRefreshPreflight(); }
   async function recoverObservations() {
-    if (recoveryChecked || retiringObservation) return;
+    if (recoveryChecked || retiringObservation || recoveryTransactionActive) return;
     if (recoveryPending) return recoveryPending;
     recoveryPending = (async () => {
-      let saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null, [RECOVERY_KEY]: null });
-      if (saved[RECOVERY_KEY]?.phase === 'staged') { await resolveRecoveryReplacement(saved[RECOVERY_KEY]); saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null }); }
+      await reconcileRecoveryReplacement();
+      const saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null });
       const value = saved[OBSERVATION_KEY];
       if (saved[OBSERVATION_HEAD_KEY] && ![1, 2].includes(saved[OBSERVATION_HEAD_KEY].format)) observationCorruption();
       if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !equalDatabaseData(saved[OBSERVATION_HEAD_KEY], OBSERVATION_REGISTRATION)) observationCorruption();
@@ -143,7 +149,10 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (isObservationTransaction(value) && value.kind === 'saving') {
         validateObservationJournal(value);
         const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY], digest = raw ? await providerCheckDigest(raw) : null;
-        const forward = digest === value.afterDigest, backward = digest === value.before.baseDigest;
+        // When the save would not change the catalog, the digest cannot show that
+        // it committed. Undo it: success is reported only after the envelope is
+        // published, so nothing acknowledged is lost and the packet is kept.
+        const backward = digest === value.before.baseDigest, forward = !backward && digest === value.afterDigest;
         if (!forward && !backward) observationCorruption();
         // A committed catalog is the decision point. Replay or undo only its
         // journaled metadata; a crash can occur between any two native keys.
@@ -536,7 +545,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (provisionalIdentities.has(base)) return base;
       let observations;
       try { observations = await readObservations(base); }
-      catch (error) { if (!isObservationFault(error)) throw error; if (libraryFault?.kind !== 'repair-pending') libraryFault = { kind: 'observations-unverified' }; return base; }
+      catch (error) { if (!isObservationFault(error)) throw error; if (epoch !== observationEpoch || catalogEpoch !== querySnapshotEpoch) continue; if (libraryFault?.kind !== 'repair-pending') libraryFault = { kind: 'observations-unverified' }; return base; }
       if (epoch !== observationEpoch || catalogEpoch !== querySnapshotEpoch) continue;
       return observations.view ?? base;
     }
@@ -1259,12 +1268,29 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   // the damaged state changed after it was reviewed. The damaged supporting data
   // is set aside (quarantined) before anything is replaced and kept afterwards;
   // the original catalog is untouched until the replacement commits.
+  //
+  // Transaction states (`pending` and `commit` are RECOVERY_PENDING_KEY and
+  // RECOVERY_COMMIT_KEY; T is the transaction's random identity):
+  //   idle       no pending record.
+  //   prepared   pending T, no commit T. Nothing active has changed.
+  //   committed  pending T and commit T. The catalog was replaced.
+  //   complete   RECOVERY_KEY holds quarantine T; pending and commit removed.
+  // The commit point is one storage write carrying both the replacement catalog
+  // and commit T, so either both are stored or neither is. The catalog's content
+  // never decides it: a backup can equal the library it replaces.
+  // Rollback (prepared) only drops the pending record; the active data and the
+  // previous completed quarantine have not been touched. Roll-forward (committed)
+  // is idempotent: retire the active copies that were set aside, publish T as the
+  // completed quarantine (only now replacing the previous one), then clean up.
   const RECOVERY_SOURCE_KEYS = [DATABASE_STORAGE_KEY, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, 'galacticLibraryProviderScans'];
   const canonicalJson = value => value === undefined ? 'null' : value === null || typeof value !== 'object' ? JSON.stringify(value) : Array.isArray(value) ? `[${value.map(canonicalJson).join(',')}]` : `{${Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
   async function sha256(text) { const bytes = await crypto.subtle.digest('SHA-256', utf8Encoder.encode(text)); return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join(''); }
   async function recoverySourceState() {
     const stored = await committedArea.get(Object.fromEntries(RECOVERY_SOURCE_KEYS.map(key => [key, null])));
-    return { stored, digest: await sha256(canonicalJson(stored)) };
+    // The last completed recovery is part of the reviewed state, so a
+    // confirmation given before it can never be replayed after it.
+    const completed = (await committedArea.get({ [RECOVERY_KEY]: null }))[RECOVERY_KEY]?.transactionId ?? null;
+    return { stored, digest: await sha256(canonicalJson({ stored, completed })) };
   }
   // Present only while saved observation data cannot be verified.
   async function recoveryCondition() {
@@ -1281,27 +1307,79 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (!condition) return { eligible: false };
     return { eligible: true, condition, sourceDigest: (await recoverySourceState()).digest };
   }
-  async function resolveRecoveryReplacement(record = null) {
-    record ??= (await committedArea.get({ [RECOVERY_KEY]: null }))[RECOVERY_KEY];
-    if (record?.phase !== 'staged') return;
-    const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY], digest = raw ? await providerCheckDigest(raw) : null;
-    if (digest === record.targetDigest) {
-      // The replacement catalog committed: finish retiring the quarantined data.
-      await committedArea.remove([OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY]);
-      await committedArea.set({ [RECOVERY_KEY]: { ...record, phase: 'complete', completedAt: new Date().toISOString() } });
-      activeEnvelope = null; observationVersions.clear(); invalidateObservationSnapshot(); invalidateQuerySnapshot(raw, 'recovery-replacement');
-      diagnostics?.event('recovery_replacement', { reason: 'completed-after-interruption' });
-    } else if (digest === record.previousDatabaseDigest) {
-      // Interrupted before the catalog changed: the original state is intact.
-      await committedArea.remove([RECOVERY_KEY]);
-      diagnostics?.event('recovery_replacement', { reason: 'rolled-back-after-interruption' });
+  const RECOVERY_QUARANTINE = [[OBSERVATION_KEY, 'observations'], [OBSERVATION_HEAD_KEY, 'observationHead'], [PROVIDER_CHECKS_KEY, 'providerChecks']];
+  /** Active keys whose value is still the copy held by this record. */
+  async function activeQuarantinedKeys(record) {
+    const stored = await committedArea.get(Object.fromEntries(RECOVERY_QUARANTINE.map(([key]) => [key, null])));
+    return RECOVERY_QUARANTINE.filter(([key, field]) => (record[field] ?? null) !== null && stored[key] !== null && equalDatabaseData(stored[key], record[field])).map(([key]) => key);
+  }
+  const heldKeys = record => RECOVERY_QUARANTINE.filter(([, field]) => (record[field] ?? null) !== null).length;
+  async function recoveryCommitted(pending, commit) {
+    if (typeof pending?.transactionId !== 'string' || commit?.transactionId !== pending.transactionId) return false;
+    // Guard against a store that kept only part of the commit write: the marker
+    // without its catalog is not a commit. Meaningful only before retirement.
+    if (pending.previousDatabaseDigest === pending.targetDigest || (await activeQuarantinedKeys(pending)).length < heldKeys(pending)) return true;
+    const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
+    return (raw ? await providerCheckDigest(raw) : null) !== pending.previousDatabaseDigest;
+  }
+  async function retireQuarantined(record) {
+    const keys = await activeQuarantinedKeys(record);
+    if (keys.length) await committedArea.remove(keys);
+    activeEnvelope = null; observationVersions.clear(); invalidateObservationSnapshot();
+  }
+  /**
+   * Bring a recovery replacement to a settled state. Safe to repeat and to
+   * interrupt anywhere. Returns 'idle', 'rolled-back' or 'committed'. Retirement
+   * must succeed (it throws otherwise); with `strict` the final bookkeeping must
+   * too, otherwise it is left for the next pass, the quarantine still being held
+   * by the pending record.
+   */
+  async function reconcileRecoveryReplacement({ strict = false } = {}) {
+    const { [RECOVERY_KEY]: completed, [RECOVERY_PENDING_KEY]: pending, [RECOVERY_COMMIT_KEY]: commit } = await committedArea.get({ [RECOVERY_KEY]: null, [RECOVERY_PENDING_KEY]: null, [RECOVERY_COMMIT_KEY]: null });
+    const settle = async work => { try { await work(); } catch (error) { if (strict) throw error; } };
+    if (completed?.phase === 'staged') await reconcileUnidentifiedRecovery(completed);
+    if (!pending && !commit) return 'idle';
+    if (pending && completed?.phase === 'complete' && completed.transactionId === pending.transactionId) {
+      await settle(() => committedArea.remove([RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY])); return 'committed';
     }
+    if (!await recoveryCommitted(pending, commit)) {
+      await settle(() => committedArea.remove([RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY]));
+      diagnostics?.event('recovery_replacement', { reason: 'rolled-back' }); return 'rolled-back';
+    }
+    await retireQuarantined(pending);
+    await settle(async () => {
+      await committedArea.set({ [RECOVERY_KEY]: { ...pending, phase: 'complete', completedAt: new Date().toISOString() } });
+      await committedArea.remove([RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY]);
+    });
+    diagnostics?.event('recovery_replacement', { reason: 'completed' }); return 'committed';
+  }
+  // Records staged by earlier development builds carry no transaction identity.
+  // Those builds retired active data only after the catalog committed, so finish
+  // only if that had begun; otherwise every copy is still active and the staged
+  // record can be dropped without losing anything.
+  async function reconcileUnidentifiedRecovery(record) {
+    if ((await activeQuarantinedKeys(record)).length === heldKeys(record)) { await committedArea.remove([RECOVERY_KEY]); return; }
+    await retireQuarantined(record);
+    await committedArea.set({ [RECOVERY_KEY]: { ...record, phase: 'complete', completedAt: new Date().toISOString() } });
   }
   async function commitRecoveryReplacement(restoreToken, options = {}) {
     if (options?.confirmed !== true) throw Error('Confirm that this backup should replace your library.');
     const session = activeRestoreSession(restoreToken, activeSenderContext);
     if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
     if (!await recoveryCondition()) throw Error('Your library no longer needs recovery. Use Restore backup instead.');
+    // From here only this call may settle the transaction. Let a reconciliation
+    // already started by a concurrent read finish first.
+    recoveryTransactionActive = true;
+    try {
+      await recoveryPending?.catch(() => { });
+      return await runRecoveryReplacement(session, restoreToken, options);
+    } finally { recoveryTransactionActive = false; recoveryChecked = false; }
+  }
+  async function runRecoveryReplacement(session, restoreToken, options) {
+    // An earlier replacement must be fully settled, so its quarantine is never
+    // held only by the record this transaction is about to write.
+    try { await reconcileRecoveryReplacement({ strict: true }); }
+    catch (error) { throw Error('An earlier recovery could not be finished, so nothing was replaced. Free some browser storage, then try again. ' + error.message); }
     const source = await recoverySourceState();
     if (typeof options.expectedSourceDigest !== 'string' || source.digest !== options.expectedSourceDigest) throw Error('Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.');
     const restored = structuredClone(session.validated.database), preferences = session.validated.preferences;
@@ -1311,22 +1389,36 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     for (const [, state] of Object.entries(restored.providers)) { const profile = restored.providerProfiles[state.activeProfileId]; if (profile) { profile.state = { ...state }; delete profile.state.activeProfileId; } }
     const validated = await validateForWriter(restored), targetDigest = await providerCheckDigest(validated);
     const previous = source.stored[DATABASE_STORAGE_KEY], previousDatabaseDigest = previous ? await providerCheckDigest(previous) : null;
-    // 1. Set the damaged supporting data aside. Nothing has been replaced yet.
-    const record = { format: 1, phase: 'staged', createdAt: new Date().toISOString(), sourceDigest: source.digest, previousDatabaseDigest, targetDigest, observations: source.stored[OBSERVATION_KEY], observationHead: source.stored[OBSERVATION_HEAD_KEY], providerChecks: source.stored[PROVIDER_CHECKS_KEY], providerScans: source.stored.galacticLibraryProviderScans };
-    try { await committedArea.set({ [RECOVERY_KEY]: record }); }
-    catch (error) { throw Error('Galactic Library could not set the unverified data aside, so nothing was replaced. Free some browser storage or export recovery data, then try again. ' + error.message); }
-    // 2. Replace the catalog with the validated backup in one write.
-    const updates = { ...retirement.patch, [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), galacticLibraryProviderScans: {}, [FEED_UPLOAD_KEY]: {}, [NOTIFICATIONS]: { enabled: false, lastNotifiedDay: '' }, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {} };
-    if (preferences !== undefined) updates[UI_PREFERENCES_KEY] = validateUiPreferences({ ...await getUiPreferences(), ...preferences });
+    const restoredPreferences = preferences === undefined ? null : validateUiPreferences({ ...await getUiPreferences(), ...preferences });
+    // 1. Prepare: copy the damaged supporting data. Nothing has been replaced yet.
+    const transactionId = crypto.randomUUID();
+    const record = { format: 2, transactionId, phase: 'pending', createdAt: new Date().toISOString(), sourceDigest: source.digest, previousDatabaseDigest, targetDigest, observations: source.stored[OBSERVATION_KEY], observationHead: source.stored[OBSERVATION_HEAD_KEY], providerChecks: source.stored[PROVIDER_CHECKS_KEY], providerScans: source.stored.galacticLibraryProviderScans };
+    try { await committedArea.set({ [RECOVERY_PENDING_KEY]: record }); }
+    catch (error) { await reconcileRecoveryReplacement().catch(() => { }); throw Error('Galactic Library could not set the unverified data aside, so nothing was replaced. Free some browser storage or export recovery data, then try again. ' + error.message); }
+    // 2. Commit: the validated backup and the commit marker in one write.
+    const updates = { ...retirement.patch, [RECOVERY_COMMIT_KEY]: { transactionId, committedAt: new Date().toISOString() }, [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), galacticLibraryProviderScans: {}, [FEED_UPLOAD_KEY]: {}, [NOTIFICATIONS]: { enabled: false, lastNotifiedDay: '' }, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {} };
+    if (restoredPreferences) updates[UI_PREFERENCES_KEY] = restoredPreferences;
     await certificates.clear();
     try { await committedArea.set(updates); }
     catch (error) {
-      try { await resolveRecoveryReplacement(); } catch {/* Startup resolves it from the catalog digest. */ }
-      throw Error('The replacement could not be saved; your library was not changed. ' + error.message);
+      // A rejected write normally stored nothing, but the acknowledgement alone
+      // can be lost. The stored marker decides which of the two happened.
+      let outcome;
+      try {
+        const stored = await committedArea.get({ [RECOVERY_PENDING_KEY]: null, [RECOVERY_COMMIT_KEY]: null });
+        outcome = await recoveryCommitted(stored[RECOVERY_PENDING_KEY], stored[RECOVERY_COMMIT_KEY]);
+      } catch {
+        invalidateQuerySnapshot(null, 'recovery-replacement'); invalidateObservationSnapshot();
+        throw Error('Galactic Library could not confirm whether the replacement was saved. Reload this page to see your current library. ' + error.message);
+      }
+      if (!outcome) {
+        await reconcileRecoveryReplacement().catch(() => { });
+        throw Error('The replacement could not be saved; your library was not changed. ' + error.message);
+      }
     }
-    // 3. Retire the quarantined data from active use, then mark the record complete.
+    // 3. Roll forward: retire the quarantined data, then complete the record.
     retiringObservation = null; activeEnvelope = null; observationVersions.clear();
-    try { await resolveRecoveryReplacement(); } catch {/* The next start finishes from the committed catalog. */ }
+    try { await reconcileRecoveryReplacement(); } catch {/* Committed; the next operation or start finishes it. */ }
     recoveryChecked = false; invalidateObservationSnapshot(); leaveProvisional(); publishQuerySnapshot(validated);
     restoreSessions.delete(restoreToken);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
