@@ -7,7 +7,8 @@
 // recovered through Restore backup's confirmed replacement. Synthetic data only.
 //
 // Usage: node scripts/check-recovery-ui-browser.mjs [--firefox] | --quota (Chrome: a real
-// storage quota failure during the valid GL 1.1.0 historical repair, finding 5)
+// storage quota failure during the valid GL 1.1.0 historical repair, finding 5; the
+// setup measures storage and verifies that the repair, not the setup, hit the quota)
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openObservationBrowser } from './observation-browser-harness.mjs';
@@ -53,12 +54,39 @@ const openOptions = async () => {
   // Capture downloads instead of saving files.
   await evaluate(`window.__downloads=[];const create=URL.createObjectURL.bind(URL);URL.createObjectURL=blob=>{window.__downloads.push(blob);return create(blob);};HTMLAnchorElement.prototype.click=function(){};return true;`);
 };
+// Seed a library with almost no storage left. The library and the filler go in one
+// write, so the worker can never see the library while there is room to repair it.
+// The filler is then sized from what storage reports, not from an estimate: stored
+// sizes include encoding overhead, and the worker may write small values meanwhile.
+const HEADROOM = 256;
+const fillStorage = stored => `
+  const stored=${JSON.stringify(stored)},area=chrome.storage.local,quota=area.QUOTA_BYTES,key='syntheticQuotaFill';
+  const free=async()=>quota-await area.getBytesInUse(null),isQuota=e=>/quota/i.test(e.message);
+  let size=Math.floor(await free()-new TextEncoder().encode(JSON.stringify(stored)).length),margin=64;
+  for(let seeded=false;!seeded;){
+    try{await area.set({...stored,[key]:'x'.repeat(size-margin)});size-=margin;seeded=true;}
+    catch(e){if(!isQuota(e)||margin>65536)throw Error('Setup could not seed the library: '+e.message);margin*=2;}
+  }
+  for(let n=0;n<20;n++){
+    const left=await free();if(left<=${HEADROOM})break;
+    // Leave a little less than allowed; if another write got in first, measure again.
+    try{size+=left-${HEADROOM / 2};await area.set({[key]:'x'.repeat(size)});}catch(e){size-=left-${HEADROOM / 2};if(!isQuota(e))throw e;}
+  }
+  const saved=await area.get(['galacticLibraryDatabase',key]);
+  if(saved.galacticLibraryDatabase?.schemaVersion!==stored.galacticLibraryDatabase.schemaVersion)throw Error('Setup failed: the repair ran before storage was full.');
+  return {free:await free(),filler:saved[key].length};`;
 try { scenario: {
   if (quota) {
     // Valid historical state from GL 1.1.0 needs a one-time repair on first read.
     const { stored } = JSON.parse(readFileSync(new URL('../tests/fixtures/upgrade/gl-1.1.0-accumulated.json', import.meta.url), 'utf8'));
-    await evaluate(`await faultArea.set(${JSON.stringify(stored)});const used=await chrome.storage.local.getBytesInUse(null);await chrome.storage.local.set({syntheticQuotaFill:'x'.repeat(chrome.storage.local.QUOTA_BYTES-used-512)});return true;`);
+    const full = await evaluate(fillStorage(stored));
+    assert(full.free >= 0 && full.free <= HEADROOM, `setup left ${full.free} bytes free`);
     await restart(); await openOptions();
+    // The boundary was reached for the intended reason: storage itself still
+    // refuses a small write, and a change reports the repair's own quota error.
+    const boundary = await evaluate(`const S2=await import('./src/lib/storage.js');const free=chrome.storage.local.QUOTA_BYTES-await chrome.storage.local.getBytesInUse(null);const probe=await chrome.storage.local.set({syntheticQuotaProbe:'x'.repeat(${HEADROOM + 1024})}).then(()=>'stored',e=>e.message);const save=await S2.saveTitleAliases(${JSON.stringify(Object.values(stored.galacticLibraryDatabase.providerItems)[0].recordRef)},['x']).then(()=>'saved',e=>e.message);return {free,probe,save};`);
+    assert.match(boundary.probe, /quota/i, 'storage must really be full'); assert.match(boundary.save, /could not save a one-time update.*quota/is, 'the repair must fail on that quota');
+    pass(`the one-time repair fails on a real storage quota error (${boundary.free} bytes free)`);
     const view = await evaluate(`return {loadError:document.querySelector('#library-load-status').hidden?null:document.querySelector('#library-load-status').textContent,notice:document.querySelector('#library-health-notice').textContent,shown:document.body.innerText.includes('Synthetic upgrade game 620'),schema:(await faultArea.get({galacticLibraryDatabase:null})).galacticLibraryDatabase.schemaVersion};`);
     assert.equal(view.loadError, null); assert.match(view.notice, /could not save a one-time update.*browser storage is full/s); assert.equal(view.shown, true); assert.equal(view.schema, 13, 'the saved library is unchanged');
     pass('a real quota failure during a historical repair keeps the library browsable with a plain notice');
@@ -67,7 +95,7 @@ try { scenario: {
     await evaluate(`document.querySelector('#export').click();return true;`);
     const exported = JSON.parse(await wait(`return window.__downloads.length>=1&&await window.__downloads[0].text()`, 'backup export'));
     assert.equal(exported.scope, 'committed-catalog'); pass('Export backup works during the storage failure');
-    await evaluate(`await chrome.storage.local.remove('syntheticQuotaFill');return true;`);
+    await evaluate(`await chrome.storage.local.remove('syntheticQuotaFill');if(await chrome.storage.local.getBytesInUse('syntheticQuotaFill'))throw Error('Space was not freed');return true;`);
     await restart(); await openOptions();
     const recovered = await evaluate(`return {notice:document.querySelector('#library-health-notice').hidden,schema:(await faultArea.get({galacticLibraryDatabase:null})).galacticLibraryDatabase.schemaVersion};`);
     assert.deepEqual(recovered, { notice: true, schema: 14 }); pass('after space is freed the repair commits and the notice clears');
@@ -109,12 +137,20 @@ try { scenario: {
   assert.equal(dialog.title, 'Replace library to recover it?'); assert.deepEqual(dialog.buttons, ['Cancel', 'Export recovery data', 'Replace library']);
   await evaluate(`[...document.querySelectorAll('dialog.confirmation-dialog button')].find(b=>b.textContent==='Replace library').click();return true;`);
   await wait(`return /replaced from the backup/.test(document.querySelector('#backup-status').textContent)`, 'recovery completion', 30000);
-  const after = await evaluate(`const s=await faultArea.get({galacticLibraryObservations:null,galacticLibraryObservationHead:null,galacticLibraryRecoveryReplacement:null,googleBooksApiKey:null});return {obs:s.galacticLibraryObservations,head:s.galacticLibraryObservationHead,phase:s.galacticLibraryRecoveryReplacement?.phase,kept:s.galacticLibraryRecoveryReplacement?.observations?.kind,apiKey:s.googleBooksApiKey===${JSON.stringify(API_KEY)},notice:document.querySelector('#library-health-notice').hidden,shown:document.body.innerText.includes('Synthetic restored game A')};`);
-  assert.equal(after.obs, null); assert.equal(after.head, null); assert.equal(after.phase, 'complete'); assert.equal(after.kept, 'saving'); assert.equal(after.apiKey, true, 'local API key is not replaced');
+  const after = await evaluate(`const s=await faultArea.get({galacticLibraryObservations:null,galacticLibraryObservationHead:null,galacticLibraryRecoveryReplacement:null,galacticLibraryRecoveryPending:null,galacticLibraryRecoveryCommit:null,googleBooksApiKey:null});return {pending:s.galacticLibraryRecoveryPending,commit:s.galacticLibraryRecoveryCommit,transaction:s.galacticLibraryRecoveryReplacement?.transactionId,obs:s.galacticLibraryObservations,head:s.galacticLibraryObservationHead,phase:s.galacticLibraryRecoveryReplacement?.phase,kept:s.galacticLibraryRecoveryReplacement?.observations?.kind,apiKey:s.googleBooksApiKey===${JSON.stringify(API_KEY)},notice:document.querySelector('#library-health-notice').hidden,shown:document.body.innerText.includes('Synthetic restored game A')};`);
+  assert.equal(after.obs, null); assert.equal(after.head, null); assert.equal(after.phase, 'complete'); assert.match(after.transaction, /^[0-9a-f-]{36}$/u); assert.deepEqual([after.pending, after.commit], [null, null], 'the transaction is settled'); assert.equal(after.kept, 'saving'); assert.equal(after.apiKey, true, 'local API key is not replaced');
   assert.equal(after.notice, true); assert.equal(after.shown, true);
   pass('confirmed recovery replaces the library, sets the unverified data aside and clears the notice');
   // After a worker restart the recovered library is healthy and writable.
   await restart(); await openOptions();
   const healthy = await evaluate(`const S2=await import('./src/lib/storage.js');const ref=Object.values((await S2.getDatabase()).providerItems)[0].recordRef;await S2.saveTitleAliases(ref,['Synthetic browser alias']);return {notice:document.querySelector('#library-health-notice').hidden,recovery:document.querySelector('#export-recovery-data').hidden};`);
   assert.deepEqual(healthy, { notice: true, recovery: true }); pass('after a restart the library is healthy and accepts changes');
+  // A recovery interrupted on either side of its commit point, with a backup equal
+  // to the library, settles from its marker; the completed quarantine survives.
+  const settle = committed => evaluate(`const D=await import('./src/lib/provider-scan-checks.js');const s=await faultArea.get({galacticLibraryDatabase:null,galacticLibraryRecoveryReplacement:null});const digest=await D.providerCheckDigest(s.galacticLibraryDatabase);const obs={format:2,kind:'active',epoch:'${uuid(8)}',baseDigest:'${'c'.repeat(64)}',packet:null,completions:[]},head={format:2,registered:true},transactionId='${uuid(9)}';await faultArea.set({galacticLibraryObservations:obs,galacticLibraryObservationHead:head,galacticLibraryRecoveryPending:{format:2,transactionId,phase:'pending',previousDatabaseDigest:digest,targetDigest:digest,observations:obs,observationHead:head,providerChecks:null},...(${committed}?{galacticLibraryRecoveryCommit:{transactionId}}:{})});return s.galacticLibraryRecoveryReplacement.transactionId;`);
+  const settled = () => evaluate(`const s=await faultArea.get({galacticLibraryObservations:null,galacticLibraryRecoveryReplacement:null,galacticLibraryRecoveryPending:null,galacticLibraryRecoveryCommit:null});return {epoch:s.galacticLibraryObservations?.epoch??null,pending:s.galacticLibraryRecoveryPending,commit:s.galacticLibraryRecoveryCommit,transaction:s.galacticLibraryRecoveryReplacement.transactionId,notice:document.querySelector('#library-health-notice').hidden};`);
+  const earlier = await settle(false); await restart(); await openOptions();
+  assert.deepEqual(await settled(), { epoch: uuid(8), pending: null, commit: null, transaction: earlier, notice: false }); pass('an uncommitted recovery is undone after a restart; active data and the earlier quarantine are kept');
+  await settle(true); await restart(); await openOptions();
+  assert.deepEqual(await settled(), { epoch: null, pending: null, commit: null, transaction: uuid(9), notice: true }); pass('a committed recovery is completed after a restart');
 } } finally { await session.close(); }
