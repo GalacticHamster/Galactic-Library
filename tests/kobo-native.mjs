@@ -17,7 +17,7 @@ await new Promise(done=>server.listen(0,'127.0.0.1',done));const origin='http://
 const manifest=JSON.parse(files.get('manifest.json'));
 for(const entry of manifest.content_scripts)entry.matches=entry.matches.map(pattern=>pattern==='https://www.kobo.com/*'?'http://127.0.0.1/*':pattern);
 manifest.host_permissions.push('http://127.0.0.1/*');files.set('manifest.json',Buffer.from(JSON.stringify(manifest)));
-files.set('src/background/service-worker.js',Buffer.from(files.get('src/background/service-worker.js').toString().replaceAll('https://www.kobo.com',origin).replace('async function notifyVideoDiagnostics(){',"let testCatalogWrites=0;const testNativeSet=privateArea.set.bind(privateArea);privateArea.set=async patch=>{await testNativeSet(patch);if(patch.galacticLibraryDatabase)testCatalogWrites++;};chrome.runtime.onMessage.addListener((r,s,reply)=>{if(r?.type==='GL_TEST_KOBO_WRITES'){reply(testCatalogWrites);return false;}});async function notifyVideoDiagnostics(){")));
+files.set('src/background/service-worker.js',Buffer.from(files.get('src/background/service-worker.js').toString().replaceAll('https://www.kobo.com',origin).replace('async function notifyVideoDiagnostics() {',"let testCatalogWrites=0;const testNativeSet=privateArea.set.bind(privateArea);privateArea.set=async patch=>{await testNativeSet(patch);if(patch.galacticLibraryDatabase)testCatalogWrites++;};chrome.runtime.onMessage.addListener((r,s,reply)=>{if(r?.type==='GL_TEST_KOBO_WRITES'){reply(testCatalogWrites);return false;}});async function notifyVideoDiagnostics() {")));
 files.set('src/providers/kobo.js',Buffer.from("const testSection="+koboSectionFixture.toString()+";let testRequests=0;globalThis.fetch=async url=>{document.documentElement.dataset.fixtureRequests=String(++testRequests);const r=testSection(new URLSearchParams(location.search).get('case')||'both',url);return new Response(r.html,{status:r.status});};\n"+files.get('src/providers/kobo.js').toString()));
 files.set('src/providers/kobo-content.js',Buffer.from("const testAttach=Element.prototype.attachShadow;Element.prototype.attachShadow=function(o){return testAttach.call(this,{...o,mode:'open'});};\n"+files.get('src/providers/kobo-content.js').toString()+"\ndocument.documentElement.dataset.testReportUrl=chrome.runtime.getURL('test-report.html');"));
 files.set('test-report.html',Buffer.from('<html><body><script type="module" src="test-report.js"></script></body></html>'));
@@ -34,12 +34,12 @@ try{
   let d=await client.replaceProviderItems('kobo',seed,{profileLabel:'Synthetic'},completeProviderSnapshot('kobo',seed,[completedScope('library',3,3,'reported-count')]));
   const audio=Object.values(d.providerItems).find(i=>i.providerItemId==='audio');
   await client.saveOwnershipReview(audio.recordRef,{ownership:'unknown',note:'Keep manual review',evidenceDate:'2026-11-01'});
-  await client.replaceProviderItems('kobo',seed.slice(0,2),{profileLabel:'Synthetic'},completeProviderSnapshot('kobo',seed.slice(0,2),[completedScope('library',2,2,'reported-count')]));
+  for(let miss=0;miss<2;miss++)await client.replaceProviderItems('kobo',seed.slice(0,2),{profileLabel:'Synthetic'},completeProviderSnapshot('kobo',seed.slice(0,2),[completedScope('library',2,2,'reported-count')]));
  }
  let d=await client.getDatabase();
  if(mode==='restore'){await client.restoreDatabase(parseBackup(createBackup(d)));d=await client.getDatabase();}
  const stable=v=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
- const selected=Object.values(d.providerItems).filter(i=>i.provider==='kobo');
+ const selected=Object.values(d.providerItems).filter(i=>i.provider==='kobo').sort((a,b)=>a.id<b.id?-1:1);
  document.documentElement.dataset.result=JSON.stringify({items:selected,unrelated:Object.values(d.providerItems).filter(i=>i.provider!=='kobo'),history:d.providerHistory,reviews:d.ownershipReviews,fullAt:d.providers.kobo?.fullSyncAt,state:d.providers.kobo?.syncState,roundTrip:stable(parseBackup(createBackup(d)))===stable(d),writes:await chrome.runtime.sendMessage({type:'GL_TEST_KOBO_WRITES'}),matches:matchItems(d.providerItems,selected.map(i=>({title:i.title,mediaType:i.mediaType})),d).map(r=>r.matches.map(m=>m.itemRef)),effective:selected.map(i=>[i.providerItemId,effectiveOwnershipRecord(i,d).ownership])});
 }catch(e){document.documentElement.dataset.result=JSON.stringify({error:e.message});}`));
 const temporary=await mkdtemp(join(tmpdir(),'gl-kobo-native-'));let child,driver,session,exited;
@@ -95,6 +95,7 @@ try{
     const prior=d;await open(scenario);result=await sync();assert.match(result.status,/Saved readable/);d=await read();assert.equal(d.fullAt,prior.fullAt);assert.deepEqual(d.history,prior.history);assert.deepEqual(d.reviews,prior.reviews);assert.deepEqual(d.unrelated,prior.unrelated);
     console.log('PASS installed Kobo: '+scenario+' now saves a validated additive Archive prefix without Full authority');
   }
+  await open('all-empty');result=await sync();assert(!result.status.includes('failed'),result.status);d=await read();assert.equal(d.items.length,3,'a first complete miss keeps every record');
   await open('all-empty');result=await sync();assert(!result.status.includes('failed'),result.status);d=await read();assert.equal(d.items.length,0);assert(d.fullAt);
   console.log('PASS installed Kobo: explicit empty active, Archive and Audiobooks scopes authorize empty Full reconciliation');
   for(const [scenario,count]of [['audio',1],['archive',1],['ordinary',1]]){

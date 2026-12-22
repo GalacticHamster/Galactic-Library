@@ -166,7 +166,7 @@ try{
   }else{
   await open('?partial');
   await evaluate(`const s=${root};s.querySelector('[data-profile-label]').value='Synthetic';s.querySelector('[data-profile-label]').dispatchEvent(new Event('input'));s.querySelector('[data-profile-confirm]').checked=true;return true;`);
-  let status=await sync();assert.match(status,/Saved 499/);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),'2');
+  let status=await sync();assert.match(status,/Saved 499/);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),'5','two pages, with three retries of the failing page');
   let reportUrl=await evaluate('return document.documentElement.dataset.testReportUrl;');
   let d=await read(reportUrl);assert.equal(d.error,undefined);assert.equal(d.count,499);assert.equal(d.owned,499);assert.equal(d.fullAt,null);assert(d.roundTrip);const refs=d.refs;
   console.log('PASS '+provider+' installed: initial 499/500 partial acquisition committed without full checkpoint; backup roundtrip');

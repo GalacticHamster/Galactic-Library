@@ -9,9 +9,9 @@ const expectations={
   kindle:[/Kindle library/u,/Quick update.*newest Kindle pages.*already saved/u,/Full rescan.*supported library/u],
   'amazon-video':[/movies and TV/u,/Quick update.*already saved group/u,/Full rescan.*purchase labels/u,/Earlier saved titles stay.*complete listing/u],
   'fandango-at-home':[/movies and TV shows/u,/Quick update.*Recently Purchased.*known titles/u,/Full rescan.*reported counts/u,/unfinished scan.*saved without removing earlier records/u,/Full rescan to recover unchecked titles/u],
-  kobo:[/Library presence alone does not confirm ownership/u,/Quick update.*My Books/u,/Full rescan.*Archive and Audiobooks/u,/preference and manual corrections remain separate/u],
+  kobo:[/^Import your Kobo books and audiobooks\.$/u,/Quick update.*My Books/u,/Full rescan.*Archive and Audiobooks/u,/unfinished scans are saved without removing earlier records/u,/manual corrections remain separate from Kobo/u],
   fanatical:[/completed Fanatical orders/u,/Quick update.*new completed orders/u,/Full rescan.*all completed orders/u],
-  humble:[/books, audiobooks, games and entitlements/u,/Quick update.*pending key-status/u,/Full rescan.*all supported purchases.*previously saved/u],
+  humble:[/paused because Humble retired its legacy purchase API.*records are preserved.*Humble Library/u,/no longer requests Humble orders directly/u,/records, history and corrections are preserved/u,/Use Humble Library to import and automatically share new purchases/u],
   xbox:[/web-visible Xbox Owned.*not your complete/u,/both inspect the entire supported web list/u,/Quick update does not traverse less/u,/Full rescan records a complete supported-list check/u,/Both keep earlier saved items/u],
   playstation:[/PS4\/PS5 Purchased.*lifetime purchase history/u,/both inspect the entire supported listing/u,/Quick update does not traverse less/u,/Full rescan records a complete supported-list check/u,/Both keep earlier saved items/u],
   nintendo:[/complete non-hidden.*loaded by Nintendo/u,/Both actions require.*complete loaded Nintendo list/u,/Quick update validates every loaded card/u,/Full rescan refreshes all loaded cards/u,/earlier saved cards are retained/u]

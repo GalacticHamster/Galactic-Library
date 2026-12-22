@@ -46,7 +46,7 @@ try{
  const items=Object.values(d.providerItems),epic=items.filter(i=>i.provider==='epic');
  const cleanItems=Object.fromEntries(Object.entries(d.providerItems).map(([id,item])=>[id,item.provider==='epic'?Object.fromEntries(Object.entries(item).filter(([k])=>!['observedAt','updatedAt'].includes(k))):item]));
  const stable=v=>JSON.stringify(v,(_k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.fromEntries(Object.entries(x).sort(([a],[b])=>a.localeCompare(b))):x);
- const payload=JSON.stringify({providerItems:cleanItems,providerHistory:d.providerHistory,ownershipReviews:d.ownershipReviews,canonicalItems:d.canonicalItems,manualMatchDecisions:d.manualMatchDecisions,contentReviews:d.contentReviews});
+ const payload=stable({providerItems:cleanItems,providerHistory:d.providerHistory,ownershipReviews:d.ownershipReviews,canonicalItems:d.canonicalItems,manualMatchDecisions:d.manualMatchDecisions,contentReviews:d.contentReviews});
  document.documentElement.dataset.result=JSON.stringify({records:items.length,epic:epic.length,returned:epic.filter(i=>effectiveOwnershipRecord(i,d).ownership==='returned').length,refs:epic.map(i=>i.recordRef).sort(),payload,roundTrip:stable(parseBackup(createBackup(d)))===stable(d),history});
 }catch(error){document.documentElement.dataset.result=JSON.stringify({error:error.message});}
 `));

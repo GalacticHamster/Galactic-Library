@@ -12,6 +12,7 @@ import {setTimeout as pause} from 'node:timers/promises';
 import {chromePipe,freePort,firefoxMarionette} from './native-protocol.mjs';
 import {createRelease,projectRoot} from '../scripts/release.mjs';
 import {coverageBook,coverageDatabase} from './inferred-coverage-fixture.js';
+import {validateDatabase} from '../src/lib/models.js';
 import {collectionOverlap,overlapIssueLabel} from '../src/lib/collection-overlap.js';
 import {comicCoverageForLibrary} from '../src/ui/comic-coverage-projection.js';
 import {comicGridPage,coverageSegments} from '../src/ui/comic-coverage-presentation.js';
@@ -21,7 +22,8 @@ const firefox=process.argv.includes('--firefox'),kind=firefox?'firefox':'chrome'
 const comicMode=process.argv.includes('--comic-coverage'),destination='comic-coverage',viewSelector=comicMode?'#comic-coverage-view':'#collection-overlap-view';
 const backupPath=process.argv.find(arg=>arg.startsWith('--backup='))?.slice(9);
 const original=backupPath?await readFile(backupPath):null;
-const database=original?JSON.parse(original).database:coverageDatabase(coverageBook('left','Collects Alpha (2001) #1-3'),coverageBook('right','Collects Alpha (2001) #3-5'));
+const database=original?JSON.parse(original).database// Validation assigns the stable identities that the restored library keeps.
+  :validateDatabase(coverageDatabase(coverageBook('left','Collects Alpha (2001) #1-3'),coverageBook('right','Collects Alpha (2001) #3-5')));
 const expected=comicMode?comicCoverageForLibrary(database):collectionOverlap(database),bytes=Buffer.from(JSON.stringify(database));
 assert(comicMode?expected.groups.length>0:expected.pairs.length>0,'Test input must contain comparable comics');
 const hash=value=>createHash('sha256').update(value).digest('hex');
