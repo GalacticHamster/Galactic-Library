@@ -76,11 +76,13 @@ try{
     for(const entry of Object.values(copy.providerHistory??{}))if(entry?.item)delete entry.item.entitlement;
     return copy;
   }
+  // The one-time console account migration records only that it finished.
+  const migrationMarker=(key,value)=>key==='galacticLibraryConsoleBindingMigration'&&JSON.stringify(value)==='{"version":1}';
   function compare(before,after,label){
     // The purchase-sync coordinator moves a legacy account registry into each account's embedded stable ID and then
     // removes it (migrateAccounts). That loses nothing when every account keeps its ID, which the readers compare.
     const migrated=k=>k==='galacticPurchaseAccountIds';
-    const removed=Object.keys(before).filter(k=>!Object.hasOwn(after,k)&&!migrated(k)),added=Object.keys(after).filter(k=>!Object.hasOwn(before,k)&&!bookkeeping(k));
+    const removed=Object.keys(before).filter(k=>!Object.hasOwn(after,k)&&!migrated(k)),added=Object.keys(after).filter(k=>!Object.hasOwn(before,k)&&!bookkeeping(k)&&!migrationMarker(k,after[k]));
     const changed=Object.keys(before).filter(k=>{
       if(!Object.hasOwn(after,k)||bookkeeping(k)||k==='galacticPurchaseSync')return false;
       if(k==='galacticLibraryDatabase'&&before[k]?.schemaVersion===13&&after[k]?.schemaVersion===14){

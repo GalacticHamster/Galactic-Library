@@ -81,7 +81,9 @@ try{
     const item=installed[role],path=popup?item.manifest.action.default_popup:item.manifest.options_page;
     if(firefox){await driver.send('Marionette:SetContext',{value:'chrome'});const response=await driver.send('WebDriver:ExecuteScript',{script:'return WebExtensionPolicy.getByID(arguments[0]).getURL(arguments[1]);',args:[item.id,path],newSandbox:true});await driver.send('Marionette:SetContext',{value:'content'});await driver.send('WebDriver:Navigate',{url:response.value??response});}
     else{const target=await driver.send('Target.createTarget',{url:'chrome-extension://'+item.id+'/'+path}),attached=await driver.send('Target.attachToTarget',{targetId:target.targetId,flatten:true});session=attached.sessionId;await driver.send('Runtime.enable',{},session);}
-    await wait('Boolean(globalThis.GalacticHamsterTheme?.page)');
+    await wait('Boolean(globalThis.GalacticHamsterTheme?.page)&&document.readyState==="complete"');
+    // Settings build their purchase controls after loading; later steps look them up directly.
+    if(!popup)await wait('Boolean(document.querySelector("[data-purchase-handoff] [data-purchase-control]"))');
   }
   async function evaluate(script){
     if(firefox){const response=await driver.send('WebDriver:ExecuteAsyncScript',{script:'(async()=>{'+script+'})().then(arguments[arguments.length-1],error=>arguments[arguments.length-1]({_scriptFailure:error.message+"\\n"+error.stack}));',args:[],newSandbox:false});const value=response.value??response;assert.equal(value?._scriptFailure,undefined,value?._scriptFailure);return value;}

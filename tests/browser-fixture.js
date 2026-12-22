@@ -263,7 +263,16 @@ try{
   button(workbench,'Dismiss selected reviews').click();await wait(()=>!values.galacticLibraryDatabase.enrichmentReviews[localReviewId],'Conflicting proposal could not be dismissed.');
   checks.push('publisher proposals expose edition conflicts, fail closed on approval and support batch dismissal');
 
-  await writer.replaceProviderItems('humble',[],{},completeProviderSnapshot('humble',[],[completedScope('library',0,0,'reported-count',1)]));
+  // A complete scan that suddenly misses everything retires nothing. A purchase missed
+  // on its own is kept by the first complete scan and moved to history by the second.
+  const humbleItems=async()=>Object.values((await writer.getDatabase()).providerItems).filter(item=>item.provider==='humble');
+  const humbleScan=items=>writer.replaceProviderItems('humble',items,{},completeProviderSnapshot('humble',items,[completedScope('library',items.length,items.length,'reported-count',1)]));
+  const beforeMiss=await humbleItems();await humbleScan([]);await humbleScan([]);
+  assert(beforeMiss.length>=5&&(await humbleItems()).length===beforeMiss.length,'A sudden empty scan retired saved purchases.');
+  const stillListed=beforeMiss.filter(item=>item.title!=='Collection A').map(({providerItemId,title,mediaType,ownership,metadata})=>({providerItemId,title,mediaType,ownership,metadata:{...metadata,enrichment:undefined}}));
+  assert(stillListed.length===beforeMiss.length-1,'Expected one Collection A purchase: '+beforeMiss.map(item=>item.title).join(' | '));await humbleScan(stillListed);
+  assert((await humbleItems()).length===beforeMiss.length,'One complete scan retired a saved purchase.');await humbleScan(stillListed);
+  assert((await humbleItems()).length===beforeMiss.length-1,'A second complete scan did not retire the missing purchase.');
   const historyTransfer=new DataTransfer();historyTransfer.items.add(new File([JSON.stringify(createBackup(await writer.getDatabase()))],'history.json',{type:'application/json'}));
   document.querySelector('#backup-status').textContent='';input.files=historyTransfer.files;input.dispatchEvent(new Event('change'));await confirmRestore();
   await wait(()=>document.querySelector('#backup-status').textContent==='Backup restored.','History backup restore failed.');

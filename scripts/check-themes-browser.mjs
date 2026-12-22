@@ -70,6 +70,8 @@ try{
     if(role==='gl'){
       await evaluate(`const S=await import('./src/lib/storage.js');await S.mergeProviderItems('gog',[{providerItemId:'synthetic-theme',title:'Synthetic owned theme control',mediaType:'game',ownership:'owned'}]);await S.mergeProviderItems('kindle',[{providerItemId:'synthetic-theme-book',title:'Synthetic collection',mediaType:'book',ownership:'owned',metadata:{originType:'Purchase',detailUrl:'https://www.amazon.com/dp/B000000001'}}]);await S.addAllowedExternalClientId(${JSON.stringify(installed.hb.id)});await S.addAllowedExternalClientId(${JSON.stringify(installed.fan.id)});return true;`);
       await wait('document.querySelector("#library-load-status").hidden&&document.querySelector("#library-items").children.length===2&&!document.querySelector("#kindle-contents-progress > button").disabled');
+      // Automatic sharing can add an empty companion account at any time; it is unrelated to themes.
+      await evaluate('const P=await import("./src/background/private-storage.js");await P.libraryStorageArea(chrome,indexedDB).set({galacticPurchaseSharing:{version:1,humble:false,fanatical:false}});return true;');await pause(1500);
       protectedState[role]=await evaluate('const S=await import("./src/lib/storage.js");return JSON.stringify(await S.getDatabase());');
       await evaluate('document.querySelector("[data-workspace=settings]").click();return true;');
     }else{

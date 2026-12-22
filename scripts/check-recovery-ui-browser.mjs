@@ -183,6 +183,7 @@ try { scenario: {
   const partialStatus = await status();
   assert.match(partialStatus, /Your library was cleared, but data set aside by an earlier recovery could not be removed from this browser\. Choose Clear library again to finish\./);
   assert(!/Local library cleared/.test(partialStatus), 'a partial clear must not report success');
+  await wait(`return document.querySelector('#library-load-status').hidden`, 'library view after a partial clear');
   assert.deepEqual(await shownTitles(), { items: 0, shown: false, loadError: false }, 'the page shows the cleared library');
   assert.equal(await evaluate(`return !document.querySelector('#clear').disabled;`), true, 'Clear library can be chosen again');
   const partial = await evaluate('return faultArea.get(null);');

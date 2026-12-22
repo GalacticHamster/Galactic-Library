@@ -85,7 +85,7 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
  const {PROVIDERS}=await import('../src/lib/constants.js');
  const F=await import('./provider-sync-fixture.js'),{createSyncHealthView}=await import('../src/ui/sync-health.js');
  for(const provider of PROVIDERS){
-  const db=F.providerSyncLibrary(provider),saved={galacticLibraryDatabase:structuredClone(db)};let writes=0;
+  const db=F.providerSyncLibrary(provider),saved={...structuredClone(F.fixtureSecretState),galacticLibraryDatabase:structuredClone(db)};let writes=0;
   const w=createStorageWriter({get:async defaults=>structuredClone(Object.fromEntries(Object.entries(defaults).map(([k,v])=>[k,saved[k]??v]))),set:async updates=>{if(updates.galacticLibraryDatabase)writes++;Object.assign(saved,structuredClone(updates));},remove:async keys=>{for(const k of [keys].flat())delete saved[k];}},Promise.resolve(),{cacheQuerySnapshots:true});
   await w.getQueryDatabase();const scan=await w.beginProviderScan(provider,'Personal','full',false,1,null,false,F.consoleProvider(provider)?F.fingerprint:null);
   assert(writes===0&&saved.galacticLibraryProviderScans[provider].fullStartDigest,'Full admission rewrote '+provider);

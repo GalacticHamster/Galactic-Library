@@ -36,6 +36,8 @@ export async function openObservationBrowser({root=resolve('.'),firefox=false,fa
   evaluate=async script=>rawEvaluate(init+script);
   restart=async()=>{const before=new Set((await driver.send('Target.getTargets')).targetInfos.filter(t=>t.type==='service_worker'&&t.url.startsWith('chrome-extension://'+installed+'/')).map(t=>t.targetId));await driver.send('ServiceWorker.enable',{},sessionId);await driver.send('ServiceWorker.stopAllWorkers',{},sessionId);for(let n=0;n<100;n++){const t=await driver.send('Target.getTargets');if(!t.targetInfos.some(t=>before.has(t.targetId)))return;await pause(20);}throw Error('Previous worker did not terminate');};
  }
+ // The extension page can still be loading when its target opens.
+ for(let n=0;;n++){if(await rawEvaluate(`return typeof chrome!=='undefined'&&typeof chrome.runtime?.getURL==='function'&&document.readyState==='complete';`).catch(()=>false))break;if(n===200)throw Error('Extension page did not load.');await pause(100);}
  return {evaluate,rawEvaluate,restart,close};
  }catch(error){await close();throw error;}
 }

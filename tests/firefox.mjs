@@ -65,7 +65,7 @@ try{
       const S=await import('./src/lib/storage.js'),P=await import('./src/background/private-storage.js');
       const view=await Promise.race([S.getCommittedLibraryView(),new Promise((_,reject)=>setTimeout(()=>reject(Error('Claim upgrade left the background lookup stalled')),5000))]);
       const items=Object.values(view.database.providerItems),item=items[0];
-      if(items.length!==1||item.recordRef!==${JSON.stringify(claim.recordRef)}||item.ownership!=='owned'||item.acquiredAt!==${JSON.stringify(claim.acquiredAt)}||item.metadata.acquisitionMethod!=='permanent-claim')throw Error('Cold claim upgrade lost source identity, date or ownership');
+      if(items.length!==1||item.recordRef!==${JSON.stringify(claim.recordRef)}||item.ownership!=='owned'||item.acquiredAt!==${JSON.stringify(claim.acquiredAt)}||item.metadata.acquisitionMethod!=='permanent-claim')throw Error('Cold claim upgrade lost source identity, date or ownership: '+JSON.stringify(items));
       if(Object.keys(view.database.providerHistory).length)throw Error('Claim upgrade added acquisition history');
       const stored=await P.createPrivateStorage(indexedDB).get({galacticLibraryDatabase:null});
       if(stored.galacticLibraryDatabase.providerItems[item.id].ownership!=='owned')throw Error('Claim upgrade did not persist');
@@ -149,7 +149,7 @@ try{
     const recovered=restored.galacticLibraryDatabase,again=O.consolidateObservations(recovered,await D.providerCheckDigest(recovered),null,entry);await area.set({[O.OBSERVATION_KEY]:again,[O.OBSERVATION_HEAD_KEY]:O.observationHead(again)});
     const faulty=W.createStorageWriter({...area,set:updates=>{if(updates.galacticLibraryDatabase)throw Error('Disposable interrupted save');return area.set(updates);}},Promise.resolve(),{cacheQuerySnapshots:true});
     try{await faulty.saveOwnershipPolicy({providers:{kobo:true}});throw Error('Failed save acknowledged');}catch(error){if(error.message!=='Disposable interrupted save')throw error;}
-    const cold=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true});let blocked=false;try{await cold.getQueryDatabase();}catch{blocked=true;}if(!blocked)throw Error('Interrupted private save was ignored');
+    const cold=W.createStorageWriter(area,Promise.resolve(),{cacheQuerySnapshots:true});const undone=await cold.getQueryDatabase();if(undone.ownershipPolicy?.providers?.kobo!==undefined)throw Error('Unacknowledged private save became visible');if(Object.values(undone.providerItems).find(i=>i.provider==='steam').observedAt!==nextAt)throw Error('Interrupted private save lost acknowledged observations: '+Object.values(undone.providerItems).find(i=>i.provider==='steam').observedAt);
     await cold.restoreDatabase(backup);if((await area.get({[O.OBSERVATION_HEAD_KEY]:null}))[O.OBSERVATION_HEAD_KEY])throw Error('Explicit private recovery retained retirement marker');return true;
   `));console.log('PASS installed Firefox GL: private observation revisions reconstruct on cold reads, reuse matching index, return current evidence and flatten through backup/restore');
   if(process.argv.includes('--companions')){
