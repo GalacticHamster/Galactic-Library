@@ -319,5 +319,7 @@ The operations are still implemented against the `storage.local` monolith throug
 
 - **Authenticated live provider evidence:** still unavailable for the providers in §5 (no authorized validation sessions).
 - **Held shrinks:** they are never retired automatically (§3).
-- **Pre-existing failures:** `tests/nintendo-refresh-native.mjs` (diagnostic export step) fails at the accepted Phase 2E checkpoint as well; so does the HB `--game` browser mode.
+- **Nintendo native harness (resolved, test-only):** `tests/nintendo-refresh-native.mjs` failed for two harness reasons, not in diagnostic export. Its test hook no longer matched the reformatted service worker, so it was never installed; and since GL 1.1.0 it compared stored records as ordered text, although Chrome returns object keys sorted. It now passes in Chrome and Firefox. The other native provider harnesses had the same stale hook and were updated to the two-miss, shrink-hold and retry rules in §3.
+- **HB `--game` (obsolete usage):** the flag only selects the game page for `--lifecycle`. Used alone, it ran the book-page checks on a game page and failed the same way at HB 1.2.1 and 1.2.2. `--lifecycle --game` passes, and `--game` alone is now rejected.
+- **Older companions:** a companion before HB 1.3.0 or FAN 1.2.0 still classifies its own import collision as needing attention.
 - **S5:** remains deferred (§7).

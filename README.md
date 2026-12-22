@@ -96,12 +96,12 @@ These are separate questions:
 - **Issue coverage:** owned collections can cover contained issues without
   creating separate purchases or making the collection identical to those issues.
 
-Kobo library presence alone does not prove purchase. Audible and Kindle can
-include temporary or unconfirmed access. Reliable migrated Comixology provider
+Books in a Kobo, Kindle or Audible library count as Owned unless the store shows
+otherwise. Subscription, loan, rental, sample, refund and expired access is not
+counted as a purchase. Reliable migrated Comixology provider
 context can establish ownership; explicit returns and contradictory temporary
-access remain protected. A missing item never proves a refund. Account-level
-Kobo preferences and global/per-provider ownership assumptions are opt-in and
-retain original source evidence. See [ownership corrections and preferences](docs/user-guide/ownership-overrides.md).
+access remain protected. A missing item never proves a refund. Global and
+per-provider ownership assumptions are opt-in and retain original source evidence. See [ownership corrections and preferences](docs/user-guide/ownership-overrides.md).
 
 ## Book information and included contents
 

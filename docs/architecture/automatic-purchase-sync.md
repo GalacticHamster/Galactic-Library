@@ -33,13 +33,15 @@ For a settled Fanatical connection, **Check sync connection → Export connectio
 
 `lastBidirectionalSkipped` preserves the historical aggregate for comparison. The current preview checks FAN-to-GL only and cannot recover the direction or cause of a historical skip. GL's provider view counts stored provider records across its saved accounts. Library views can count canonical titles instead. FAN's scan report and either GL view can therefore show different totals even when all eligible purchases are represented.
 
-## Known issue: a manual import during an automatic sync
+## Resolved: a manual import during an automatic sync
+
+Resolved in GL 1.3.0, HB 1.3.0 and FAN 1.2.0. This section describes earlier versions.
 
 One transfer service holds a single import lock. If a manual (Advanced) import is running when an automatic sync tries to import, the sync fails with `A purchase handoff is already importing. Wait for it to finish.` `failureKind` in `shared/purchase-sync.js` does not recognize that message, so it is classified `operation-failed`. That code is not retryable: the relationship moves to Needs attention and waits for the user to repair or retry, instead of retrying on the normal backoff.
 
 No purchases are lost. The lock is taken before any write, so the refused import changes nothing, and the manual import completes normally. The next successful sync after a retry or repair transfers any remaining changes, and fingerprints prevent duplicates. The browser suites reproduce this when automatic sync and the manual-handoff checks overlap.
 
-Proposed fix for a future coordinated GL, HB and FAN update: add `already importing` to the `source-busy` pattern in `failureKind`, which retries with backoff like `still saving`. Mirror it with `scripts/sync-companion-purchases.mjs` and release all three together. Deferred on 2026-11-13 so that HB 1.1.1 ships without shared-code changes and FAN 1.0.5 (published) is not modified.
+The fix adds `already importing` to the `source-busy` pattern in `failureKind`, which retries with backoff like `still saving`. It is mirrored to all three extensions. Each extension classifies its own failures, so a peer on an older version can still stop with Needs attention. Deferred on 2026-11-13 so that HB 1.1.1 ships without shared-code changes and FAN 1.0.5 (published) is not modified.
 
 In Chrome, `--collision` also times out intermittently in its second phase's recovery step, after every data-integrity assertion has passed: GL's `syncNow` over about 11,000 synthetic records can exceed the harness's 20-second browser-command limit. This is probably harness timing or performance, not lost data; see the GL 1.0.3 release record in `docs/development/1.0-submission.md`.
 

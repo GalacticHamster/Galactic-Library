@@ -508,9 +508,8 @@ require explicit confirmation.
 An unchanged Quick update checks the observed cards and completes its scan
 without rewriting the library or changing its last saved-import timestamp.
 New or changed evidence follows the normal validated save path. The result
-shows checked, new and updated counts. **Ownership preference applied** means
-the preference covers raw unconfirmed Kobo evidence; explicit conflicts still
-show an ownership-review warning. Source ownership is preserved.
+shows checked, new and updated counts. Conflicting access evidence still shows an
+ownership-review warning. Source ownership is preserved.
 
 Settings → Performance diagnostics → **Export timing summary** includes the
 last 50 provider diagnostic records under `providers`, independently of Kindle
