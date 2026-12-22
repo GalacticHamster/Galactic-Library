@@ -208,17 +208,17 @@ An independent review of GL `530e362`, HB `2d0603d` and FAN `3654314` reproduced
 
 | # | Finding | Root cause | Correction |
 |---|---|---|---|
-| 1 | Recovery export carried the installation secret, Google Books API key and keyed account values | The as-stored export copied the observation sidecar verbatim; an interrupted save journals rollback copies of the metadata it touches, including both secrets | One explicit projection of every included structure (catalog, envelope or journal updates and rollback values, receipts, leases, packets, quarantine), removal by field name at any depth and redaction of the exact secret and account values wherever else they appear. The file is a labelled recovery artifact (`restorable: false`); Restore backup refuses it |
-| 2 | A valid backup could not replace a library with an unverified observation journal | The Options restore compares revision digests and the journaled writer refuses to build on unverifiable observations | **Recovery replacement**, only in that condition and only after confirmation: independent backup validation; a digest of the damaged source reviewed before and checked at commit; the damaged supporting data set aside in `galacticLibraryRecoveryReplacement` before the catalog is replaced in one write; startup completes or rolls back an interrupted replacement from the catalog digest. Ordinary restore is unchanged |
+| 1 | Recovery export carried the installation secret, Google Books API key and keyed account values | The as-stored export copied the observation sidecar verbatim; an interrupted save journals rollback copies of the metadata it touches, including both secrets | Removal by field name at any depth and redaction of the exact secret and account values wherever else they appear; since §8d an allowlisted projection. The file is a labelled recovery artifact (`restorable: false`); Restore backup refuses it |
+| 2 | A valid backup could not replace a library with an unverified observation journal | The Options restore compares revision digests and the journaled writer refuses to build on unverifiable observations | **Recovery replacement**, only in that condition and only after confirmation: independent backup validation; a digest of the damaged source reviewed before and checked at commit; the damaged supporting data set aside in `galacticLibraryRecoveryReplacement` before the catalog is replaced in one write; startup completes or rolls back an interrupted replacement (§8d). Ordinary restore is unchanged |
 | 3 | Unstable synthesized record references reached MATCH_ITEMS and ordinary backups when a repair could not commit | The read-only fallback served the validated form of the stored catalog, whose missing identities validation mints anew on every read | One cached provisional view per worker; identities absent from the stored catalog are tracked; MATCH_ITEMS (internal and external) keeps ownership answers with `itemRef: null`; backups taken in this state export the stored catalog (`scope: committed-catalog`), which Restore backup repairs on commit |
 | 4 (HB) | A local account UUID could override a same-installation keyed identity mismatch; a refused Library check start still changed account scope | Restore fell through to local-account continuity for keys made by this installation; scan start saved the re-established scope before later checks and lease admission | Same-installation keys that match no held identity stay keyed and are resolved by the user at the next Library check; continuity applies only to keys from another installation or a regenerated or missing secret. The re-established scope is saved only with the admitted check; comparison never creates a secret |
 | 5 | A storage write failure during a valid historical repair made Options, matching and backup export unavailable | Only observation faults were contained; any other repair-commit error propagated to every reader | The repair commit is contained for any failure (`repair-pending`, `reason: storage`): reads use the provisional view and retry after 30 s or on a storage change; writes retry the repair and are refused until it commits; a failed catalog write resolves its own journal at once. Also fixed: a write that was the first operation after an upgrade validated its save against the catalog the repair had just replaced |
 | 6 (FAN) | Installment-conflict resolution depended on reason text containing "Steam AppID" | `mergeGalactic` matched the human-readable reason, which GL's contradiction wording also contains | GL adds `evidence.identityBasis: 'steam-app-id'` only when the requested AppID equals the record's validated AppID; FAN requires that exact value and its own verified AppID. Older GL, absent or malformed evidence keep the conservative safeguard |
 | 7 | Fixtures lacked companion feed state | — | The historical generator commits a reminder feed and leaves an interrupted upload; GL 1.1.0 and 1.2.0 fixtures regenerated |
 
-**Backup kinds.** *Backup* (ordinary, restorable, validated library). *Committed-catalog backup* (restorable; produced by Export backup while the library is degraded; the last saved catalog without unverified or uncommitted supporting data). *Recovery data* (as stored, for investigation; secrets and account identifiers removed; not a backup and not restorable).
+**Backup kinds.** *Backup* (ordinary, restorable, validated library). *Committed-catalog backup* (restorable; produced by Export backup while the library is degraded; the last saved catalog without unverified or uncommitted supporting data). *Recovery data* (the recognized parts of what is stored, for investigation; secrets, account identifiers and unrecognized fields left out; not a backup and not restorable).
 
-**Browser verification.** `scripts/check-recovery-ui-browser.mjs`, packaged extension in disposable profiles with synthetic data: notice, browsing, matching, both exports, artifact refusal, confirmed recovery and restart. Chrome 7/7 and Firefox 7/7. `--quota` (Chrome): a real quota failure during the GL 1.1.0 repair keeps browsing, matching and Export backup available, and the repair commits once space is freed (4/4).
+**Browser verification.** `scripts/check-recovery-ui-browser.mjs`, packaged extension in disposable profiles with synthetic data: notice, browsing, matching, both exports, artifact refusal, confirmed recovery and restart. `--quota` (Chrome): a real quota failure during the GL 1.1.0 repair keeps browsing, matching and Export backup available, and the repair commits once space is freed. Current results are in §8d.
 
 **Phase 3 requirements** (in addition to §8b):
 
@@ -227,6 +227,71 @@ An independent review of GL `530e362`, HB `2d0603d` and FAN `3654314` reproduced
 - **Per-record quarantine:** an invalid record is set aside individually with its original value kept.
 - **Last-valid-state access:** every migration and repair keeps the last committed state readable and exportable, for any failure.
 - **Accumulated-state backend contract tests:** the logical storage contract runs against fixtures generated by historical releases, with negative controls, for every backend including the IndexedDB migration.
+
+## 8d. Recovery transaction, export projection and committed identity
+
+Independent verification of `d09bd77` confirmed four remaining GL defects. Each is corrected at the invariant it broke.
+
+### Recovery transaction
+
+**Defects.** One key held both the last completed quarantine and the unfinished attempt, so a failed second recovery replaced and then removed the first quarantine. Completion was inferred from the catalog digest, so a failed replacement by an identical catalog counted as committed and cleared the active observations.
+
+**Records.**
+
+| Key | Content |
+|---|---|
+| `galacticLibraryRecoveryPending` | Unfinished transaction: random `transactionId`, source and catalog digests, copies of the supporting data |
+| `galacticLibraryRecoveryCommit` | `{transactionId, committedAt}`, written only in the same storage write as the replacement catalog |
+| `galacticLibraryRecoveryReplacement` | The last completed quarantine, and nothing else |
+
+**States.** `idle` (no pending record) → `prepared` (pending T, no commit T) → `committed` (pending T and commit T) → `complete` (quarantine T stored, both working records removed).
+
+**Commit point.** The single write that stores the replacement catalog and commit T. Chrome's storage and the Firefox IndexedDB store each apply one `set` as a unit. Catalog equality never establishes a commit. As a second guard, a marker is not accepted if the catalog is still the previous one, unless the replacement equals it or retirement has started.
+
+**Rollback (prepared).** Drop the pending record. The active data and previous quarantine have not been touched.
+
+**Roll-forward (committed).** In order: remove active supporting data that still equals its quarantined copy; store T as the completed quarantine, replacing the previous one; remove the working records. Removing first frees the space the last copy needs. Every step can be repeated.
+
+**Reconciliation.** Runs before the observation journal on every recovery check, including the first read after a restart. The replacement excludes concurrent reconciliation while it runs, since reads do not wait for the write queue. A new replacement is refused until an earlier one is fully settled.
+
+**Reported outcome.** After a rejected write, the stored marker decides: committed continues to success, not committed reports that the library was not changed, and an unreadable store reports that the outcome could not be confirmed. The reviewed source digest includes the last completed `transactionId`, so an earlier confirmation cannot be replayed.
+
+**Development builds.** A `staged` record left by `d09bd77` has no identity. It is completed only if retirement had begun, and otherwise dropped, when every copy is still active.
+
+**Ordinary saves.** The observation journal had the same ambiguity: a save that does not change the catalog could not be told from a committed one and dropped pending observations after a failed write. It is now undone. Success is reported only after the new envelope is stored, so nothing acknowledged is lost.
+
+### Recovery export projection
+
+`src/lib/recovery-artifact.js` replaces passthrough with an allowlist (artifact version 3):
+
+- A property is copied only if named by the specification for its place, with a value of the expected type. Unrecognized properties are omitted with their names; only their number is reported (`projection`).
+- Journal `updates` and `previous` accept only the metadata keys a journal may hold, each with its own projection. The active envelope, journal and quarantined copies share one specification.
+- Map keys must match the form of their map (record ID, reference, provider, series scope). In the user's library, a record under any other key is kept under `unrecognized-key-N`; in supporting data it is omitted.
+- Scan and upload tokens, tab numbers, peer identities and account fingerprints are omitted. Secrets are replaced by a marker that a value existed. Exact-value redaction of known secrets still applies to every copied text and key.
+
+### Committed identity
+
+`src/lib/committed-identity.js` defines one policy, applied to the data rather than to responses. In `committedIdentityView(database)` a record whose reference was never committed has no `recordRef`, so nothing can be derived from it. Committed libraries are returned unchanged.
+
+| Consumer | Behavior while a repair is uncommitted |
+|---|---|
+| `MATCH_ITEMS` (all versions, internal and external) | Ownership answers stay; `itemRef: null` |
+| `GET_REMINDERS` | Reminders of affected records are omitted; all others, including companion feeds, stay. Totals and paging agree |
+| Purchase accounts, snapshots, inventory, preview, accounting | An account whose own ID is uncommitted is not offered; account stamps exclude uncommitted references and are stable across restarts |
+| Display preferences | Still saved; an account filter or position naming an identity absent from the stored catalog is reset |
+| Provider profile hints | Not written |
+| Backup | Exports the stored catalog (§8c) |
+| Catalog writes, scans, feeds, enrichment and refresh jobs | Refused until the repair commits |
+
+A record moved back from history by a repair keeps its reference, which was already committed. Galactic Library's own pages receive the provisional view for browsing; actions on it are refused.
+
+### Verification
+
+- `tests/phase2f-recovery-transaction.test.mjs`: first and later recoveries, identical and different catalogs, with and without an earlier quarantine; rejection, lost acknowledgement and interruption at every write, and again during restart reconciliation. Assertions read the stored state.
+- `tests/phase2f-recovery-artifact.test.mjs`, `tests/phase2f-committed-identity.test.mjs`.
+- `scripts/check-recovery-ui-browser.mjs`: Chrome 9/9, Firefox 9/9, `--quota` 5/5. The quota setup writes the library and filler together, sizes the filler from measured usage, and verifies that storage refuses a small write and that the repair reports the quota error.
+
+**Limitation.** Clear library leaves the completed recovery quarantine in browser storage.
 
 ## 9. Logical storage interface
 
