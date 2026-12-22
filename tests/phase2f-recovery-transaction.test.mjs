@@ -149,12 +149,17 @@ test('recovery transaction: a confirmation given before an earlier recovery cann
 });
 
 test('recovery transaction: concurrent reads cannot withdraw a replacement in progress', async () => {
-  const original = damaged({ previous: true }), run = await prepare(structuredClone(original), CURRENT), set = run.mem.area.set, reads = [];
-  run.mem.area.set = async patch => { await set(patch); reads.push(run.writer.getCommittedLibraryView()); await new Promise(done => setTimeout(done, 5)); };
-  await commit(run); await Promise.all(reads);
-  assertReplaced(run.mem.values, original, CURRENT, 'concurrent reads');
-  assert.equal(run.writer.libraryHealth?.() ?? undefined, undefined, 'no stale notice');
-  assert.equal((await run.writer.getCommittedLibraryView()).libraryHealth, undefined);
+  // An undecidable interrupted save is checked again by every read, so each read
+  // during the replacement would otherwise reconcile the unfinished transaction.
+  const original = damaged({ previous: true }); original[OBSERVATION_KEY] = { format: 2, kind: 'saving', before: activeObservationEnvelope('c'.repeat(64), null, uuid(5), []), afterDigest: 'd'.repeat(64), afterEpoch: uuid(6), reset: false, completion: null, updates: {}, removals: [], previous: {} };
+  for (const database of [CURRENT, OTHER]) {
+    const run = await prepare(structuredClone(original), database), { set, remove } = run.mem.area, reads = [];
+    const during = async work => { reads.push(run.writer.getCommittedLibraryView()); await new Promise(done => setTimeout(done, 5)); await work(); reads.push(run.writer.getCommittedLibraryView()); await new Promise(done => setTimeout(done, 5)); };
+    run.mem.area.set = patch => during(() => set(patch)); run.mem.area.remove = keys => during(() => remove(keys));
+    await commit(run); await Promise.all(reads); run.mem.area.set = set; run.mem.area.remove = remove;
+    assertReplaced(run.mem.values, original, database, 'concurrent reads');
+    assert.equal((await run.writer.getCommittedLibraryView()).libraryHealth, undefined, 'no stale notice');
+  }
 });
 
 test('recovery transaction: unusable transaction records never establish a commit', async () => {
