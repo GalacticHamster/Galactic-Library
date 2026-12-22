@@ -27,6 +27,8 @@ export function companionMatch(value) {
       ...(evidence.ownershipBasis==='user-assumed-owned'?{ownershipBasis:evidence.ownershipBasis,
         observedOwnership:OWNERSHIP_STATES.includes(normalizeOwnership(evidence.observedOwnership))?normalizeOwnership(evidence.observedOwnership):'unknown'}:{}),
       ...(evidence.availability==='not-observed-in-last-full-scan'?{availability:evidence.availability}:{}),
+      // Structured identity basis: the requested Steam AppID equals this record's validated AppID.
+      ...(evidence.identityBasis==='steam-app-id'?{identityBasis:'steam-app-id'}:{}),
       ...(['humble','fanatical'].includes(provider)?{
         purchaseEvidence:evidence.purchaseEvidence==='confirmed'?'confirmed':'unknown',
         activationStatus:evidence.activationStatus==='not-applicable'?'not-applicable':'unknown',

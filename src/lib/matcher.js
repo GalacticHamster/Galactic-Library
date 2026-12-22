@@ -293,6 +293,13 @@ function* matchItemsSteps(items, requestedItems, context = {}, options={}) {
         .flatMap(({ conflicts }) => conflicts)
         .filter(c => DEGRADABLE_CONTRADICTIONS.has(c))
     )];
+    // Structured identity evidence for companions (review F6): set only when the
+    // requested Steam AppID equals this record's validated Steam AppID. Companions
+    // must not infer this from human-readable reason text.
+    if (query.mediaType === 'game' && evidence.steamAppId) for (const map of [exact, possible, partialMatches]) for (const [id, match] of map) {
+      const item = items[id];
+      if (item && identityEvidence(item).steamAppId === evidence.steamAppId) map.set(id, { ...match, evidence: { ...match.evidence, identityBasis: 'steam-app-id' } });
+    }
     const primaryMatchId = [...exact.keys()].find(id => owned(items[id])) ?? [...exact.keys()][0] ?? null;
     const primaryEntitlement = primaryMatchId ? effectiveEntitlementSummary(items[primaryMatchId], context) : null;
     results.push({requestId:request.requestId??null,owned:[...exact.keys()].some(id=>owned(items[id])),confidence:exact.size?1:0,
