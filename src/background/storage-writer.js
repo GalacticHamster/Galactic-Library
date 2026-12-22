@@ -142,8 +142,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (recoveryChecked || retiringObservation || recoveryTransactionActive) return;
     if (recoveryPending) return recoveryPending;
     recoveryPending = (async () => {
-      await reconcileRecoveryReplacement();
-      const saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null });
+      const read = () => committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null, [RECOVERY_KEY]: null, [RECOVERY_PENDING_KEY]: null, [RECOVERY_COMMIT_KEY]: null });
+      let saved = await read();
+      if (saved[RECOVERY_PENDING_KEY] || saved[RECOVERY_COMMIT_KEY] || saved[RECOVERY_KEY]?.phase === 'staged') { await reconcileRecoveryReplacement(); saved = await read(); }
       const value = saved[OBSERVATION_KEY];
       if (saved[OBSERVATION_HEAD_KEY] && ![1, 2].includes(saved[OBSERVATION_HEAD_KEY].format)) observationCorruption();
       if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !equalDatabaseData(saved[OBSERVATION_HEAD_KEY], OBSERVATION_REGISTRATION)) observationCorruption();
