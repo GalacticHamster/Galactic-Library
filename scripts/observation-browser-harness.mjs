@@ -3,7 +3,7 @@ import {spawn,execFileSync} from 'node:child_process';
 import {readFile,writeFile,mkdtemp,mkdir,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,join,dirname,sep} from 'node:path';
-import {createRelease,runtimeZip} from './release.mjs';
+import {createRelease,readRuntimeZip,runtimeZip} from './release.mjs';
 import {chromePipe,freePort,firefoxMarionette} from '../tests/native-protocol.mjs';
 import {instrumentObservationWorker} from '../tests/observation-native-fixture.mjs';
 
@@ -15,7 +15,8 @@ export async function openObservationBrowser({root=resolve('.'),firefox=false,fa
  const target=resolve(temporary),base=resolve(tmpdir());if(!target.startsWith(base+sep)||!target.slice(base.length+1).startsWith('gl-observation-fault-'))throw Error('Unsafe test cleanup');await rm(target,{recursive:true,force:true,maxRetries:20,retryDelay:100});
  };
  try{
- const release=await createRelease(root,undefined,firefox?'firefox':'chrome'),files=new Map(release.files),path='src/background/service-worker.js';if(faults){files.set(path,Buffer.from(instrumentObservationWorker(files.get(path).toString())));if(!firefox){const manifest=JSON.parse(files.get('manifest.json'));manifest.permissions=manifest.permissions.filter(p=>p!=='unlimitedStorage');files.set('manifest.json',Buffer.from(JSON.stringify(manifest)));}}
+ // GL_RUNTIME_PACKAGE runs an existing archive instead of the working tree.
+ const supplied=process.env.GL_RUNTIME_PACKAGE,release=supplied?{files:readRuntimeZip(await readFile(supplied))}:await createRelease(root,undefined,firefox?'firefox':'chrome'),files=new Map(release.files),path='src/background/service-worker.js';if(faults){files.set(path,Buffer.from(instrumentObservationWorker(files.get(path).toString())));if(!firefox){const manifest=JSON.parse(files.get('manifest.json'));manifest.permissions=manifest.permissions.filter(p=>p!=='unlimitedStorage');files.set('manifest.json',Buffer.from(JSON.stringify(manifest)));}}
  if(transformFiles)transformFiles(files);
  const profile=join(temporary,'profile');await mkdir(profile);let installed;
  if(firefox){

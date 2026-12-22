@@ -9,6 +9,7 @@
 // Usage: node scripts/check-recovery-ui-browser.mjs [--firefox] | --quota (Chrome: a real
 // storage quota failure during the valid GL 1.1.0 historical repair, finding 5; the
 // setup measures storage and verifies that the repair, not the setup, hit the quota)
+// GL_RUNTIME_PACKAGE runs an existing archive instead of the working tree.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openObservationBrowser } from './observation-browser-harness.mjs';
@@ -42,7 +43,19 @@ const backup = JSON.stringify(createBackup(library(['Synthetic restored game A',
 const canaries = [API_KEY, SECRET.secretHex, SECRET.secretId];
 const pass = message => console.log(`PASS ${browser}: ${message}`);
 
-const session = await openObservationBrowser({ firefox, faults: quota });
+// Fails removal of the recovery records at the browser's storage interface while a
+// session flag is set. The extension's own code is unchanged and runs as shipped.
+const failRecoveryRemoval = files => {
+  const path = 'src/background/service-worker.js';
+  files.set(path, Buffer.from(files.get(path).toString() + `
+;{let failing=false;const flag='syntheticFailRecoveryRemoval',recovery=key=>String(key).startsWith('galacticLibraryRecovery');
+chrome.storage.session.get(flag).then(value=>{failing=value[flag]===true;});
+chrome.storage.onChanged.addListener((changes,area)=>{if(area==='session'&&changes[flag])failing=changes[flag].newValue===true;});
+${firefox
+    ? "const remove=IDBObjectStore.prototype.delete;IDBObjectStore.prototype.delete=function(key){if(failing&&recovery(key))throw new DOMException('Synthetic disk failure.','UnknownError');return remove.call(this,key);};"
+    : "const local=chrome.storage.local,remove=local.remove.bind(local);local.remove=keys=>failing&&[keys].flat().some(recovery)?Promise.reject(Error('Synthetic disk failure.')):remove(keys);"}}`));
+};
+const session = await openObservationBrowser({ firefox, faults: quota, transformFiles: quota ? null : failRecoveryRemoval });
 const { evaluate, rawEvaluate, restart } = session;
 // The extension page loads after the target opens.
 for (let n = 0; n < 200 && !(await rawEvaluate(`return typeof chrome!=='undefined'&&typeof chrome.runtime?.getURL==='function'&&document.readyState==='complete'`).catch(() => false)); n++) await new Promise(done => setTimeout(done, 100));
@@ -159,7 +172,27 @@ try { scenario: {
   const held = { format: 2, transactionId: uuid(9), phase: 'complete', observations: seeded.galacticLibraryObservations };
   await evaluate(`await faultArea.set(${JSON.stringify({ ...kept, galacticLibraryRecoveryReplacement: held, galacticLibraryRecoveryPending: { ...held, transactionId: uuid(10), phase: 'pending' }, galacticLibraryRecoveryCommit: { transactionId: uuid(10) } })});return true;`);
   assert(canaries.every(canary => JSON.stringify(held).includes(canary)), 'precondition: the quarantine holds the secrets');
-  await evaluate(`window.confirm=()=>true;document.querySelector('#clear').click();return true;`);
+  // The library is removed, but the browser then refuses to remove the recovery
+  // records: the failure is reported, survives a reload and can be retried.
+  const status = () => evaluate(`return document.querySelector('#backup-status').textContent;`);
+  const recoveryKeys = ['galacticLibraryRecoveryReplacement', 'galacticLibraryRecoveryPending', 'galacticLibraryRecoveryCommit'];
+  const shownTitles = () => evaluate(`const S2=await import('./src/lib/storage.js');return {items:Object.keys((await S2.getDatabase()).providerItems).length,shown:/Synthetic restored game/.test(document.body.innerText),loadError:!document.querySelector('#library-load-status').hidden};`);
+  assert.equal((await shownTitles()).items, 2, 'precondition: the library has titles');
+  await evaluate(`await chrome.storage.session.set({syntheticFailRecoveryRemoval:true});await new Promise(done=>setTimeout(done,300));window.confirm=()=>true;document.querySelector('#clear').click();return true;`);
+  await wait(`return /Choose Clear library again to finish/.test(document.querySelector('#backup-status').textContent)`, 'partial clear failure');
+  const partialStatus = await status();
+  assert.match(partialStatus, /Your library was cleared, but data set aside by an earlier recovery could not be removed from this browser\. Choose Clear library again to finish\./);
+  assert(!/Local library cleared/.test(partialStatus), 'a partial clear must not report success');
+  assert.deepEqual(await shownTitles(), { items: 0, shown: false, loadError: false }, 'the page shows the cleared library');
+  assert.equal(await evaluate(`return !document.querySelector('#clear').disabled;`), true, 'Clear library can be chosen again');
+  const partial = await evaluate('return faultArea.get(null);');
+  assert.equal(partial.galacticLibraryDatabase, undefined); assert.equal(partial.googleBooksApiKey, undefined);
+  assert(recoveryKeys.every(key => partial[key] !== undefined), 'the records that could not be removed are still stored');
+  pass('a Clear library that cannot remove recovery data says so, shows the cleared library and offers a retry');
+  await openOptions();
+  assert.deepEqual(await shownTitles(), { items: 0, shown: false, loadError: false });
+  pass('after a page reload the library is still cleared and opens without an error');
+  await evaluate(`await chrome.storage.session.remove('syntheticFailRecoveryRemoval');await new Promise(done=>setTimeout(done,300));window.confirm=()=>true;document.querySelector('#clear').click();return true;`);
   await wait(`return /Local library cleared/.test(document.querySelector('#backup-status').textContent)`, 'clear completion');
   await restart(); await openOptions();
   const cleared = await evaluate('return faultArea.get(null);'), clearedText = JSON.stringify(cleared);
