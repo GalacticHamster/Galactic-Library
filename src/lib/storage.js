@@ -30,7 +30,7 @@ export const compactStorage = createStorageClient(sendRuntimeMessage, { response
 export const {
   getDatabase, getLibraryRevisionDigest,
   beginChunkedRead, readChunkedSlice, closeChunkedRead,
-  beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
+  beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement,
   restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
   getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled,
   saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder,

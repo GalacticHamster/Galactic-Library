@@ -71,6 +71,7 @@ import { commitCompleteness, planRetirement } from '../lib/retirement-policy.js'
  */
 export function createStorageWriter(storageArea, ready = Promise.resolve(), { cacheRefreshPreflight = false, cacheQuerySnapshots = false, diagnostics = null, certificateArea = null, importSessionArea = null, observationCompletions = false, onPurchaseSyncInvalidated = () => { } } = {}) {
   const PROFILE_HINTS = 'galacticLibraryProviderProfileHints';
+  const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement';
   const profileHints = database => Object.fromEntries(['kobo'].map(provider => {
     const profiles = Object.values(database.providerProfiles).filter(p => p.provider === provider), profile = database.providerProfiles[database.providers[provider]?.activeProfileId];
     return [provider, profile ? { profileId: profile.profileId, nickname: profile.nickname, count: profiles.length } : null];
@@ -133,7 +134,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (recoveryChecked || retiringObservation) return;
     if (recoveryPending) return recoveryPending;
     recoveryPending = (async () => {
-      const saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null }), value = saved[OBSERVATION_KEY];
+      let saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null, [RECOVERY_KEY]: null });
+      if (saved[RECOVERY_KEY]?.phase === 'staged') { await resolveRecoveryReplacement(saved[RECOVERY_KEY]); saved = await committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null }); }
+      const value = saved[OBSERVATION_KEY];
       if (saved[OBSERVATION_HEAD_KEY] && ![1, 2].includes(saved[OBSERVATION_HEAD_KEY].format)) observationCorruption();
       if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !equalDatabaseData(saved[OBSERVATION_HEAD_KEY], OBSERVATION_REGISTRATION)) observationCorruption();
       if (saved[OBSERVATION_HEAD_KEY]?.format === 2 && !isObservationTransaction(value)) observationCorruption();
@@ -1246,6 +1249,88 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       session.validated = { database, preferences, exportedAt }; session.expiresAt = Date.now() + RESTORE_SESSION_TTL_MS;
       return { valid: true, itemCount: Object.keys(database.providerItems).length, profileCount: Object.keys(database.providerProfiles).length, canonicalCount: Object.keys(database.canonicalItems).length, exportedAt };
     } catch (error) { restoreSessions.delete(restoreToken); throw error; }
+  }
+  // Recovery replacement (independent review finding 2). Ordinary restore keeps
+  // every safeguard and is refused while saved observation data cannot be
+  // verified, because the journaled writer will not build on that data. This
+  // explicitly confirmed path replaces such a library with an independently
+  // validated backup. It is not a general validation bypass: it is available only
+  // while that condition is present, needs the user's confirmation, and refuses if
+  // the damaged state changed after it was reviewed. The damaged supporting data
+  // is set aside (quarantined) before anything is replaced and kept afterwards;
+  // the original catalog is untouched until the replacement commits.
+  const RECOVERY_SOURCE_KEYS = [DATABASE_STORAGE_KEY, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, 'galacticLibraryProviderScans'];
+  const canonicalJson = value => value === undefined ? 'null' : value === null || typeof value !== 'object' ? JSON.stringify(value) : Array.isArray(value) ? `[${value.map(canonicalJson).join(',')}]` : `{${Object.keys(value).sort().filter(key => value[key] !== undefined).map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  async function sha256(text) { const bytes = await crypto.subtle.digest('SHA-256', utf8Encoder.encode(text)); return Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join(''); }
+  async function recoverySourceState() {
+    const stored = await committedArea.get(Object.fromEntries(RECOVERY_SOURCE_KEYS.map(key => [key, null])));
+    return { stored, digest: await sha256(canonicalJson(stored)) };
+  }
+  // Present only while saved observation data cannot be verified.
+  async function recoveryCondition() {
+    try { await recoverObservations(); await readDatabase(false); return null; }
+    catch (error) {
+      if (isObservationFault(error)) return 'observations-unverified';
+      // A repair blocked only by storage needs no replacement: ordinary restore works once storage does.
+      if (error?.code === REPAIR_UNCOMMITTED) return null;
+      throw error;
+    }
+  }
+  async function getRecoveryReplacementState() {
+    const condition = await recoveryCondition();
+    if (!condition) return { eligible: false };
+    return { eligible: true, condition, sourceDigest: (await recoverySourceState()).digest };
+  }
+  async function resolveRecoveryReplacement(record = null) {
+    record ??= (await committedArea.get({ [RECOVERY_KEY]: null }))[RECOVERY_KEY];
+    if (record?.phase !== 'staged') return;
+    const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY], digest = raw ? await providerCheckDigest(raw) : null;
+    if (digest === record.targetDigest) {
+      // The replacement catalog committed: finish retiring the quarantined data.
+      await committedArea.remove([OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY]);
+      await committedArea.set({ [RECOVERY_KEY]: { ...record, phase: 'complete', completedAt: new Date().toISOString() } });
+      activeEnvelope = null; observationVersions.clear(); invalidateObservationSnapshot(); invalidateQuerySnapshot(raw, 'recovery-replacement');
+      diagnostics?.event('recovery_replacement', { reason: 'completed-after-interruption' });
+    } else if (digest === record.previousDatabaseDigest) {
+      // Interrupted before the catalog changed: the original state is intact.
+      await committedArea.remove([RECOVERY_KEY]);
+      diagnostics?.event('recovery_replacement', { reason: 'rolled-back-after-interruption' });
+    }
+  }
+  async function commitRecoveryReplacement(restoreToken, options = {}) {
+    if (options?.confirmed !== true) throw Error('Confirm that this backup should replace your library.');
+    const session = activeRestoreSession(restoreToken, activeSenderContext);
+    if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
+    if (!await recoveryCondition()) throw Error('Your library no longer needs recovery. Use Restore backup instead.');
+    const source = await recoverySourceState();
+    if (typeof options.expectedSourceDigest !== 'string' || source.digest !== options.expectedSourceDigest) throw Error('Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.');
+    const restored = structuredClone(session.validated.database), preferences = session.validated.preferences;
+    const retirement = await GalacticPurchaseSync.restorationPatch(storageArea, Object.fromEntries(['humble', 'fanatical'].map(p => [p, Object.values(restored.providerProfiles).filter(a => a.provider === p).map(a => a.profileId)])));
+    for (const provider of Object.keys(restored.providers)) cancelProfileAttempt(restored, provider); for (const state of Object.values(restored.providers)) if (state.syncHealth?.status === 'running') state.syncHealth = validateSyncHealth({ ...state.syncHealth, status: 'cancelled', finishedAt: new Date().toISOString(), retryable: true });
+    if (Object.values(restored.providerProfiles).some(p => CONSOLE_BINDING_PROVIDERS.includes(p.provider) && typeof p.sourceAccountFingerprint === 'string')) await migrateConsoleFingerprints(restored.providerProfiles, await installSecretForWrite());
+    for (const [, state] of Object.entries(restored.providers)) { const profile = restored.providerProfiles[state.activeProfileId]; if (profile) { profile.state = { ...state }; delete profile.state.activeProfileId; } }
+    const validated = await validateForWriter(restored), targetDigest = await providerCheckDigest(validated);
+    const previous = source.stored[DATABASE_STORAGE_KEY], previousDatabaseDigest = previous ? await providerCheckDigest(previous) : null;
+    // 1. Set the damaged supporting data aside. Nothing has been replaced yet.
+    const record = { format: 1, phase: 'staged', createdAt: new Date().toISOString(), sourceDigest: source.digest, previousDatabaseDigest, targetDigest, observations: source.stored[OBSERVATION_KEY], observationHead: source.stored[OBSERVATION_HEAD_KEY], providerChecks: source.stored[PROVIDER_CHECKS_KEY], providerScans: source.stored.galacticLibraryProviderScans };
+    try { await committedArea.set({ [RECOVERY_KEY]: record }); }
+    catch (error) { throw Error('Galactic Library could not set the unverified data aside, so nothing was replaced. Free some browser storage or export recovery data, then try again. ' + error.message); }
+    // 2. Replace the catalog with the validated backup in one write.
+    const updates = { ...retirement.patch, [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), galacticLibraryProviderScans: {}, [FEED_UPLOAD_KEY]: {}, [NOTIFICATIONS]: { enabled: false, lastNotifiedDay: '' }, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {} };
+    if (preferences !== undefined) updates[UI_PREFERENCES_KEY] = validateUiPreferences({ ...await getUiPreferences(), ...preferences });
+    await certificates.clear();
+    try { await committedArea.set(updates); }
+    catch (error) {
+      try { await resolveRecoveryReplacement(); } catch {/* Startup resolves it from the catalog digest. */ }
+      throw Error('The replacement could not be saved; your library was not changed. ' + error.message);
+    }
+    // 3. Retire the quarantined data from active use, then mark the record complete.
+    retiringObservation = null; activeEnvelope = null; observationVersions.clear();
+    try { await resolveRecoveryReplacement(); } catch {/* The next start finishes from the committed catalog. */ }
+    recoveryChecked = false; invalidateObservationSnapshot(); leaveProvisional(); publishQuerySnapshot(validated);
+    restoreSessions.delete(restoreToken);
+    Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
+    return { restored: true, recovered: true, itemCount: Object.keys(validated.providerItems).length, profileCount: Object.keys(validated.providerProfiles).length, canonicalCount: Object.keys(validated.canonicalItems).length };
   }
   async function commitBackupRestore(restoreToken, options = {}) {
     const session = activeRestoreSession(restoreToken, activeSenderContext);
@@ -2833,6 +2918,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     getLibraryRevisionDigest,
     beginChunkedRead, readChunkedSlice, closeChunkedRead,
     beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
+    getRecoveryReplacementState, commitRecoveryReplacement,
     saveOwnershipPolicy,
     migrateConsoleAccountBindings,
     beginCompanionFeed, appendCompanionFeed, commitCompanionFeed, removeCompanionFeed,
@@ -2861,7 +2947,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     pendingScanCompletion = null;
     pendingAdmission = null;
     pendingIdentityCatalog = null;
-    try { if (STORAGE_OPERATION_MATRIX[operation]?.mode === 'read') await readableRecovery(); else await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
+    try { if (STORAGE_OPERATION_MATRIX[operation]?.mode === 'read' || operation === 'commitRecoveryReplacement') await readableRecovery(); else await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
   }
 
   function execute(operation, args = [], timing = null, options = {}) {
@@ -2869,7 +2955,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       return Promise.reject(new Error('Unsupported Galactic Library storage operation.'));
     }
     // Cross-page admission guard; persistence transactions/order are unchanged.
-    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore';
+    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore' || operation === 'commitRecoveryReplacement';
     if (replacementPending && (replacement || operation === 'removeProviderProfile')) return Promise.reject(Error('A library replacement is already in progress. Wait for it to finish.'));
     // Capture the request at admission, before callers can mutate it.
     let values;

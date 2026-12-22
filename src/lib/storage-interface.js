@@ -65,7 +65,7 @@ export class StorageInterfaceError extends Error {
 }
 
 /**
- * Complete classification of all 98 STORAGE_OPERATIONS into logical storage
+ * Complete classification of all 100 STORAGE_OPERATIONS into logical storage
  * responsibilities versus transport/staging, auxiliary settings, and
  * workflow orchestration.
  */
@@ -79,12 +79,14 @@ export const STORAGE_OPERATION_MATRIX = Object.freeze({
   closeChunkedRead: Object.freeze({ category: 'staging-ipc', stores: ['syncStaging'], mode: 'write' }),
   getProviderProfiles: Object.freeze({ category: 'logical-store', stores: ['accounts'], mode: 'read' }),
 
-  // Backup restore & clear (7)
+  // Backup restore, recovery replacement & clear (9)
   beginBackupRestore: Object.freeze({ category: 'staging-ipc', stores: ['syncStaging'], mode: 'write' }),
   appendBackupRestoreChunk: Object.freeze({ category: 'staging-ipc', stores: ['syncStaging'], mode: 'write' }),
   validateBackupRestore: Object.freeze({ category: 'staging-ipc', stores: ['syncStaging'], mode: 'read' }),
   commitBackupRestore: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
   abortBackupRestore: Object.freeze({ category: 'staging-ipc', stores: ['syncStaging'], mode: 'write' }),
+  getRecoveryReplacementState: Object.freeze({ category: 'logical-store', stores: ['meta'], mode: 'read' }),
+  commitRecoveryReplacement: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
   restoreDatabase: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
   clearDatabase: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
 

@@ -52,7 +52,7 @@ import {saveOwnershipReview,removeOwnershipReview,saveOwnershipCorrections,impor
 import {createEnrichmentWorkbench} from './enrichment-workbench.js';
 import {bookReviewCounts,receiptReviewCounts} from './review-status.js';
 import {applyReviewedEnrichments,dismissEnrichmentReviews,undoEnrichmentSelections} from '../lib/storage.js';
-import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
+import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
 import { DATABASE_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY } from '../lib/constants.js';
 import {OBSERVATION_KEY,OBSERVATION_HEAD_KEY} from '../lib/observation-overlays.js';
 import { findDuplicateCandidates } from '../lib/duplicate-review.js';
@@ -952,11 +952,19 @@ async function refreshView(context,diagnosticLookupId = null) {
 function showLibraryHealth(health){
   const notice=document.querySelector('#library-health-notice');if(!notice)return;
   notice.hidden=!health;
-  notice.textContent=!health?'':health.kind==='repair-pending'
-    ?'Your library is shown as it was last saved. A one-time update could not be completed safely, so changes are paused; browsing, searching and backups still work. Nothing was removed.'
-    :'Your library is shown as it was last fully saved. Some saved scan details could not be verified, so imports and other changes are paused to protect them; browsing, searching and backups still work. Nothing was removed.';
+  notice.textContent=!health?'':health.kind==='repair-pending'&&health.reason==='storage'
+    ?'Your library is shown as it was last saved. Galactic Library could not save a one-time update, usually because browser storage is full or unavailable, so changes are paused. Browsing, searching, matching and Export backup still work, and nothing was removed. Free some browser storage or restart the browser; the update is retried automatically.'
+    :health.kind==='repair-pending'
+    ?'Your library is shown as it was last saved. A one-time update could not be completed safely because some saved scan details could not be verified, so changes are paused. Browsing, searching, matching and Export backup still work, and nothing was removed. To resume changes, use Restore backup with a recent backup.'
+    :'Your library is shown as it was last fully saved. Some saved scan details could not be verified, so imports and other changes are paused to protect them. Browsing, searching, matching and Export backup still work, and nothing was removed. To resume changes, use Restore backup with a recent backup.';
+  document.querySelector('#export-recovery-data')?.toggleAttribute('hidden',!health);
 }
-document.querySelector('#export-raw-library')?.addEventListener('click',()=>exportRawLibraryData(libraryStorageArea(chrome,globalThis.indexedDB)).catch(error=>{document.querySelector('#library-load-status span').textContent='Could not export saved data: '+error.message;}));
+// Recovery data is an as-stored copy for investigation, not a backup.
+const exportRecoveryData=()=>exportRawLibraryData(libraryStorageArea(chrome,globalThis.indexedDB));
+for(const button of document.querySelectorAll('#export-raw-library,#export-recovery-data'))button.addEventListener('click',()=>{
+  const status=button.id==='export-raw-library'?document.querySelector('#library-load-status span'):backupStatus;
+  exportRecoveryData().then(()=>{status.textContent='Recovery data download handed to your browser. It is not a backup and cannot be restored; keep it private.';},error=>{status.textContent='Could not export recovery data: '+error.message;});
+});
 const libraryLoader=createLibraryLoader({panel:document.querySelector('#library-load-status'),message:document.querySelector('#library-load-status span'),retry:document.querySelector('#retry-library-load'),rawExport:document.querySelector('#export-raw-library'),content:document.querySelector('#library-section'),load:refreshView});
 const refresh=(...args)=>libraryLoader.refresh(...args);
 
@@ -970,7 +978,7 @@ document.querySelector('label[for="import"]').addEventListener('keydown',event=>
 
 document.querySelector('#backup-scope-help').textContent=BACKUP_SCOPE_HELP+' '+RESTORE_LOCAL_HELP;
 document.querySelector('#clear-library-help').textContent=CLEAR_LIBRARY_HELP;
-const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>libraryLoader.reload(),exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
+const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,recoveryState:getRecoveryReplacementState,commitRecovery:commitRecoveryReplacement,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},exportRecovery:exportRecoveryData,parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>libraryLoader.reload(),exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
 
 const clearOperation=createOperation({id:'library-clear',name:'Clearing local library...',status:backupStatus,controls:[document.querySelector('#clear'),document.querySelector('#import'),document.querySelector('#export')]});
 document.querySelector('#clear').addEventListener('click', async () => {

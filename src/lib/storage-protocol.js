@@ -15,6 +15,8 @@ export const STORAGE_OPERATIONS = Object.freeze([
   'validateBackupRestore',
   'commitBackupRestore',
   'abortBackupRestore',
+  'getRecoveryReplacementState',
+  'commitRecoveryReplacement',
   'saveOwnershipPolicy',
   'migrateConsoleAccountBindings',
   'beginCompanionFeed',

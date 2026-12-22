@@ -3,6 +3,7 @@ import {createOperation} from './operation-feedback.js';
 
 export const BACKUP_SCOPE_HELP='Backups contain library records, saved accounts, reviews and supported comic coverage preferences when present. API keys, companion pairing, automatic purchase-sync permission, diagnostics settings, appearance and other browser-only preferences are not included.';
 export const RESTORE_LOCAL_HELP='Existing API keys, companion pairing and browser preferences are not replaced by the backup. Live purchase-sync relationships are reset and rechecked. Previously verified accounts can reconnect automatically when their saved identities still match. Automatic-sharing preferences stay unchanged; turn sharing off first if you do not want companions to update the restored library.';
+export const RECOVERY_REPLACE_HELP='Some saved scan details in this browser could not be verified, so the usual restore is paused to protect them. Replacing your library with this backup replaces the library saved in this browser and sets those unverified details aside: they are kept in this browser but no longer used. It does not merge libraries, and changes made after this backup may be lost. If you might need the current data, export recovery data first.';
 export const CLEAR_LIBRARY_HELP='Clear saved libraries, account labels, reviews, API keys, companion links and local update settings in this browser. Appearance and automatic-sharing preferences stay unchanged. Turn automatic sharing off first if you do not want installed companions to restore their saved purchases. Purchases at your stores are unaffected. A library backup does not include API keys, companion links or browser-only settings.';
 export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CLEAR_LIBRARY_HELP+' Export a library backup first if you need to recover your library records.';
 
@@ -73,7 +74,7 @@ async function streamFileChunks(file, maxBytes, onChunk, isCancelled) {
 }
 
 // Page-local state; full validation and authoritative stale confirmation remain.
-export function bindBackupRestore({input,status,parse,read,restore,chunkedRestore=null,refresh,exportCurrent,canLeave=()=>true,prompt=createConfirmation,paint,criticalControls=[]}){
+export function bindBackupRestore({input,status,parse,read,restore,chunkedRestore=null,refresh,exportCurrent,exportRecovery=null,canLeave=()=>true,prompt=createConfirmation,paint,criticalControls=[]}){
   let generation=0,pending=null,saving=false,processingFile=null,processing=null,criticalBaseline=null,activeRestoreToken=null;
   const unlock=()=>{for(const [control,disabled]of criticalBaseline??[])control.disabled=disabled;criticalBaseline=null;};
   const abortStaged=()=>{if(activeRestoreToken&&chunkedRestore?.abort){const token=activeRestoreToken;activeRestoreToken=null;chunkedRestore.abort(token).catch(()=>{});}};
@@ -105,22 +106,31 @@ export function bindBackupRestore({input,status,parse,read,restore,chunkedRestor
           phase = 'validation'; await context.phase('Validating backup...'); if (!current()) { abortStaged(); return { cancelled: true }; }
           await chunkedRestore.validate(restoreToken);
           phase = 'comparison'; await context.phase('Checking your current library before confirmation...'); if (!current()) { abortStaged(); return { cancelled: true }; }
-          const before = (await chunkedRestore.getDigest()).digest; if (!current()) { abortStaged(); return { cancelled: true }; }
+          // A library whose saved scan details cannot be verified uses the confirmed
+          // recovery replacement; every other library uses the ordinary restore.
+          const recovery = chunkedRestore.recoveryState ? await chunkedRestore.recoveryState() : null; if (!current()) { abortStaged(); return { cancelled: true }; }
+          const recovering = recovery?.eligible === true && typeof chunkedRestore.commitRecovery === 'function';
+          const revision = async () => recovering ? (await chunkedRestore.recoveryState()).sourceDigest : (await chunkedRestore.getDigest()).digest;
+          const before = await revision(); if (!current()) { abortStaged(); return { cancelled: true }; }
           if (!canLeave()) { abortStaged(); return { cancelled: true, message: 'Restoration cancelled. Your library was not changed.' }; }
           context.update('Backup checked. Confirm whether to replace your current library.');
-          const decision = prompt({ title: 'Replace library from backup?', message: 'Restoration replaces the library saved in this browser. It does not merge libraries. Changes made after this backup may be lost. ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until restoration finishes.', confirmLabel: 'Replace library', extraLabel: 'Export current backup', extraAction: exportCurrent }); pending = decision;
+          const decision = recovering
+            ? prompt({ title: 'Replace library to recover it?', message: RECOVERY_REPLACE_HELP + ' ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until it finishes.', confirmLabel: 'Replace library', ...(exportRecovery ? { extraLabel: 'Export recovery data', extraAction: exportRecovery } : {}) })
+            : prompt({ title: 'Replace library from backup?', message: 'Restoration replaces the library saved in this browser. It does not merge libraries. Changes made after this backup may be lost. ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until restoration finishes.', confirmLabel: 'Replace library', extraLabel: 'Export current backup', extraAction: exportCurrent }); pending = decision;
           const accepted = await decision.result; if (pending === decision) pending = null;
           if (!current()) { abortStaged(); return { cancelled: true }; }
           if (!accepted) { abortStaged(); return { cancelled: true, message: 'Restoration cancelled. Your library was not changed.' }; }
           await context.phase('Checking that your library has not changed...'); if (!current()) { abortStaged(); return { cancelled: true }; }
-          const now = (await chunkedRestore.getDigest()).digest; if (!current()) { abortStaged(); return { cancelled: true }; }
+          const now = await revision(); if (!current()) { abortStaged(); return { cancelled: true }; }
           if (now !== before) { abortStaged(); return { cancelled: true, message: 'Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.' }; }
           saving = true; phase = 'persistence';
           await context.phase('Restoring library... Keep this page open until it finishes.');
           activeRestoreToken = null;
-          await chunkedRestore.commit(restoreToken, { expectedDigest: before }); committed = true;
+          if (recovering) await chunkedRestore.commitRecovery(restoreToken, { expectedSourceDigest: before, confirmed: true });
+          else await chunkedRestore.commit(restoreToken, { expectedDigest: before });
+          committed = true;
           await context.phase('Reloading restored library...');
-          await refresh(); return { message: 'Backup restored.' };
+          await refresh(); return { message: recovering ? 'Library replaced from the backup. The scan details that could not be verified were set aside and kept in this browser.' : 'Backup restored.' };
         }
         const text=await file.text();if(!current())return {cancelled:true};
         phase='validation';await context.phase('Validating backup...');if(!current())return {cancelled:true};
