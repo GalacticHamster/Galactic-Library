@@ -17,18 +17,21 @@ const FIELDS = {
   nintendo:['cardId','applicationId','accessBasis','productKind','lendingExpiresAt','isHidden','isLending','isPartialLending','hasApplication','hasAddOnContents','hasReleasedApplication','hasReleasedAddOnContents','hasReleasedUpgrade']
 };
 const COMMON = ['acquisitionMethod','source','authors','contributors','developers','directors','narrators','translators','abridgement','containsIssues','series','isbn','isbns','asin','workId','publisher','language','edition','volume','issue','unitType','run','seriesYear','publicationDate','format','collects','contentsStatement','detailUrl','imageUrl'];
+/** Every provider metadata field name, for projections that must recognize them. */
+export const METADATA_FIELDS = Object.freeze([...new Set([...COMMON, ...Object.values(FIELDS).flat(), 'enrichment'])]);
 const LISTS = new Set(['authors','developers','directors','narrators','translators','series','collections','drm','formats','genres']);
 const LIMITS = {language:80,run:100,seriesYear:100,volume:80,issue:80,unitType:20,abridgement:40,containsIssues:200,asin:32,source:100,collects:10000,contentsStatement:10000,steamAppId:16,epicNamespace:128,purchaseId:256,bundleId:256,parentProviderItemId:500};
 
-export function validateEnrichment(kind, value) {
-  object(value, 'Enrichment');
-  const fields = {
+export const ENRICHMENT_FIELDS = Object.freeze({
     openLibrary:['source','workKey','sourceUrl','title','authors','publishers','approved','matchBasis','subjects','firstPublishYear','isbn','editionKeys','appliedAt'],
     googleBooks:['source','volumeId','sourceUrl','title','subtitle','authors','categories','isbn','publisher','publishedDate','pageCount','language','appliedAt','approved','matchBasis'],
     googleBooksGenreHint:['source','confidence','candidateVolumeId','candidateTitle','sourceUrl','categories','appliedAt'],
     kindleProductComicContents:['source','sourceUrl','statement','manifest','availability','parseStatus','parseOutcome','parserVersion','extractorVersion','filterVersion','quality','qualityReason','descriptionMayBeIncomplete','parseBinding','parseInput','failureCode','checkedAt','categoryPaths','categoriesCheckedAt','productDetailsEvidence'],
     localMetadata:['source','sourceId','sourceUrl','fileName','editionKey','workKey','title','authors','contributors','isbn','publisher','series','volume','issue','unitType','run','edition','language','format','categories','publishedDate','pageCount','statement','approved','matchBasis','retrievedAt']
-  }[kind];
+});
+export function validateEnrichment(kind, value) {
+  object(value, 'Enrichment');
+  const fields = Object.hasOwn(ENRICHMENT_FIELDS, kind) ? ENRICHMENT_FIELDS[kind] : null;
   if (!fields) throw new Error('Unsupported enrichment source.');
   const result = {};
   for (const key of [...fields,'selectionRef','retrievedAt','approved','matchBasis']) {

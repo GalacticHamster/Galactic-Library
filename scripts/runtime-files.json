@@ -46,6 +46,7 @@
   "src/lib/account-binding.js",
   "src/lib/retirement-policy.js",
   "src/ui/raw-library-export.js",
+  "src/lib/recovery-artifact.js",
   "src/lib/recovery-projection.js",
   "src/lib/comic-coverage.js",
   "src/lib/comic-series-merges.js",

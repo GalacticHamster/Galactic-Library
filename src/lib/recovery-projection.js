@@ -34,7 +34,8 @@ export function sensitiveValues(...sources) {
 }
 
 export function privacySanitizer(secrets) {
-  const leaks = text => secrets.some(secret => text.includes(secret));
+  const needles = secrets.map(secret => secret.toLowerCase());
+  const leaks = value => { if (!needles.length) return false; const text = value.toLowerCase(); return needles.some(secret => text.includes(secret)); };
   const clean = (value, depth = 0) => {
     if (typeof value === 'string') return leaks(value) ? REMOVED : value;
     if (!value || typeof value !== 'object') return value;
