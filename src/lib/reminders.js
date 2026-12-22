@@ -24,6 +24,9 @@ export function fanaticalKeyOrigins(item,database){
 export function libraryReminders(database,now=Date.now(),includeHidden=false){
   const reminders=[];
   for(const item of Object.values(database.providerItems)){
+    // A reminder is identified by its record. Without a committed identity
+    // (committed-identity.js) there is nothing durable to refer to.
+    if(!item.recordRef)continue;
     const metadata=item.metadata??{},review=database.ownershipReviews?.[item.recordRef],effective=effectiveOwnershipRecord(item,database,now,{ignoreOverride:true});
     const key=metadata.entitlement==='third-party-key'||item.provider==='fanatical'&&['game','software'].includes(item.mediaType);
     const add=(kind,dueAt=null,managed=null)=>{

@@ -24,6 +24,7 @@
   "src/background/storage-access.js",
   "src/background/storage-messages.js",
   "src/background/storage-writer.js",
+  "src/lib/committed-identity.js",
   "src/lib/committed-snapshot.js",
   "src/lib/companion-entitlements.js",
   "src/lib/companion-identities.js",

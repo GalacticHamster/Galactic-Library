@@ -61,6 +61,7 @@ import { validateSyncHealth, snapshotDifferences, SYNC_FAILURE_CODES, providerSc
 import { PROVIDER_CHECKS_KEY, providerCheckDigest, validProviderChecks, providerCheckPatch, providerCheckBaseline, applyProviderChecks } from '../lib/provider-scan-checks.js';
 import { deriveStoredEntitlement } from '../lib/entitlement.js';
 import { commitCompleteness, planRetirement } from '../lib/retirement-policy.js';
+import { registerProvisionalView, isProvisionalView, uncommittedIdentities, namesOnlyCommittedIdentities } from '../lib/committed-identity.js';
 
 /**
  * Instantiate once in the service worker. Mutations and ordinary storage
@@ -94,6 +95,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     // Advisory metadata writes still share the single mutation queue.
     const result = tail.then(async () => {
       await ready;
+      if (currentProvisional() || isProvisionalView(database)) return; // its profile IDs may never be committed
       const hints = profileHints(database), previous = (await committedArea.get({ [PROFILE_HINTS]: {} }))[PROFILE_HINTS];
       if (equalDatabaseData(hints, previous) || cacheQuerySnapshots && querySnapshot !== database) return;
       await storageArea.set({ [PROFILE_HINTS]: hints });
@@ -510,22 +512,13 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   // failure) leaves one read-only provisional view of the last committed catalog.
   // It is never published, certified, written or used as a write base. Identities
   // that exist only in this view (synthesized by the uncommitted repair) are
-  // recorded so that no outward surface presents them as durable references.
+  // recorded; outward consumers read it through committed-identity.js.
   const PROVISIONAL_RETRY_MS = 30 * 1000;
   let provisional = null;
-  const provisionalIdentities = new WeakMap(), provisionalRaw = new WeakMap();
-  function uncommittedIdentitySets(raw, view) {
-    const records = new Set(Object.values(raw?.providerItems ?? {}).map(item => item?.recordRef).filter(Boolean));
-    const canonical = new Set(Object.keys(raw?.canonicalItems ?? {})), profiles = new Set(Object.keys(raw?.providerProfiles ?? {}));
-    return Object.freeze({
-      records: new Set(Object.values(view.providerItems).map(item => item.recordRef).filter(ref => !records.has(ref))),
-      canonical: new Set(Object.keys(view.canonicalItems).filter(id => !canonical.has(id))),
-      profiles: new Set(Object.keys(view.providerProfiles).filter(id => !profiles.has(id))),
-    });
-  }
+  const provisionalRaw = new WeakMap();
   function enterProvisional(raw, view, reason) {
     const frozen = freezeQuerySnapshot(view);
-    provisionalIdentities.set(frozen, uncommittedIdentitySets(raw, frozen)); provisionalRaw.set(frozen, raw);
+    registerProvisionalView(frozen, raw); provisionalRaw.set(frozen, raw);
     provisional = { epoch: querySnapshotEpoch, view: frozen, at: Date.now() };
     libraryFault = { kind: 'repair-pending', reason };
     return frozen;
@@ -536,13 +529,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     return provisional.view;
   }
   function leaveProvisional() { provisional = null; libraryFault = null; }
-  /** Identities in a provisional view that were never committed, or null. */
-  function uncommittedIdentities(view) { return provisionalIdentities.get(view) ?? null; }
   async function getQueryDatabase(options = {}) {
     if (retiringObservation?.view) return retiringObservation.view;
     for (; ;) {
       const epoch = observationEpoch, base = await getRawQueryDatabase(options), catalogEpoch = querySnapshotEpoch;
-      if (provisionalIdentities.has(base)) return base;
+      if (isProvisionalView(base)) return base;
       let observations;
       try { observations = await readObservations(base); }
       catch (error) { if (!isObservationFault(error)) throw error; if (epoch !== observationEpoch || catalogEpoch !== querySnapshotEpoch) continue; if (libraryFault?.kind !== 'repair-pending') libraryFault = { kind: 'observations-unverified' }; return base; }
@@ -1451,7 +1442,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function backupPayload() {
     const database = await readableDatabase(), preferences = await getUiPreferences();
     const excluded = libraryFault ? ['unverified-or-uncommitted-supporting-data'] : [];
-    if (provisionalIdentities.has(database)) return createCommittedCatalogBackup(provisionalRaw.get(database), preferences, excluded);
+    if (isProvisionalView(database)) return createCommittedCatalogBackup(provisionalRaw.get(database), preferences, excluded);
     const backup = createBackup(database, preferences);
     return libraryFault ? { ...backup, scope: 'committed-catalog', excluded } : backup;
   }
@@ -2863,8 +2854,20 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const merges = { ...current.comicCoverageMerges }; delete merges[id];
     const next = validateUiPreferences({ ...current, comicCoverageMerges: merges }); await storageArea.set({ [UI_PREFERENCES_KEY]: next }); return next;
   }
+  // Saved filters name an account by profile ID and a position by record
+  // reference. This write does not touch the catalog, so it also succeeds while
+  // a repair is uncommitted: keep only identities the stored catalog contains.
+  async function withoutUncommittedViewIdentities(patch) {
+    if (querySnapshot) return patch;
+    const fields = [['account', 'all'], ['anchor', '']], named = ['browse', 'library', 'contents', 'books'].flatMap(view => fields.filter(([field]) => /[a-f0-9]{8}-/iu.test(patch[view]?.[field] ?? '')).map(([field, fallback]) => ({ view, field, fallback })));
+    if (!named.length) return patch;
+    const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
+    for (const { view, field, fallback } of named) if (!namesOnlyCommittedIdentities(patch[view][field], raw)) patch = { ...patch, [view]: { ...patch[view], [field]: fallback } };
+    return patch;
+  }
   async function saveUiPreferences(patch) {
     validateUiPreferences(patch);
+    patch = await withoutUncommittedViewIdentities(patch);
     const current = await getUiPreferences();
     const next = mergeUiPreferences(current, patch);
     await storageArea.set({ [UI_PREFERENCES_KEY]: next });

@@ -3,6 +3,7 @@ import { EXTERNAL_API_VERSION, PROVIDERS } from './constants.js';
 import { companionResult, companionResultV2, companionErrorResultV2 } from './companion-response.js';
 import { matchItems,matchItemsAsync } from './matcher.js';
 import {libraryReminders,companionReminder} from './reminders.js';
+import {committedIdentityView} from './committed-identity.js';
 import { validIsbn } from './identity.js';
 import { validateContents } from './contents.js';
 
@@ -244,6 +245,7 @@ function resolveAppVersion(options) {
   return typeof runtimeVersion === 'string' && runtimeVersion.trim() ? runtimeVersion.trim() : FALLBACK_APP_VERSION;
 }
 export function handleExternalApiRequest(database, request, options) {
+  database = committedIdentityView(database);
   if (!request || typeof request !== 'object' || Array.isArray(request)) return { ok: false, error: 'Invalid Galactic Library API request.' };
   if(['PING','GET_STATUS'].includes(request.type)&&request.apiVersion!==undefined&&!SUPPORTED_API_VERSIONS.includes(request.apiVersion))return {ok:false,apiVersion:EXTERNAL_API_VERSION,error:'Unsupported Galactic Library API version.'};
   if (request.type === 'PING') return { ok: true, apiVersion: EXTERNAL_API_VERSION, apiVersions: [...SUPPORTED_API_VERSIONS], appVersion: resolveAppVersion(options) };
@@ -296,6 +298,7 @@ function invalidMatchRequest(request){
   return null;
 }
 export async function handleExternalApiRequestAsync(database,request,options){
+  database=committedIdentityView(database);
   if(request?.type!=='MATCH_ITEMS')return handleExternalApiRequest(database,request,options);
   if (request.apiVersion === EXTERNAL_API_V2) {
     const batch = prepareV2Batch(request);

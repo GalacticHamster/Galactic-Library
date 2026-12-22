@@ -131,25 +131,3 @@ export function companionErrorResultV2(requestId, errorCode, error) {
     coverage: null,
   };
 }
-
-// A record reference minted by a repair that has not been committed is not a
-// durable identity: a later commit or worker restart assigns a different one.
-// Ownership answers stay available; such references are withdrawn (itemRef null,
-// which every protocol version already permits) so no companion stores them.
-export function withdrawUncommittedReferences(response, identities) {
-  const refs = identities?.records;
-  if (!refs?.size || !Array.isArray(response?.results)) return response;
-  const strip = match => match && refs.has(match.itemRef) ? { ...match, itemRef: null } : match;
-  const list = value => Array.isArray(value) ? value.map(strip) : value;
-  const covered = value => Array.isArray(value) ? value.map(entry => Array.isArray(entry?.evidence) ? { ...entry, evidence: entry.evidence.map(strip) } : entry) : value;
-  return {
-    ...response,
-    results: response.results.map(result => !result || typeof result !== 'object' ? result : {
-      ...result,
-      ...(Array.isArray(result.matches) ? { matches: list(result.matches) } : {}),
-      ...(Array.isArray(result.possibleMatches) ? { possibleMatches: list(result.possibleMatches) } : {}),
-      ...(Array.isArray(result.partialMatches) ? { partialMatches: list(result.partialMatches) } : {}),
-      ...(result.coverage && typeof result.coverage === 'object' ? { coverage: { ...result.coverage, covered: covered(result.coverage.covered), possibleCovered: covered(result.coverage.possibleCovered) } } : {}),
-    })
-  };
-}
