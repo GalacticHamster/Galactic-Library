@@ -259,7 +259,7 @@ try{
  if(process.argv.includes('--reminders')){
   if(companions.includes('FAN')){
    await navigate(await options('FAN'));await wait('return document.querySelector("#local-reminder-list")?.children.length===4;','FAN standalone reminders unavailable');
-   await evaluate('document.querySelector("#local-reminder-list button").click();return true;');await wait('return document.querySelector("#local-reminder-list")?.children.length===3;','Local dismissal failed');
+   await evaluate('[...document.querySelector("#local-reminder-list > li").querySelectorAll("button")].find(b=>b.textContent==="Dismiss reminder").click();return true;');await wait('return document.querySelector("#local-reminder-list")?.children.length===3;','Local dismissal failed');
    await navigate(await options('GL'));await wait('const S=await import("./src/lib/storage.js"),R=await import("./src/lib/reminders.js");return R.libraryReminders(await S.getDatabase()).filter(r=>r.provider==="fanatical"&&r.kind==="activation"&&r.keyStatus==="unrevealed").length===3;','Automatic FAN reminder review did not reach GL');
    console.log('PASS '+target+' FAN local dismissal automatically updates GL without manual pairing or synchronization');
   }
