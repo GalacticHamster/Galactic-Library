@@ -302,6 +302,25 @@ Quarantined supporting data can contain rollback copies of the API key and insta
 
 Covered by `tests/phase2f-clear-recovery.test.mjs` and the browser check.
 
+## 8e. Returning to schema 13
+
+Schema 14 is the first public format that released versions reject. Schema 14 storage is never labelled as schema 13; both routes below write a real schema 13 library that passes the 1.2.0 validator.
+
+**Projection (`src/lib/legacy-backup.js`).** Removes `entitlements`, `accountBinding`, `missingCandidates`, `epicNamespace` and `steamAppIdVerified`. Ownership states that 1.2.0 would reject for the same evidence become `unknown`. No old account fingerprint is created. The report lists each reduction in plain language. The export adds `legacyExport` metadata and is refused if the projected library is invalid.
+
+**Unsupported newer format.** Restore and Clear no longer read the existing database as a precondition. Restore names the condition in its confirmation and keeps the preferences it can understand. Clear removes the known keys directly. Keys that only a future version knows cannot be cleared by this version.
+
+**In-place preparation.** The writer checks that the selected full backup equals the installed library, that observations are verified, that no scan started in the last ten minutes, and that nothing changed since the check. It then commits the schema 13 library, the reset of incompatible supporting state and the marker `galacticLibraryDowngradePrepared` in one storage write.
+
+- The marker holds a digest of the prepared library. While both match, every library read and write in this version is refused, so it cannot migrate the library again. Settings, Restore and Clear still work. Companions receive a retryable unavailable result.
+- A marker without its library is not a commit and is ignored.
+- The pause ends when the library changes, is removed, the browser reports an update from an older version, or the user chooses **Keep using this version**. A reload of the same version stays paused.
+- Returning runs the ordinary 13 to 14 migration. Console links, second-scan candidates and verified identifiers return only through a new scan or the saved full backup.
+
+**Publisher rollback.** Browser stores deliver a rollback as a higher version number, without a preparation step on the user's side. Republishing 1.2.0 code after 1.3.0 is released would leave upgraded users with a library that code cannot open. Correct a published 1.3.0 with a later version that reads schema 14.
+
+**Checks.** `tests/legacy-backup.test.mjs`, `tests/downgrade-recovery.test.mjs`, `scripts/check-legacy-compatibility.mjs` (code from the released packages) and `scripts/check-downgrade-browser.mjs [--firefox]` (released packages installed in disposable profiles).
+
 ## 9. Logical storage interface
 
 All 100 operations are classified:
@@ -322,4 +341,5 @@ The operations are still implemented against the `storage.local` monolith throug
 - **Nintendo native harness (resolved, test-only):** `tests/nintendo-refresh-native.mjs` failed for two harness reasons, not in diagnostic export. Its test hook no longer matched the reformatted service worker, so it was never installed; and since GL 1.1.0 it compared stored records as ordered text, although Chrome returns object keys sorted. It now passes in Chrome and Firefox. The other native provider harnesses had the same stale hook and were updated to the two-miss, shrink-hold and retry rules in §3.
 - **HB `--game` (obsolete usage):** the flag only selects the game page for `--lifecycle`. Used alone, it ran the book-page checks on a game page and failed the same way at HB 1.2.1 and 1.2.2. `--lifecycle --game` passes, and `--game` alone is now rejected.
 - **Older companions:** a companion before HB 1.3.0 or FAN 1.2.0 still classifies its own import collision as needing attention.
+- **Manual connection during automatic setup:** if a companion user connects accounts manually at the moment Galactic Library starts its own automatic setup, each side can hold a different relationship. Sharing then stops with Needs attention until the connection is repaired; saved purchases are not changed. Automatic setup alone does not collide, because only Galactic Library starts it. Observed in Chrome with synthetic data, also in release candidate 1. The correction belongs in the shared synchronization module of all three extensions.
 - **S5:** remains deferred (§7).

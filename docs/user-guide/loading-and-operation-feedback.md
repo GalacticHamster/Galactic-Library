@@ -22,6 +22,29 @@ Clear Library and another restore cannot run concurrently with an admitted libra
 
 Restoring does not replace existing API keys, companion pairing or browser-only preferences with values from the file. It resets automatic purchase-sync relationships: reconnect Humble or Fanatical purchase sync afterward.
 
+## Going back to an older version
+
+Galactic Library 1.3.0 saves the library in a newer format. Version 1.2.0 and earlier cannot open it or restore a normal backup made by 1.3.0. Open **Settings → Backup → Advanced: use an older version of Galactic Library** before you change versions.
+
+**Export for an older version** saves a copy that older versions can restore. It does not change your library. It keeps your titles, saved accounts and their names, reviews, reminders, reading status, title aliases and matching decisions. The page lists what older versions cannot store, for example:
+
+- Some titles that count as Owned in 1.3.0 show as unconfirmed.
+- Nintendo, PlayStation and Xbox items stay, but updating them needs a new saved account.
+- Titles waiting for a second scan to confirm removal count as present.
+
+Keep a normal backup as well. Only the normal backup contains everything.
+
+**Prepare library for downgrade** converts the library already in this browser, so settings, API keys and companion links stay. Use it only if you can install 1.2.0 over 1.3.0 yourself, from an unpacked folder or a Firefox add-on file. Browser stores install only the current version, and automatic updates must be off or the browser may update again.
+
+1. Choose **Export backup** and save the file.
+2. Choose **Select saved backup** and pick that file. Galactic Library checks that it matches your current library.
+3. Read what will be left out and choose **Prepare library**. Nothing changes before this step.
+4. Install the older version over this one. Do not remove Galactic Library first: removing it deletes the library.
+
+After step 3, this version stops using the library so that it does not convert it back. To change your mind, choose **Keep using this version**. Your titles return at once; restore the backup from step 1 to recover the details that were left out. When you later install 1.3.0 again over the older version, it opens the library normally, including changes made in the older version.
+
+If you already installed an older version and it reports an unsupported library, install 1.3.0 again. The library is still there.
+
 ## Clearing the local library
 
 **Clear local library** asks for confirmation in the browser. Cancelling keeps your data. Confirming clears saved libraries, accounts, reviews, API keys, companion links and local update settings. Appearance remains unchanged and store purchases are unaffected. Export a library backup first to recover library records; keys, companion links and browser-only preferences cannot be recovered from that backup.
