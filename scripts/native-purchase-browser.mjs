@@ -43,7 +43,7 @@ async function settle(call){let quiet=0;for(let n=0;n<300&&quiet<40;n++){const s
 // Waits for GL to hold the expected Humble records and for the sync to be idle.
 async function waitForHumble(evaluate,call,expected){let count=-1;
  for(let n=0;n<900;n++){count=await evaluate(`const S=await import('./src/lib/storage.js');return Object.values((await S.getDatabase()).providerItems).filter(i=>i.provider==='humble').length;`);if(count===expected)break;await new Promise(done=>setTimeout(done,100));}
- assert.equal(count,expected,'GL Humble records');return waitSynced(call);}
+ if(count!==expected)assert.equal(count,expected,'GL Humble records; sharing state: '+JSON.stringify({gl:await call('gl','syncState','humble')}));return waitSynced(call);}
 async function waitSynced(call){let state;for(let n=0;n<600;n++){state=await call('gl','syncState','humble');if(state.ok&&state.state?.status==='synced'&&!state.state.pending)break;await new Promise(done=>setTimeout(done,100));}assert.equal(state.state?.status,'synced',JSON.stringify(state.state));return state;}
 async function pair(call){
  const choice=await call('hb','syncChoices','humble',{});assert.equal(choice.ok,true,choice.error);
@@ -66,6 +66,9 @@ export async function nativeUpgradeChecks({navigate,evaluate,call,installed,chec
  await settle(call);
  await navigate('hb');
  await evaluate(`await chrome.storage.local.set({humbleProfileLabel:'Personal',libraryItems:${JSON.stringify(historical)},purchaseSummaries:[{purchaseKey:'old-comics',sourceBundle:'Humble Comics Bundle: Synthetic Heroes',itemCount:2},{purchaseKey:'old-books',sourceBundle:'Old Bundle',itemCount:1}],keyReminders:[${JSON.stringify(reminder)}],keyReminderScan:{complete:true,checkedAt:'2026-01-01T00:00:00.000Z'}});return true;`);
+ // Let automatic setup finish first. A manual connection from the companion while Galactic Library starts its own
+ // setup can leave both waiting for a review (known limit, see phase2f-sync-account-release.md).
+ await navigate('gl');await call('gl','syncRetry','humble');assert.equal(await settle(call),true,'automatic setup finished');await navigate('hb');
  await pair(call);await navigate('gl');await waitForHumble(evaluate,call,3);
  const baseline=await evaluate(`const S=await import('./src/lib/storage.js'),d=await S.getDatabase();const old=Object.values(d.providerItems).find(i=>i.title==='Old Only Book');await S.saveOwnershipReview(old.recordRef,{ownership:'unknown',note:'Synthetic correction: this copy was refunded.',evidenceDate:'2026-01-02T00:00:00.000Z'});return Object.values((await S.getDatabase()).providerItems).filter(i=>i.provider==='humble').length;`);
  assert.equal(baseline,3,'the imported purchases reached GL before the upgrade');
