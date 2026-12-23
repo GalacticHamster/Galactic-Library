@@ -41,7 +41,12 @@ Keep a normal backup as well. Only the normal backup contains everything.
 3. Read what will be left out and choose **Prepare library**. Nothing changes before this step.
 4. Install the older version over this one. Do not remove Galactic Library first: removing it deletes the library.
 
-After step 3, this version stops using the library so that it does not convert it back. To change your mind, choose **Keep using this version**. Your titles return at once; restore the backup from step 1 to recover the details that were left out. When you later install 1.3.0 again over the older version, it opens the library normally, including changes made in the older version.
+After step 3, this version stops using the library so that it does not convert it back. If you change your mind before installing the older version, there are two ways to stay:
+
+- **Restore full library** asks for the backup from step 1 and brings everything back exactly as it was. Settings, API keys and companion links were never changed. Only that file is accepted; any other file is refused and nothing changes. Nintendo, PlayStation and Xbox link to your saved account again at their next update.
+- **Keep using this version** works without the file. Your titles, accounts, reviews and reading status return, but the details that were left out do not. The page lists them before you confirm. Updating your accounts refreshes most of them. You can still restore the backup later, but that replaces changes made in the meantime.
+
+Galactic Library does not keep a second copy of your library in the browser, so the backup from step 1 is the only complete copy. When you later install 1.3.0 again over the older version, it opens the library normally, including changes made in the older version.
 
 If you already installed an older version and it reports an unsupported library, install 1.3.0 again. The library is still there.
 

@@ -56,6 +56,8 @@ Temporary connection failures retry within bounded limits. New committed purchas
 
 If a saved account or permission was replaced, choose **Repair connection** in Purchase sync. Review the current saved accounts and confirm once; there is no need to disconnect first or repeat the store scan. A single available account is preselected as a convenience, not treated as proof of identity. Multiple accounts require an explicit choice. Repair preserves purchases and replaces the obsolete synchronization relationship.
 
+Connecting accounts by hand in Humble Library or Fanatical Library while the automatic setup is still running can stop sharing with a "relationship changed" message. No purchases are lost, but waiting, retrying or restarting does not fix it. Open **Advanced: accounts and diagnostics** in either extension and choose **Repair connection** once.
+
 ## Routine imports
 
 Account naming is optional. A first import uses a default saved account, and routine updates reuse the selected account without repeatedly asking for a nickname or checkbox confirmation. HB and FAN do not verify which website user is signed in: if you change website accounts, use Saved accounts or Advanced accounts first. Add another account explicitly with a full scan; rename an existing account through its Rename action. These actions preserve separate account identities and import histories. GL keeps verified console-account checks in place.
