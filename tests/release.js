@@ -13,7 +13,7 @@ export const releaseTests=[['release ZIP contains only the explicit runtime, val
   assert.equal(logos.length,16,'Every provider and both Epic variants must be bundled');
   assert(first.files.has('icons/provider-icons/manning-64.png'));
   for(const [path,bytes]of logos){assert.match(path,/-64\.png$/u);assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(bytes.readUInt32BE(16),64);assert.equal(bytes.readUInt32BE(20),64);}
-  const backupRuntime=new Set(['src/ui/backup-restore.js','src/ui/backup-export.js']);
+  const backupRuntime=new Set(['src/ui/backup-restore.js','src/ui/backup-export.js','src/lib/legacy-backup.js']);
   assert([...backupRuntime].every(path=>first.files.has(path)));
   assert(![...first.files.keys()].some(path=>/^(?:tests|scripts|docs|dist)\//u.test(path)||!backupRuntime.has(path)&&/backup|start\.txt|package\.json|README|recommendations/iu.test(path)));
   const root=await mkdtemp(join(tmpdir(),'gl-release-test-'));

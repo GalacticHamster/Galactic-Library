@@ -4,6 +4,12 @@ import {createOperation} from './operation-feedback.js';
 export const BACKUP_SCOPE_HELP='Backups contain library records, saved accounts, reviews and supported comic coverage preferences when present. API keys, companion pairing, automatic purchase-sync permission, diagnostics settings, appearance and other browser-only preferences are not included.';
 export const RESTORE_LOCAL_HELP='Existing API keys, companion pairing and browser preferences are not replaced by the backup. Live purchase-sync relationships are reset and rechecked. Previously verified accounts can reconnect automatically when their saved identities still match. Automatic-sharing preferences stay unchanged; turn sharing off first if you do not want companions to update the restored library.';
 export const RECOVERY_REPLACE_HELP='Some saved scan details in this browser could not be verified, so the usual restore is paused to protect them. Replacing your library with this backup replaces the library saved in this browser and sets those unverified details aside: they are kept in this browser but no longer used. It does not merge libraries, and changes made after this backup may be lost. If you might need the current data, export recovery data first.';
+const RECOVERY_HELP={
+  'newer-format':'The library in this browser was saved by a newer version of Galactic Library, which this version cannot read. Replacing it with this backup permanently removes it from this browser. It does not merge libraries. If you might need the newer library, cancel, install the newer version again and export a backup there first.',
+  'database-unreadable':'The library in this browser could not be read. Replacing it with this backup permanently removes it from this browser. It does not merge libraries. If you might need the current data, export recovery data first.',
+  'downgrade-prepared':'Your library is prepared for an older version of Galactic Library. Replacing it with this backup ends that preparation, so you keep using this version. It does not merge libraries, and changes made after this backup may be lost.',
+};
+const RECOVERY_DONE={'newer-format':'Library replaced from the backup. The library saved by the newer version was removed from this browser.','database-unreadable':'Library replaced from the backup. The library that could not be read was removed from this browser.','downgrade-prepared':'Library restored from the backup. It is no longer prepared for an older version.'};
 export const CLEAR_LIBRARY_HELP='Clear saved libraries, account labels, reviews, API keys, companion links and local update settings in this browser. Appearance and automatic-sharing preferences stay unchanged. Turn automatic sharing off first if you do not want installed companions to restore their saved purchases. Purchases at your stores are unaffected. A library backup does not include API keys, companion links or browser-only settings.';
 export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CLEAR_LIBRARY_HELP+' Export a library backup first if you need to recover your library records.';
 
@@ -27,7 +33,7 @@ function takeUtf8BoundedPrefix(buffer, maxBytes) {
   return end;
 }
 
-async function streamFileChunks(file, maxBytes, onChunk, isCancelled) {
+export async function streamFileChunks(file, maxBytes, onChunk, isCancelled) {
   if (typeof file.stream === 'function' && typeof TextDecoderStream === 'function') {
     const reader = file.stream().pipeThrough(new TextDecoderStream('utf-8')).getReader();
     let buffer = '';
@@ -115,7 +121,7 @@ export function bindBackupRestore({input,status,parse,read,restore,chunkedRestor
           if (!canLeave()) { abortStaged(); return { cancelled: true, message: 'Restoration cancelled. Your library was not changed.' }; }
           context.update('Backup checked. Confirm whether to replace your current library.');
           const decision = recovering
-            ? prompt({ title: 'Replace library to recover it?', message: RECOVERY_REPLACE_HELP + ' ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until it finishes.', confirmLabel: 'Replace library', ...(exportRecovery ? { extraLabel: 'Export recovery data', extraAction: exportRecovery, extraMessages: { busy: 'Preparing recovery data...', done: 'Recovery data download handed to your browser. It is not a backup and cannot be restored. You can still cancel.', failed: 'Could not export recovery data. Cancel and try again, or continue without it.' } } : {}) })
+            ? prompt({ title: recovery.condition === 'observations-unverified' ? 'Replace library to recover it?' : 'Replace library from backup?', message: (RECOVERY_HELP[recovery.condition] ?? RECOVERY_REPLACE_HELP) + ' ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until it finishes.', confirmLabel: 'Replace library', ...(exportRecovery ? { extraLabel: 'Export recovery data', extraAction: exportRecovery, extraMessages: { busy: 'Preparing recovery data...', done: 'Recovery data download handed to your browser. It is not a backup and cannot be restored. You can still cancel.', failed: 'Could not export recovery data. Cancel and try again, or continue without it.' } } : {}) })
             : prompt({ title: 'Replace library from backup?', message: 'Restoration replaces the library saved in this browser. It does not merge libraries. Changes made after this backup may be lost. ' + BACKUP_SCOPE_HELP + ' ' + RESTORE_LOCAL_HELP + ' Keep this page open until restoration finishes.', confirmLabel: 'Replace library', extraLabel: 'Export current backup', extraAction: exportCurrent }); pending = decision;
           const accepted = await decision.result; if (pending === decision) pending = null;
           if (!current()) { abortStaged(); return { cancelled: true }; }
@@ -130,7 +136,7 @@ export function bindBackupRestore({input,status,parse,read,restore,chunkedRestor
           else await chunkedRestore.commit(restoreToken, { expectedDigest: before });
           committed = true;
           await context.phase('Reloading restored library...');
-          await refresh(); return { message: recovering ? 'Library replaced from the backup. The scan details that could not be verified were set aside and kept in this browser.' : 'Backup restored.' };
+          await refresh(); return { message: recovering ? RECOVERY_DONE[recovery.condition] ?? 'Library replaced from the backup. The scan details that could not be verified were set aside and kept in this browser.' : 'Backup restored.' };
         }
         const text=await file.text();if(!current())return {cancelled:true};
         phase='validation';await context.phase('Validating backup...');if(!current())return {cancelled:true};

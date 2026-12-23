@@ -1,5 +1,5 @@
 // A cancellable UI decision. No storage work happens in this component.
-export function createConfirmation({title,message,confirmLabel,extraLabel,extraAction,extraMessages={}}) {
+export function createConfirmation({title,message,details=[],confirmLabel,extraLabel,extraAction,extraMessages={}}) {
   const node=(tag,text='')=>Object.assign(document.createElement(tag),{textContent:text});
   const dialog=node('dialog');dialog.className='account-dialog confirmation-dialog';dialog.setAttribute('aria-label',title);
   const status=node('p');status.setAttribute('role','status');
@@ -12,6 +12,7 @@ export function createConfirmation({title,message,confirmLabel,extraLabel,extraA
   dialog.addEventListener('close',()=>close(false));
   actions.append(cancel);
   if(extraAction){const extra=node('button',extraLabel);extra.type='button';extra.className='secondary';extra.addEventListener('click',async()=>{if(extra.disabled)return;extra.disabled=true;confirm.disabled=true;status.textContent=extraMessages.busy??'Preparing current backup...';try{await extraAction();status.textContent=extraMessages.done??'Current backup download handed to your browser. You can still cancel restoration.';}catch{status.textContent=extraMessages.failed??'Could not export the current backup. Cancel restoration and try exporting again.';}finally{extra.disabled=false;confirm.disabled=false;}});actions.append(extra);}
-  actions.append(confirm);dialog.append(node('h3',title),node('p',message),status,actions);document.body.append(dialog);dialog.showModal();cancel.focus();
+  actions.append(confirm);const list=node('ul');list.append(...details.map(text=>node('li',text)));
+  dialog.append(node('h3',title),node('p',message),...(details.length?[list]:[]),status,actions);document.body.append(dialog);dialog.showModal();cancel.focus();
   return {result,cancel:()=>close(false)};
 }

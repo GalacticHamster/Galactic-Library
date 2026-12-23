@@ -1,6 +1,6 @@
 import {validateComicCoverageMerges} from './comic-series-merges.js';
 import {validateComicCoverageNames} from './comic-series-names.js';
-import { BACKUP_FORMAT, BACKUP_VERSION } from './constants.js';
+import { BACKUP_FORMAT, BACKUP_VERSION, DATABASE_SCHEMA_VERSION } from './constants.js';
 import { validateDatabase } from './models.js';
 import { stripAccountBindingForBackup, stripConsoleFingerprintForBackup } from './account-binding.js';
 import { sensitiveValues, privacySanitizer, neutralizeBindings } from './recovery-projection.js';
@@ -31,6 +31,7 @@ export const {
   getDatabase, getLibraryRevisionDigest,
   beginChunkedRead, readChunkedSlice, closeChunkedRead,
   beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement,
+  getDowngradeState, checkDowngradeBackup, prepareLibraryForDowngrade, cancelDowngradePreparation,
   restoreDatabase, replaceProviderItems, mergeProviderItems, clearDatabase, saveOwnershipPolicy,
   getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled,
   saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder,
@@ -52,7 +53,7 @@ export const {
 
 async function collectChunkedRead(api, kind, arg = null) {
   const started = await api.beginChunkedRead(kind, arg);
-  if (started.inline) return { inline: true, payload: started.payload };
+  if (started.inline) return { inline: true, payload: started.payload, summary: started.summary };
   const chunks = [];
   let finished = false;
   try {
@@ -61,7 +62,7 @@ async function collectChunkedRead(api, kind, arg = null) {
       chunks.push(slice.chunk);
       if (slice.done) { finished = true; break; }
     }
-    return { inline: false, chunks };
+    return { inline: false, chunks, summary: started.summary };
   } finally {
     if (!finished) api.closeChunkedRead(started.readToken).catch(() => {});
   }
@@ -79,12 +80,25 @@ export async function exportBackupBlobFromClient(api) {
     : new Blob(result.chunks, { type: 'application/json' });
 }
 
+/** A backup older versions can restore, with the list of what it leaves out. */
+export async function exportLegacyBackupFromClient(api) {
+  const result = await collectChunkedRead(api, 'legacyBackupExport');
+  return {
+    blob: result.inline ? new Blob([JSON.stringify(result.payload, null, 2)], { type: 'application/json' }) : new Blob(result.chunks, { type: 'application/json' }),
+    notIncluded: result.summary?.notIncluded ?? [],
+  };
+}
+
 export function getCommittedLibraryView(diagnosticLookupId = null) {
   return readCommittedLibraryView(client, diagnosticLookupId);
 }
 
 export function exportBackupBlob() {
   return exportBackupBlobFromClient(client);
+}
+
+export function exportLegacyBackup() {
+  return exportLegacyBackupFromClient(client);
 }
 
 const backupProfiles = profiles => Object.fromEntries(
@@ -132,6 +146,7 @@ export function parseBackup(value) {
   if (!value || typeof value !== 'object' || value.format !== BACKUP_FORMAT || value.version !== BACKUP_VERSION) {
     throw new Error('This is not a Galactic Library backup version 1.');
   }
+  if (Number.isSafeInteger(value.database?.schemaVersion) && value.database.schemaVersion > DATABASE_SCHEMA_VERSION) throw new Error('This backup was made by a newer version of Galactic Library and cannot be read by this one. Your library was not changed. Update Galactic Library, or use Export for an older version in the newer one.');
   parseBackupPreferences(value);
   return validateDatabase(value.database);
 }

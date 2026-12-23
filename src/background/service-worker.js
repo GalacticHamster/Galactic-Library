@@ -73,7 +73,7 @@ chrome.runtime.onMessage.addListener(epicAuthDiagnostics.handle);
 workerLifecycle = createWorkerLifecycleDiagnostics({ area: chrome.storage.session, ready: storageReady, worker: queryDiagnostics.worker, startedEpochMs: queryDiagnostics.startedEpochMs });
 const observesPrivateChanges = chrome.runtime.getURL('').startsWith('moz-extension://') || typeof chrome.storage.onChanged?.addListener === 'function';
 const certificateArea = createPersistentCertificateArea(globalThis.indexedDB) ?? chrome.storage.session;
-const storageWriter = createStorageWriter(privateArea, storageReady, { onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), cacheRefreshPreflight: observesPrivateChanges, cacheQuerySnapshots: observesPrivateChanges, observationCompletions: observesPrivateChanges, diagnostics: queryDiagnostics, certificateArea, importSessionArea: chrome.storage.session });
+const storageWriter = createStorageWriter(privateArea, storageReady, { onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), cacheRefreshPreflight: observesPrivateChanges, cacheQuerySnapshots: observesPrivateChanges, observationCompletions: observesPrivateChanges, diagnostics: queryDiagnostics, certificateArea, importSessionArea: chrome.storage.session, appVersion: () => chrome.runtime.getManifest().version, downgradeSettleMs: 400 });
 // One-time keyed migration of legacy unsalted console fingerprints, queued in
 // the writer after an extension update and retried at browser startup until it
 // records success (a small flag read afterwards).
@@ -166,7 +166,7 @@ chrome.runtime.onStartup?.addListener(() => reconcileReminders());
 if (chrome.permissions) reconcileReminders();
 chrome.runtime.onInstalled.addListener((details) => {
   workerLifecycle.platformEvent('onInstalled', details?.reason);
-  if (details?.reason === 'update') migrateConsoleBindings();
+  if (details?.reason === 'update') { storageWriter.reportOlderVersion(details.previousVersion); migrateConsoleBindings(); }
   if (details?.reason === 'install') chrome.runtime.openOptionsPage().catch(() => { });
 });
 

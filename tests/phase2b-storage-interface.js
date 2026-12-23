@@ -297,10 +297,10 @@ export function phase2bStorageInterfaceTests() {
   const tests = [];
   const add = (name, fn) => tests.push([`Phase 2B storage interface: ${name}`, fn]);
 
-  add('STORAGE_OPERATION_MATRIX covers all 100 STORAGE_OPERATIONS exactly', () => {
+  add('STORAGE_OPERATION_MATRIX covers all 104 STORAGE_OPERATIONS exactly', () => {
     const matrixKeys = Object.keys(STORAGE_OPERATION_MATRIX).sort();
     const protocolKeys = [...STORAGE_OPERATIONS].sort();
-    assert.equal(STORAGE_OPERATIONS.length, 100);
+    assert.equal(STORAGE_OPERATIONS.length, 104);
     assert.deepEqual(matrixKeys, protocolKeys);
     const categories = new Set(['logical-store', 'staging-ipc', 'settings-auxiliary', 'orchestration']);
     for (const [op, meta] of Object.entries(STORAGE_OPERATION_MATRIX)) {

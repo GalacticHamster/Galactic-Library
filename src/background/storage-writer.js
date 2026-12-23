@@ -25,7 +25,7 @@ import { diagnosticStorageKey } from '../lib/query-diagnostics.js';
 import '../lib/contents-performance.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences, mergeUiPreferences } from '../lib/ui-preferences.js';
 import { validateOwnershipPolicy, effectiveOwnershipRecord } from '../lib/ownership.js';
-import { DATABASE_SCHEMA_VERSION, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
+import { DATABASE_SCHEMA_VERSION, DOWNGRADE_PAUSED, DOWNGRADE_STORAGE_KEY, DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, PROVIDERS } from '../lib/constants.js';
 import { createMonolithStoreAdapter, STORAGE_OPERATION_MATRIX } from '../lib/storage-interface.js';
 import { INSTALL_SECRET_META_KEY, ACCOUNT_BINDING_VERSION, generateInstallSecretRecord, isValidInstallSecretRecord, validateAccountBinding, ensureInstallSecret, evaluateAccountBinding, bindProfileAccount, clearProfileBinding, CONSOLE_BINDING_PROVIDERS, consoleAccountKey, consoleAccountRelation, consoleVerifiedBinding, migrateConsoleFingerprints } from '../lib/account-binding.js';
 import { isExtensionId, normaliseExternalClientIds } from '../lib/external-api.js';
@@ -41,6 +41,7 @@ import { createEmptyDatabase, normalizeProviderItem, providerItemKey, rebuildCan
 import { STORAGE_OPERATIONS, BACKUP_RESTORE_CHUNK_BYTES } from '../lib/storage-protocol.js';
 import { MUTATION_DELTA_FORMAT } from '../lib/mutation-delta.js';
 import { parseBackup, parseBackupPreferences, createBackup, createCommittedCatalogBackup } from '../lib/storage.js';
+import { createLegacyBackup, projectLegacyDatabase, describeLegacyLimits, LEGACY_SCHEMA_VERSION } from '../lib/legacy-backup.js';
 import { validateProviderSnapshot } from '../lib/provider-snapshot.js';
 import { validateContentReview, CONTENTS_PARSER_VERSION } from '../lib/contents.js';
 import { identityConflicts, identityEvidence, editionEnrichmentConflicts } from '../lib/identity.js';
@@ -70,12 +71,13 @@ import { registerProvisionalView, isProvisionalView, uncommittedIdentities, name
  * exact whole-value snapshot comparison or protected session proof. They return
  * a separate mutable value; incoming data and saves still require validation.
  */
-export function createStorageWriter(storageArea, ready = Promise.resolve(), { cacheRefreshPreflight = false, cacheQuerySnapshots = false, diagnostics = null, certificateArea = null, importSessionArea = null, observationCompletions = false, onPurchaseSyncInvalidated = () => { } } = {}) {
+export function createStorageWriter(storageArea, ready = Promise.resolve(), { cacheRefreshPreflight = false, cacheQuerySnapshots = false, diagnostics = null, certificateArea = null, importSessionArea = null, observationCompletions = false, onPurchaseSyncInvalidated = () => { }, appVersion = () => null, downgradeSettleMs = 0 } = {}) {
   const PROFILE_HINTS = 'galacticLibraryProviderProfileHints';
   // Recovery replacement state. RECOVERY_KEY holds only the last completed
   // quarantine; an unfinished transaction lives in its own keys (see
   // reconcileRecoveryReplacement).
   const RECOVERY_KEY = 'galacticLibraryRecoveryReplacement', RECOVERY_PENDING_KEY = 'galacticLibraryRecoveryPending', RECOVERY_COMMIT_KEY = 'galacticLibraryRecoveryCommit';
+  const DOWNGRADE_KEY = DOWNGRADE_STORAGE_KEY;
   const profileHints = database => Object.fromEntries(['kobo'].map(provider => {
     const profiles = Object.values(database.providerProfiles).filter(p => p.provider === provider), profile = database.providerProfiles[database.providers[provider]?.activeProfileId];
     return [provider, profile ? { profileId: profile.profileId, nickname: profile.nickname, count: profiles.length } : null];
@@ -142,8 +144,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (recoveryChecked || retiringObservation || recoveryTransactionActive) return;
     if (recoveryPending) return recoveryPending;
     recoveryPending = (async () => {
-      const read = () => committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null, [RECOVERY_KEY]: null, [RECOVERY_PENDING_KEY]: null, [RECOVERY_COMMIT_KEY]: null });
+      const read = () => committedArea.get({ [OBSERVATION_KEY]: null, [OBSERVATION_HEAD_KEY]: null, [RECOVERY_KEY]: null, [RECOVERY_PENDING_KEY]: null, [RECOVERY_COMMIT_KEY]: null, [DOWNGRADE_KEY]: null });
       let saved = await read();
+      if (downgradeCache === undefined && !saved[DOWNGRADE_KEY]) downgradeCache = null;
       if (saved[RECOVERY_PENDING_KEY] || saved[RECOVERY_COMMIT_KEY] || saved[RECOVERY_KEY]?.phase === 'staged') { await reconcileRecoveryReplacement(); saved = await read(); }
       const value = saved[OBSERVATION_KEY];
       if (saved[OBSERVATION_HEAD_KEY] && ![1, 2].includes(saved[OBSERVATION_HEAD_KEY].format)) observationCorruption();
@@ -428,6 +431,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   storageArea = {
     async get(defaults) { const end = activity('storage_get', { key: storageKey(defaults), operation: activeOperation }); try { return await committedArea.get(defaults); } finally { end(); } },
     async set(updates) {
+      if (Object.hasOwn(updates, DATABASE_STORAGE_KEY)) await requireNotPrepared();
       if (Object.hasOwn(updates, DATABASE_STORAGE_KEY)) updates = { ...updates, [PROFILE_HINTS]: profileHints(updates[DATABASE_STORAGE_KEY]) };
       let retirement = false;
       let journal;
@@ -545,7 +549,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function getRawQueryDatabase({ beginSpan = () => { }, onValidationSlice = () => { }, onValidationWait = () => { } } = {}) {
     const span = async (stage, work) => { const end = beginSpan(stage), endActivity = activity(stage); try { return await work(); } finally { end?.(); endActivity(); } };
     const sync = (stage, work) => { const end = beginSpan(stage); try { return work(); } finally { end?.(); } };
-    querySnapshotsUsed = true; await ready; await readableRecovery();
+    querySnapshotsUsed = true; await ready; await readableRecovery(); await requireNotPrepared();
     const pendingRepair = currentProvisional({ allowRetry: true });
     if (pendingRepair) return sync('snapshot_provisional', () => pendingRepair);
     if (cacheQuerySnapshots && querySnapshot) return sync('snapshot_hit', () => querySnapshot);
@@ -1247,7 +1251,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       const preferences = parseBackupPreferences(parsed);
       const database = parseBackup(parsed);
       const exportedAt = typeof parsed?.exportedAt === 'string' ? parsed.exportedAt : null;
-      session.validated = { database, preferences, exportedAt }; session.expiresAt = Date.now() + RESTORE_SESSION_TTL_MS;
+      // Only a complete current-format backup can stand in for the installed library (see prepareLibraryForDowngrade).
+      const complete = parsed.database.schemaVersion === DATABASE_SCHEMA_VERSION && parsed.scope === undefined && parsed.legacyExport === undefined;
+      session.validated = { database, preferences, exportedAt, complete }; session.expiresAt = Date.now() + RESTORE_SESSION_TTL_MS;
       return { valid: true, itemCount: Object.keys(database.providerItems).length, profileCount: Object.keys(database.providerProfiles).length, canonicalCount: Object.keys(database.canonicalItems).length, exportedAt };
     } catch (error) { restoreSessions.delete(restoreToken); throw error; }
   }
@@ -1284,14 +1290,40 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const completed = (await committedArea.get({ [RECOVERY_KEY]: null }))[RECOVERY_KEY]?.transactionId ?? null;
     return { stored, digest: await sha256(canonicalJson({ stored, completed })) };
   }
-  // Present only while saved observation data cannot be verified.
+  // Why ordinary restore and Clear cannot build on what is stored, or null.
+  // 'newer-format' and 'database-unreadable' come from the stored library alone:
+  // explicit replacement or removal never depends on interpreting it. A failure
+  // to read browser storage is not a condition; it is reported as it is.
   async function recoveryCondition() {
-    try { await recoverObservations(); await readDatabase(false); return null; }
+    const storedCatalog = async () => (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
+    try {
+      await recoverObservations();
+      if (await downgradeMarker()) return 'downgrade-prepared';
+      if (newerFormat(await storedCatalog())) return 'newer-format';
+      await readDatabase(false); return null;
+    }
     catch (error) {
+      const raw = await storedCatalog();
+      if (newerFormat(raw)) return 'newer-format';
       if (isObservationFault(error)) return 'observations-unverified';
       // A repair blocked only by storage needs no replacement: ordinary restore works once storage does.
       if (error?.code === REPAIR_UNCOMMITTED) return null;
+      if (raw && !await validateForWriter(raw).then(() => true, () => false)) return 'database-unreadable';
       throw error;
+    }
+  }
+  const newerFormat = raw => Number.isSafeInteger(raw?.schemaVersion) && raw.schemaVersion > DATABASE_SCHEMA_VERSION;
+  // Supporting state may have been saved by a newer version too. What cannot be
+  // interpreted is replaced or removed; it never blocks the explicit operation.
+  async function peerPatch(work, fallback) { try { return await work(); } catch { return { patch: { [GalacticPurchaseSync.KEY]: fallback }, retired: [] }; } }
+  async function catalogDigest(raw) { return providerCheckDigest(raw).catch(() => sha256(canonicalJson(raw))); }
+  async function readablePreferences() {
+    const stored = (await committedArea.get({ [UI_PREFERENCES_KEY]: null }))[UI_PREFERENCES_KEY];
+    try { return stored ? validateUiPreferences(stored) : defaultUiPreferences(); }
+    catch {
+      // Keep every preference this version understands instead of resetting all of them.
+      const kept = Object.entries(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}).filter(([key, value]) => { try { validateUiPreferences({ [key]: value }); return true; } catch { return false; } });
+      return validateUiPreferences(Object.fromEntries(kept));
     }
   }
   async function getRecoveryReplacementState() {
@@ -1312,7 +1344,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     // without its catalog is not a commit. Meaningful only before retirement.
     if (pending.previousDatabaseDigest === pending.targetDigest || (await activeQuarantinedKeys(pending)).length < heldKeys(pending)) return true;
     const raw = (await committedArea.get({ [DATABASE_STORAGE_KEY]: null }))[DATABASE_STORAGE_KEY];
-    return (raw ? await providerCheckDigest(raw) : null) !== pending.previousDatabaseDigest;
+    return (raw ? await catalogDigest(raw) : null) !== pending.previousDatabaseDigest;
   }
   async function retireQuarantined(record) {
     const keys = await activeQuarantinedKeys(record);
@@ -1340,7 +1372,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }
     await retireQuarantined(pending);
     await settle(async () => {
-      await committedArea.set({ [RECOVERY_KEY]: { ...pending, phase: 'complete', completedAt: new Date().toISOString() } });
+      // A replacement that set nothing aside keeps what an earlier one did.
+      if (heldKeys(pending) || !completed) await committedArea.set({ [RECOVERY_KEY]: { ...pending, phase: 'complete', completedAt: new Date().toISOString() } });
       await committedArea.remove([RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY]);
     });
     diagnostics?.event('recovery_replacement', { reason: 'completed' }); return 'committed';
@@ -1358,13 +1391,14 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (options?.confirmed !== true) throw Error('Confirm that this backup should replace your library.');
     const session = activeRestoreSession(restoreToken, activeSenderContext);
     if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
-    if (!await recoveryCondition()) throw Error('Your library no longer needs recovery. Use Restore backup instead.');
+    const condition = await recoveryCondition();
+    if (!condition) throw Error('Your library no longer needs recovery. Use Restore backup instead.');
     // From here only this call may settle the transaction. Let a reconciliation
     // already started by a concurrent read finish first.
     recoveryTransactionActive = true;
     try {
       await recoveryPending?.catch(() => { });
-      return await runRecoveryReplacement(session, restoreToken, options);
+      return { ...await runRecoveryReplacement(session, restoreToken, options), condition };
     } finally { recoveryTransactionActive = false; recoveryChecked = false; }
   }
   async function runRecoveryReplacement(session, restoreToken, options) {
@@ -1375,20 +1409,20 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const source = await recoverySourceState();
     if (typeof options.expectedSourceDigest !== 'string' || source.digest !== options.expectedSourceDigest) throw Error('Your saved library changed while the backup was being reviewed. Select the backup again to confirm the current replacement.');
     const restored = structuredClone(session.validated.database), preferences = session.validated.preferences;
-    const retirement = await GalacticPurchaseSync.restorationPatch(storageArea, Object.fromEntries(['humble', 'fanatical'].map(p => [p, Object.values(restored.providerProfiles).filter(a => a.provider === p).map(a => a.profileId)])));
+    const retirement = await peerPatch(() => GalacticPurchaseSync.restorationPatch(storageArea, Object.fromEntries(['humble', 'fanatical'].map(p => [p, Object.values(restored.providerProfiles).filter(a => a.provider === p).map(a => a.profileId)]))), {});
     for (const provider of Object.keys(restored.providers)) cancelProfileAttempt(restored, provider); for (const state of Object.values(restored.providers)) if (state.syncHealth?.status === 'running') state.syncHealth = validateSyncHealth({ ...state.syncHealth, status: 'cancelled', finishedAt: new Date().toISOString(), retryable: true });
     if (Object.values(restored.providerProfiles).some(p => CONSOLE_BINDING_PROVIDERS.includes(p.provider) && typeof p.sourceAccountFingerprint === 'string')) await migrateConsoleFingerprints(restored.providerProfiles, await installSecretForWrite());
     for (const [, state] of Object.entries(restored.providers)) { const profile = restored.providerProfiles[state.activeProfileId]; if (profile) { profile.state = { ...state }; delete profile.state.activeProfileId; } }
     const validated = await validateForWriter(restored), targetDigest = await providerCheckDigest(validated);
-    const previous = source.stored[DATABASE_STORAGE_KEY], previousDatabaseDigest = previous ? await providerCheckDigest(previous) : null;
-    const restoredPreferences = preferences === undefined ? null : validateUiPreferences({ ...await getUiPreferences(), ...preferences });
+    const previous = source.stored[DATABASE_STORAGE_KEY], previousDatabaseDigest = previous ? await catalogDigest(previous) : null;
+    const restoredPreferences = preferences === undefined ? null : validateUiPreferences({ ...await readablePreferences(), ...preferences });
     // 1. Prepare: copy the damaged supporting data. Nothing has been replaced yet.
     const transactionId = crypto.randomUUID();
     const record = { format: 2, transactionId, phase: 'pending', createdAt: new Date().toISOString(), sourceDigest: source.digest, previousDatabaseDigest, targetDigest, observations: source.stored[OBSERVATION_KEY], observationHead: source.stored[OBSERVATION_HEAD_KEY], providerChecks: source.stored[PROVIDER_CHECKS_KEY], providerScans: source.stored.galacticLibraryProviderScans };
     try { await committedArea.set({ [RECOVERY_PENDING_KEY]: record }); }
     catch (error) { await reconcileRecoveryReplacement().catch(() => { }); throw Error('Galactic Library could not set the unverified data aside, so nothing was replaced. Free some browser storage or export recovery data, then try again. ' + error.message); }
     // 2. Commit: the validated backup and the commit marker in one write.
-    const updates = { ...retirement.patch, [RECOVERY_COMMIT_KEY]: { transactionId, committedAt: new Date().toISOString() }, [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), galacticLibraryProviderScans: {}, [FEED_UPLOAD_KEY]: {}, [NOTIFICATIONS]: { enabled: false, lastNotifiedDay: '' }, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {} };
+    const updates = { ...retirement.patch, [RECOVERY_COMMIT_KEY]: { transactionId, committedAt: new Date().toISOString() }, [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), galacticLibraryProviderScans: {}, [FEED_UPLOAD_KEY]: {}, [NOTIFICATIONS]: { enabled: false, lastNotifiedDay: '' }, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {}, [GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY]: null, [DOWNGRADE_KEY]: null };
     if (restoredPreferences) updates[UI_PREFERENCES_KEY] = restoredPreferences;
     await certificates.clear();
     try { await committedArea.set(updates); }
@@ -1408,6 +1442,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         throw Error('The replacement could not be saved; your library was not changed. ' + error.message);
       }
     }
+    downgradeCache = null;
     // 3. Roll forward: retire the quarantined data, then complete the record.
     retiringObservation = null; activeEnvelope = null; observationVersions.clear();
     try { await reconcileRecoveryReplacement(); } catch {/* Committed; the next operation or start finishes it. */ }
@@ -1447,26 +1482,125 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const backup = createBackup(database, preferences);
     return libraryFault ? { ...backup, scope: 'committed-catalog', excluded } : backup;
   }
+  // The same library in the format Galactic Library 1.2.0 and earlier can restore. Reads only.
+  async function legacyBackupPayload() {
+    const database = await readableDatabase(), preferences = await getUiPreferences();
+    if (isProvisionalView(database)) throw Error('A one-time update to your library has not been saved yet, so a backup for older versions cannot be made. Your library was not changed. Free some browser storage or restart the browser, then try again. Export backup still works.');
+    const backup = createLegacyBackup(database, preferences);
+    return libraryFault ? { ...backup, scope: 'committed-catalog', excluded: ['unverified-or-uncommitted-supporting-data'] } : backup;
+  }
+  // Prepare library for downgrade. The installed library is rewritten in the
+  // format older versions read, so one of them can be installed over this version
+  // while settings and companion connections stay in place.
+  //
+  // The commit is one storage write carrying the converted library, the retired
+  // supporting records older versions refuse, and DOWNGRADE_KEY. The marker holds
+  // the digest of the converted library, so what is stored decides every
+  // interruption: a marker without its library is not a commit. While the marker
+  // stands, this version neither reads nor writes the library: reading it would
+  // immediately save it in the current format again. Settings stay available.
+  // The pause ends when the library changed (an older version used it), when an
+  // older version ran, or when the person chooses to keep using this version.
+  let downgradeCache, downgradePending = null, olderVersionRan = false;
+  const versionParts = value => String(value ?? '').split('.').map(part => Number.parseInt(part, 10) || 0);
+  const olderVersion = (value, than) => { const a = versionParts(value), b = versionParts(than); for (let n = 0; n < Math.max(a.length, b.length); n++) if ((a[n] ?? 0) !== (b[n] ?? 0)) return (a[n] ?? 0) < (b[n] ?? 0); return false; };
+  async function downgradeMarker() {
+    if (downgradeCache !== undefined) return downgradeCache;
+    return downgradePending ??= (async () => {
+      try {
+        const read = async () => { const stored = await committedArea.get({ [DOWNGRADE_KEY]: null, [DATABASE_STORAGE_KEY]: null }), marker = stored[DOWNGRADE_KEY], raw = stored[DATABASE_STORAGE_KEY]; return { marker, holds: Boolean(marker) && raw?.schemaVersion === LEGACY_SCHEMA_VERSION && marker.digest === await catalogDigest(raw) }; };
+        const { [DOWNGRADE_KEY]: present } = await committedArea.get({ [DOWNGRADE_KEY]: null });
+        if (!present) return downgradeCache = null;
+        let { marker, holds } = await read();
+        // The browser reports that an older version ran just after this worker starts.
+        if (holds && !olderVersionRan && downgradeSettleMs) { await new Promise(done => setTimeout(done, downgradeSettleMs)); ({ marker, holds } = await read()); }
+        if (holds && !(olderVersionRan && olderVersion(olderVersionRan, marker.preparedBy))) return downgradeCache = marker;
+        await committedArea.remove([DOWNGRADE_KEY]);
+        return downgradeCache = null;
+      } finally { downgradePending = null; }
+    })();
+  }
+  // Companions treat this wording as a temporary condition, so their saved connection is kept.
+  async function requireNotPrepared() {
+    if (await downgradeMarker()) throw Object.assign(Error(DOWNGRADE_PAUSED), { code: 'downgrade-prepared' });
+  }
+  async function getDowngradeState() {
+    const marker = await downgradeMarker();
+    return marker ? { prepared: true, preparedAt: marker.preparedAt, targetSchema: LEGACY_SCHEMA_VERSION } : { prepared: false };
+  }
+  async function reportOlderVersion(previousVersion) { olderVersionRan = previousVersion || false; downgradeCache = undefined; }
+  async function downgradeSource(restoreToken) {
+    const session = activeRestoreSession(restoreToken, activeSenderContext);
+    if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
+    const database = await getDatabase(), current = createBackup(database).database;
+    if (!session.validated.complete) throw Error('This file is not a complete backup of the current library format. Nothing was changed. Choose Export backup, then select that file here.');
+    if (!equalStoredJson(session.validated.database, validateDatabase(structuredClone(current)))) throw Error('This backup does not match your current library, so it could not bring everything back. Nothing was changed. Choose Export backup again, then select the new file here.');
+    const recent = Object.entries((await storageArea.get({ [SCANS]: {} }))[SCANS] ?? {}).filter(([, scan]) => Date.now() - Date.parse(scan?.startedAt) < 10 * 60 * 1000);
+    if (recent.length) throw Error('A library scan is still running. Nothing was changed. Let it finish, or choose Prevent this import from saving in Providers, then try again.');
+    return database;
+  }
+  /** Checks the saved backup against the installed library and lists what the older format leaves out. */
+  async function checkDowngradeBackup(restoreToken) {
+    const database = await downgradeSource(restoreToken);
+    return { itemCount: Object.keys(database.providerItems).length, notIncluded: describeLegacyLimits(projectLegacyDatabase(database).report), digest: await providerCheckDigest(database) };
+  }
+  async function prepareLibraryForDowngrade(restoreToken, options = {}) {
+    if (options?.confirmed !== true) throw Error('Confirm that your library should be prepared for an older version.');
+    const database = await downgradeSource(restoreToken);
+    if (options.expectedDigest !== await providerCheckDigest(database)) throw Error('Your saved library changed after the backup was checked. Nothing was changed. Export and select a new backup.');
+    for (const provider of Object.keys(database.providers)) cancelProfileAttempt(database, provider);
+    const legacy = projectLegacyDatabase(database).database, transactionId = crypto.randomUUID();
+    const marker = { format: 1, transactionId, preparedBy: appVersion(), preparedAt: new Date().toISOString(), digest: await catalogDigest(legacy) };
+    // Pending observations and completed checks are already part of `database`.
+    // Older versions would refuse their records, and could not remove the
+    // installation secret; the console flag must not skip links saved meanwhile.
+    const retired = [OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, CONSOLE_MIGRATION_KEY, INSTALL_SECRET_META_KEY];
+    const updates = { ...Object.fromEntries(retired.map(key => [key, null])), [SCANS]: {}, [FEED_UPLOAD_KEY]: {}, [PROFILE_HINTS]: profileHints(legacy), [DATABASE_STORAGE_KEY]: legacy, [DOWNGRADE_KEY]: marker };
+    await certificates.clear();
+    try { await committedArea.set(updates); }
+    catch (error) {
+      // Only the acknowledgement may have been lost; what is stored decides.
+      let stored;
+      try { downgradeCache = undefined; stored = await downgradeMarker(); }
+      catch { invalidateQuerySnapshot(null, 'downgrade-prepared'); throw Error('Galactic Library could not confirm whether your library was prepared. Reload this page to see its current state. ' + error.message); }
+      if (stored?.transactionId !== transactionId) throw Error('Your library could not be prepared and was not changed. Free some browser storage, then try again. ' + error.message);
+    }
+    downgradeCache = marker; restoreSessions.delete(restoreToken);
+    activeEnvelope = null; observationVersions.clear(); providerChecksPresent = false; invalidateObservationSnapshot(); leaveProvisional(); invalidateQuerySnapshot(null, 'downgrade-prepared');
+    try { await committedArea.remove(retired); } catch {/* Already empty; an empty record is the same as none. */ }
+    return { prepared: true, itemCount: Object.keys(legacy.providerItems).length };
+  }
+  /** Keep using this version: the next read upgrades the library again, as after any update. */
+  async function cancelDowngradePreparation() {
+    if (!await downgradeMarker()) return { prepared: false };
+    try { await committedArea.remove([DOWNGRADE_KEY]); }
+    catch (error) { if ((await committedArea.get({ [DOWNGRADE_KEY]: null }))[DOWNGRADE_KEY]) throw error; }
+    downgradeCache = null; invalidateQuerySnapshot(null, 'downgrade-cancelled');
+    // The preparation has ended either way; a failed upgrade is reported and retried by the next read.
+    await migrateConsoleAccountBindings().catch(() => { });
+    return { prepared: false };
+  }
   function pruneReadSessions() {
     const now = Date.now();
     for (const [token, session] of readSessions) if (session.expiresAt <= now) readSessions.delete(token);
   }
   async function beginChunkedRead(kind, arg = null, owner = activeSenderContext) {
     pruneReadSessions();
-    if (!['committedView', 'backupExport'].includes(kind)) throw Error('Unsupported chunked read kind.');
+    if (!['committedView', 'backupExport', 'legacyBackupExport'].includes(kind)) throw Error('Unsupported chunked read kind.');
     const payload = kind === 'committedView'
       ? await getCommittedLibraryView(arg)
-      : await backupPayload();
+      : kind === 'legacyBackupExport' ? await legacyBackupPayload() : await backupPayload();
+    const summary = payload.legacyExport ? { summary: payload.legacyExport } : {};
     const json = JSON.stringify(payload);
     // Small libraries (<= 2 MiB chars, guaranteed <= 6 MiB UTF-8 even for dense Unicode) return inline in one IPC round-trip.
     const step = Math.floor(BACKUP_RESTORE_CHUNK_BYTES / 2);
-    if (json.length <= step) return { inline: true, payload };
+    if (json.length <= step) return { inline: true, payload, ...summary };
     // Bound worker RAM to at most two concurrent chunked read buffers.
     while (readSessions.size >= 2) { const oldest = readSessions.keys().next().value; readSessions.delete(oldest); }
     const readToken = crypto.randomUUID();
     const chunkCount = Math.ceil(json.length / step);
     readSessions.set(readToken, { readToken, owner: owner ?? null, json, step, chunkCount, expiresAt: Date.now() + READ_SESSION_TTL_MS });
-    return { inline: false, readToken, totalChars: json.length, chunkCount, maxChunkBytes: step };
+    return { inline: false, readToken, totalChars: json.length, chunkCount, maxChunkBytes: step, ...summary };
   }
   async function readChunkedSlice(readToken, index, owner = activeSenderContext) {
     pruneReadSessions();
@@ -1517,7 +1651,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     return readDatabase(cacheQuerySnapshots, { enableSnapshotCache: false });
   }
   async function readDatabase(reuseCommittedValidation = false, { enableSnapshotCache = reuseCommittedValidation } = {}) {
-    await recoverObservations();
+    await recoverObservations(); await requireNotPrepared();
     // A successful refresh commit should publish a proof for its next batch,
     // even if no Options/companion query has requested a snapshot yet.
     if (enableSnapshotCache && cacheQuerySnapshots) querySnapshotsUsed = true;
@@ -2158,11 +2292,26 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
 
   async function clearDatabase() {
+    // An interrupted save that cannot be settled (for example because storage is full) does not block removal either.
+    const condition = await recoveryCondition().catch(() => 'unsettled');
     leaveProvisional();
-    const retirement = await GalacticPurchaseSync.retirementPatch(storageArea);
-    await storageArea.remove([PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY]);
+    const retirement = await peerPatch(() => GalacticPurchaseSync.retirementPatch(storageArea), {});
+    const keys = [PROVIDER_CHECKS_KEY, 'galacticPurchaseSync', 'galacticLibraryProviderDiagnostics', DATABASE_STORAGE_KEY, EXTERNAL_CLIENT_IDS_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY, SCANS, NOTIFICATIONS, FEED_UPLOAD_KEY, UI_PREFERENCES_KEY, KINDLE_REFRESH_KEY, KINDLE_REFRESH_ARCHIVES_KEY, INSTALL_SECRET_META_KEY];
+    // The ordinary journaled removal needs the library it removes to be readable.
+    // Otherwise remove the same data directly, together with the supporting
+    // records that belong to it. Repeating it after an interruption finishes it.
+    if (condition) await clearUnreadable([...keys, PROFILE_HINTS, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, DOWNGRADE_KEY]);
+    else await storageArea.remove(keys);
     Promise.resolve().then(() => onPurchaseSyncInvalidated(retirement.retired)).catch(() => { });
     await clearRecoveryRecords();
+  }
+  async function clearUnreadable(keys) {
+    await certificates.clear();
+    try { await committedArea.remove(keys); }
+    catch (error) {
+      const left = await committedArea.get(Object.fromEntries(keys.map(key => [key, null])));
+      if (keys.some(key => left[key] !== null)) throw Error('Your library could not be cleared completely. Choose Clear library again to finish. ' + error.message);
+    } finally { retiringObservation = null; activeEnvelope = null; observationVersions.clear(); providerChecksPresent = false; downgradeCache = undefined; invalidateObservationSnapshot(); invalidateQuerySnapshot(null, 'cleared'); }
   }
   // Recovery records can hold copies of the API key and installation secret.
   // Clear removes them last and directly: until the library is gone they are
@@ -3034,6 +3183,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     beginChunkedRead, readChunkedSlice, closeChunkedRead,
     beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore,
     getRecoveryReplacementState, commitRecoveryReplacement,
+    getDowngradeState, checkDowngradeBackup, prepareLibraryForDowngrade, cancelDowngradePreparation,
     saveOwnershipPolicy,
     migrateConsoleAccountBindings,
     beginCompanionFeed, appendCompanionFeed, commitCompanionFeed, removeCompanionFeed,
@@ -3062,7 +3212,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     pendingScanCompletion = null;
     pendingAdmission = null;
     pendingIdentityCatalog = null;
-    try { if (STORAGE_OPERATION_MATRIX[operation]?.mode === 'read' || operation === 'commitRecoveryReplacement') await readableRecovery(); else await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
+    try { if (STORAGE_OPERATION_MATRIX[operation]?.mode === 'read' || ['commitRecoveryReplacement', 'clearDatabase'].includes(operation)) await readableRecovery(); else await recoverObservations(); return await operations[operation](...values); } finally { activeObservationRead = null; pendingScanCompletion = null; pendingAdmission = null; pendingIdentityCatalog = null; activeOperation = null; activeResponseMode = 'full'; activeSenderContext = null; end(); }
   }
 
   function execute(operation, args = [], timing = null, options = {}) {
@@ -3070,7 +3220,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       return Promise.reject(new Error('Unsupported Galactic Library storage operation.'));
     }
     // Cross-page admission guard; persistence transactions/order are unchanged.
-    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore' || operation === 'commitRecoveryReplacement';
+    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore' || operation === 'commitRecoveryReplacement' || operation === 'prepareLibraryForDowngrade';
     if (replacementPending && (replacement || operation === 'removeProviderProfile')) return Promise.reject(Error('A library replacement is already in progress. Wait for it to finish.'));
     // Capture the request at admission, before callers can mutate it.
     let values;
@@ -3163,10 +3313,11 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
   return Object.freeze({
     execute,
-    runExclusive,
+    // Purchase sharing keeps its saved connection untouched while the library is prepared for an older version.
+    runExclusive: work => runExclusive(async () => { await requireNotPrepared(); return work(); }),
     logicalStorage,
     accountBinding,
-    invalidateRefreshPreflight,
+    invalidateRefreshPreflight, reportOlderVersion,
     getLocalAggregateCounters,
     getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, uncommittedIdentities, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
     ...Object.fromEntries(STORAGE_OPERATIONS.map((name) => [name, (...args) => execute(name, args)]))

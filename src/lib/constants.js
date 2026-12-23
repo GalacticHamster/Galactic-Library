@@ -14,3 +14,6 @@ export const OWNERSHIP_STATES = Object.freeze(['owned', 'subscription', 'borrowe
 
 // Legacy input spellings only; permanent acquisition method is provenance.
 export const normalizeOwnership = value => ['claimed','permanently_claimed'].includes(value) ? 'owned' : value;
+// Set while the library is prepared for an older version; see prepareLibraryForDowngrade.
+export const DOWNGRADE_STORAGE_KEY = 'galacticLibraryDowngradePrepared';
+export const DOWNGRADE_PAUSED = 'Your library is prepared for an older version of Galactic Library, so it is unavailable in this version. Nothing was removed. Install the older version over this one, or choose Keep using this version in Galactic Library.';

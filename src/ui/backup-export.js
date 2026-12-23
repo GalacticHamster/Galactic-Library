@@ -7,9 +7,9 @@ export function handoffDownload(blob,filename){
   try{link.click();}finally{link.remove();URL.revokeObjectURL(url);}
 }
 
-export function createBackupExporter({button,status,read,readBlob=null,prepare=createBackup,serialize=value=>JSON.stringify(value,null,2),download=handoffDownload,paint,canStart=()=>true}){
+export function createBackupExporter({button,status,read,readBlob=null,prepare=createBackup,serialize=value=>JSON.stringify(value,null,2),download=handoffDownload,paint,canStart=()=>true,id='backup-export',filename='galactic-library-backup-v1.json',success='Backup download handed to your browser. Check your downloads for the saved file.'}){
   const label=button.textContent;
-  const operation=createOperation({id:'backup-export',name:'Preparing export...',status,controls:[button],paint,changed:state=>{
+  const operation=createOperation({id,name:'Preparing export...',status,controls:[button],paint,changed:state=>{
     button.textContent=['starting','running'].includes(state.state)?'Preparing export...':label;
   }});
   function run(){
@@ -27,9 +27,9 @@ export function createBackupExporter({button,status,read,readBlob=null,prepare=c
         blob=new Blob([serialize(backup)],{type:'application/json'});
       }
       await context.phase('Handing backup download to your browser...');
-      await download(blob,'galactic-library-backup-v1.json');
+      await download(blob,filename);
       return {handedToBrowser:true};
-    },{success:'Backup download handed to your browser. Check your downloads for the saved file.'});
+    },{success});
   }
   return {run,get busy(){return operation.busy;}};
 }

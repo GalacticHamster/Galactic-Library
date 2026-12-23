@@ -8,6 +8,8 @@ import {bindBackupRestore,BACKUP_SCOPE_HELP,RESTORE_LOCAL_HELP,CLEAR_LIBRARY_HEL
 import {applyMutationDelta} from '../lib/mutation-delta.js';
 import {createLibraryLoader} from './library-loading.js';
 import {createBackupExporter,handoffDownload} from './backup-export.js';
+import {bindDowngradePreparation} from './downgrade-preparation.js';
+import {DOWNGRADE_STORAGE_KEY} from '../lib/constants.js';
 import {bindMetadataConsent} from './metadata-consent.js';
 import {createOperation,afterFeedbackPaint,performAction,bindOperationSummary} from './operation-feedback.js';
 import {accountLabel} from './item-presentation.js';
@@ -52,7 +54,7 @@ import {saveOwnershipReview,removeOwnershipReview,saveOwnershipCorrections,impor
 import {createEnrichmentWorkbench} from './enrichment-workbench.js';
 import {bookReviewCounts,receiptReviewCounts} from './review-status.js';
 import {applyReviewedEnrichments,dismissEnrichmentReviews,undoEnrichmentSelections} from '../lib/storage.js';
-import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
+import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, exportLegacyBackup, getDowngradeState, checkDowngradeBackup, prepareLibraryForDowngrade, cancelDowngradePreparation, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
 import { DATABASE_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY } from '../lib/constants.js';
 import {OBSERVATION_KEY,OBSERVATION_HEAD_KEY} from '../lib/observation-overlays.js';
 import { findDuplicateCandidates } from '../lib/duplicate-review.js';
@@ -968,23 +970,36 @@ for(const button of document.querySelectorAll('#export-raw-library,#export-recov
 const libraryLoader=createLibraryLoader({panel:document.querySelector('#library-load-status'),message:document.querySelector('#library-load-status span'),retry:document.querySelector('#retry-library-load'),rawExport:document.querySelector('#export-raw-library'),content:document.querySelector('#library-section'),load:refreshView});
 const refresh=(...args)=>libraryLoader.refresh(...args);
 
-const backupExporter=createBackupExporter({button:document.querySelector('#export'),status:backupStatus,readBlob:()=>exportBackupBlob(),canStart:()=>!backupRestore.saving&&!clearOperation.busy});
+const backupExporter=createBackupExporter({button:document.querySelector('#export'),status:backupStatus,readBlob:()=>exportBackupBlob(),canStart:()=>!backupRestore.saving&&!clearOperation.busy&&!downgradePreparation.busy});
 const exportCurrentBackup=()=>backupExporter.run();
 document.querySelector('#export').addEventListener('click',()=>exportCurrentBackup().catch(()=>{}));
 
+const olderVersionStatus=document.querySelector('#older-version-status'),legacyLimits=document.querySelector('#legacy-export-limits');
+const legacyExporter=createBackupExporter({id:'legacy-backup-export',button:document.querySelector('#export-legacy'),status:olderVersionStatus,filename:'galactic-library-backup-for-1.2.0-and-earlier.json',success:'Backup for older versions handed to your browser. Your library was not changed. It leaves out the details listed here, so keep a normal backup as well.',canStart:()=>!backupRestore.saving&&!clearOperation.busy&&!downgradePreparation.busy,readBlob:async()=>{
+  legacyLimits.replaceChildren();const {blob,notIncluded}=await exportLegacyBackup();
+  legacyLimits.replaceChildren(...notIncluded.map(line=>Object.assign(document.createElement('li'),{textContent:line})));return blob;
+}});
+document.querySelector('#export-legacy').addEventListener('click',()=>legacyExporter.run().catch(()=>{}));
+document.querySelector('#downgrade-export').addEventListener('click',()=>exportCurrentBackup().then(()=>{olderVersionStatus.textContent='Backup download handed to your browser. When it is saved, choose Select saved backup.';},error=>{olderVersionStatus.textContent=error.message;}));
+
 bindPerformanceDiagnostics({button:document.querySelector('#export-timing-summary'),status:document.querySelector('#performance-diagnostics-status'),worker:document.querySelector('#performance-diagnostics-worker'),runtime:chrome.runtime});
 
-document.querySelector('label[for="import"]').addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();if(!document.querySelector('#import').disabled)document.querySelector('#import').click();}});
+for(const id of ['import','downgrade-backup'])document.querySelector(`label[for="${id}"]`).addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();const input=document.querySelector('#'+id);if(!input.disabled)input.click();}});
 
 document.querySelector('#backup-scope-help').textContent=BACKUP_SCOPE_HELP+' '+RESTORE_LOCAL_HELP;
 document.querySelector('#clear-library-help').textContent=CLEAR_LIBRARY_HELP;
-const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,recoveryState:getRecoveryReplacementState,commitRecovery:commitRecoveryReplacement,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},exportRecovery:exportRecoveryData,parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>libraryLoader.reload(),exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
+const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,recoveryState:getRecoveryReplacementState,commitRecovery:commitRecoveryReplacement,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},exportRecovery:exportRecoveryData,parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>{downgradePreparation.refreshState();return libraryLoader.reload();},exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
+
+const downgradePreparation=bindDowngradePreparation({input:document.querySelector('#downgrade-backup'),status:olderVersionStatus,keep:document.querySelector('#keep-current-version'),reload:()=>libraryLoader.reload(),controls:[document.querySelector('#clear'),document.querySelector('#import')],
+  canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!legacyExporter.busy&&!clearOperation.busy,api:{state:getDowngradeState,begin:beginBackupRestore,append:appendBackupRestoreChunk,abort:abortBackupRestore,check:checkDowngradeBackup,prepare:prepareLibraryForDowngrade,cancel:cancelDowngradePreparation}});
+const downgradeStateChanged=()=>{downgradePreparation.refreshState();if(!downgradePreparation.busy)libraryLoader.reload().catch(()=>{});};
+downgradePreparation.refreshState();
 
 const clearOperation=createOperation({id:'library-clear',name:'Clearing local library...',status:backupStatus,controls:[document.querySelector('#clear'),document.querySelector('#import'),document.querySelector('#export')]});
 document.querySelector('#clear').addEventListener('click', async () => {
-  if(clearOperation.busy||backupRestore.busy||backupExporter.busy)return;
+  if(clearOperation.busy||backupRestore.busy||backupExporter.busy||downgradePreparation.busy)return;
   if (!confirm(CLEAR_LIBRARY_WARNING)) return;
-  clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
+  clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}downgradePreparation.refreshState();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
 });
 downloadComixologyListButton.addEventListener('click', () => performAction({button:downloadComixologyListButton,status:backupStatus,name:'Preparing Comixology review list...',success:'Review list download handed to your browser.',task:() => {
   const blob = new Blob([comixologyReviewMarkdown(database.providerItems, 'Current Galactic Library')], { type: 'text/markdown' });
@@ -1097,6 +1112,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === 'local' && [DATABASE_STORAGE_KEY,OBSERVATION_KEY,OBSERVATION_HEAD_KEY].some(key=>Object.hasOwn(changes,key))) {backupRestore.changed();contentsScanProgress.changed();}
   else if(areaName==='local'&&(changes.galacticLibraryProviderScans||changes.galacticLibraryProviderChecks)&&workspace.workspace==='providers')contentsScanProgress.changed();
   if(areaName==='local'&&changes.galacticLibraryProviderChecks)backupRestore.changed();
+  if(areaName==='local'&&(changes[DOWNGRADE_STORAGE_KEY]?.oldValue||changes[DOWNGRADE_STORAGE_KEY]?.newValue))downgradeStateChanged();
   if (areaName === 'local' && changes[SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY]) {
     showEnrichmentActions.checked = workspace.workspace === 'books';
     if (database) render();
@@ -1112,6 +1128,7 @@ chrome.runtime.onMessage?.addListener((message,sender)=>{
     if([DATABASE_STORAGE_KEY,OBSERVATION_KEY,OBSERVATION_HEAD_KEY].some(key=>message.keys.includes(key))){backupRestore.changed();contentsScanProgress.changed();}
     else if(message.keys.some(key=>['galacticLibraryProviderScans','galacticLibraryProviderChecks'].includes(key))&&workspace.workspace==='providers')contentsScanProgress.changed();
     if(message.keys.includes('galacticLibraryProviderChecks'))backupRestore.changed();
+    if(message.keys.includes(DOWNGRADE_STORAGE_KEY))downgradeStateChanged();
     if(message.keys.includes(SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY)){showEnrichmentActions.checked=workspace.workspace==='books';if(database)render();}
     if(!googleBooksRunning&&(message.keys.includes(GOOGLE_BOOKS_API_KEY_STORAGE_KEY)||message.keys.includes(GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY)))renderGoogleBooksEnrichment().catch(()=>{});
   }
