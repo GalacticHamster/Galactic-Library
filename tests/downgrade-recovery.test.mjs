@@ -169,6 +169,46 @@ test('keep using this version: upgrades again, keeps everything a person entered
   assert.deepEqual(createBackup(await writerFor(mem).getDatabase()).database, validateDatabase(createBackup(original).database), 'the full backup brings back the complete library');
 });
 
+test('restore full library: the checked backup brings the original library back in one write, with settings and connections', async () => {
+  const mem = fresh(), text = await backupText(mem), before = structuredClone(mem.values), original = await writerFor(mem).getDatabase(), { writer, commit } = await prepare(mem, undefined, text); await commit();
+  const state = await writer.getDowngradeState(); assert(state.notIncluded.length, 'what was left out can be shown when cancelling');
+  assert(JSON.stringify(mem.values[MARKER]).length < 4000, 'no second copy of the library is stored'); assert(!JSON.stringify(mem.values[MARKER]).includes(API_KEY));
+  mem.state.log.length = 0; const result = await writer.cancelDowngradePreparation(await stage(writer, text)); assert.equal(result.restored, true);
+  assert.equal(mem.state.log.filter(w => w.op === 'set' && w.keys.includes(DB) && w.keys.includes(MARKER)).length, 1, 'library and preparation change together');
+  for (const w of [writer, writerFor(mem)]) {
+    const db = await w.getDatabase(); assert.equal((await w.getDowngradeState()).prepared, false);
+    assert.deepEqual(createBackup(db).database, validateDatabase(createBackup(original).database), 'everything the backup holds is back');
+    assert.deepEqual(preserved(db), preserved(original)); assert(Object.values(db.providerItems).some(i => i.metadata?.epicNamespace || i.metadata?.steamAppIdVerified));
+  }
+  assert.deepEqual(settingsOf(mem.values), settingsOf(before), 'settings and companion connections were never touched'); assert.equal(mem.values[MARKER], undefined);
+  await writer.saveOwnershipPolicy({ allOwned: true }); assert.equal((await writerFor(mem).getDatabase()).ownershipPolicy.allOwned, true);
+});
+
+test('restore full library: any other file is refused and the library stays prepared', async () => {
+  const mem = fresh(), text = await backupText(mem), good = JSON.parse(text), { writer, commit } = await prepare(mem, undefined, text); await commit(); const stored = structuredClone(mem.values);
+  const other = structuredClone(good); Object.values(other.database.providerItems)[0].title = 'Synthetic other title';
+  const legacy = (await import('../src/lib/legacy-backup.js')).createLegacyBackup(await writerFor(fresh()).getDatabase());
+  for (const file of [other, legacy, { ...good, scope: 'committed-catalog' }]) await assert.rejects(writer.cancelDowngradePreparation(await stage(writer, JSON.stringify(file))), /not the backup that was checked.*Nothing was changed/);
+  await assert.rejects(writer.cancelDowngradePreparation(await stage(writer, '{"broken":')));
+  await assert.rejects(writer.cancelDowngradePreparation('unknown-token'));
+  assert.deepEqual(mem.values, stored); assert.equal((await writer.getDowngradeState()).prepared, true);
+  // After an older version used the library, the file no longer describes it: only the ordinary confirmed restore may replace it.
+  const token = await stage(writer, text), [ref, saved] = Object.entries(mem.values[DB].titleAliases)[0]; mem.values[DB].titleAliases[ref] = { ...saved, titles: ['Added in the older version'] };
+  const later = writerFor(mem); await assert.rejects(later.cancelDowngradePreparation(await stage(later, text)), /no longer prepared/); assert(token);
+  assert.equal((await later.getDatabase()).titleAliases[ref].titles[0], 'Added in the older version');
+});
+
+test('restore full library: a failed write or an interruption leaves the prepared library or the original one', async () => {
+  for (const mode of ['reject', 'lost-ack', 'crash-before', 'crash-after']) {
+    const mem = fresh(), text = await backupText(mem), original = await writerFor(mem).getDatabase(), { writer, commit } = await prepare(mem, undefined, text); await commit(); const stored = structuredClone(mem.values); let hits = 0;
+    const token = await stage(writer, text); mem.state.hook = (op, keys) => op === 'set' && keys.includes(DB) && !hits++ ? mode : null;
+    const outcome = await writer.cancelDowngradePreparation(token).then(() => 'done', error => error.message); mem.state.dead = false; mem.state.hook = null; const next = writerFor(mem);
+    if (mode === 'reject') assert.match(outcome, /still prepared for an older version/); if (mode === 'lost-ack') assert.equal(outcome, 'done');
+    if (['reject', 'crash-before'].includes(mode)) { assert.deepEqual(mem.values, stored, mode); assert.equal((await next.getDowngradeState()).prepared, true); await next.cancelDowngradePreparation(await stage(next, text)); }
+    assert.deepEqual(createBackup(await writerFor(mem).getDatabase()).database, validateDatabase(createBackup(original).database), mode);
+  }
+});
+
 test('restore and Clear work directly from a prepared library', async () => {
   let mem = fresh(); const text = await backupText(mem); let { writer, commit } = await prepare(mem); await commit();
   const state = await writer.getRecoveryReplacementState(); assert.equal(state.condition, 'downgrade-prepared');
@@ -191,5 +231,5 @@ test('returning from an older version resumes automatically; reloading this vers
 });
 
 test('prepare: what is stored is accepted by the current reader unchanged and matches its recorded digest', async () => {
-  const mem = fresh(); await (await prepare(mem)).commit(); assert.equal(mem.values[MARKER].digest, await providerCheckDigest(mem.values[DB])); assert.equal(mem.values[MARKER].preparedBy, '1.3.0'); assert.deepEqual(Object.keys(mem.values[MARKER]).sort(), ['digest', 'format', 'preparedAt', 'preparedBy', 'transactionId']);
+  const mem = fresh(); await (await prepare(mem)).commit(); assert.equal(mem.values[MARKER].digest, await providerCheckDigest(mem.values[DB])); assert.equal(mem.values[MARKER].preparedBy, '1.3.0'); assert.deepEqual(Object.keys(mem.values[MARKER]).sort(), ['digest', 'format', 'fullDigest', 'notIncluded', 'preparedAt', 'preparedBy', 'transactionId']);
 });

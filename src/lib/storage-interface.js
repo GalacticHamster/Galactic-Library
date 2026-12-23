@@ -90,7 +90,7 @@ export const STORAGE_OPERATION_MATRIX = Object.freeze({
   getDowngradeState: Object.freeze({ category: 'logical-store', stores: ['meta'], mode: 'read' }),
   checkDowngradeBackup: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical'], mode: 'read' }),
   prepareLibraryForDowngrade: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
-  cancelDowngradePreparation: Object.freeze({ category: 'logical-store', stores: ['accounts', 'meta'], mode: 'write', durability: 'strict' }),
+  cancelDowngradePreparation: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
   restoreDatabase: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
   clearDatabase: Object.freeze({ category: 'logical-store', stores: ['accounts', 'providerItems', 'userData', 'history', 'canonical', 'meta'], mode: 'write', durability: 'strict' }),
 

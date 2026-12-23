@@ -16,4 +16,4 @@ export const OWNERSHIP_STATES = Object.freeze(['owned', 'subscription', 'borrowe
 export const normalizeOwnership = value => ['claimed','permanently_claimed'].includes(value) ? 'owned' : value;
 // Set while the library is prepared for an older version; see prepareLibraryForDowngrade.
 export const DOWNGRADE_STORAGE_KEY = 'galacticLibraryDowngradePrepared';
-export const DOWNGRADE_PAUSED = 'Your library is prepared for an older version of Galactic Library, so it is unavailable in this version. Nothing was removed. Install the older version over this one, or choose Keep using this version in Galactic Library.';
+export const DOWNGRADE_PAUSED = 'Your library is prepared for an older version of Galactic Library, so it is unavailable in this version. Install the older version over this one. To stay on this version, open Galactic Library and choose Restore full library, or Keep using this version.';

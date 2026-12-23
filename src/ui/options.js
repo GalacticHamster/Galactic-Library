@@ -984,13 +984,13 @@ document.querySelector('#downgrade-export').addEventListener('click',()=>exportC
 
 bindPerformanceDiagnostics({button:document.querySelector('#export-timing-summary'),status:document.querySelector('#performance-diagnostics-status'),worker:document.querySelector('#performance-diagnostics-worker'),runtime:chrome.runtime});
 
-for(const id of ['import','downgrade-backup'])document.querySelector(`label[for="${id}"]`).addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();const input=document.querySelector('#'+id);if(!input.disabled)input.click();}});
+for(const id of ['import','downgrade-backup','full-library-backup'])document.querySelector(`label[for="${id}"]`).addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();const input=document.querySelector('#'+id);if(!input.disabled)input.click();}});
 
 document.querySelector('#backup-scope-help').textContent=BACKUP_SCOPE_HELP+' '+RESTORE_LOCAL_HELP;
 document.querySelector('#clear-library-help').textContent=CLEAR_LIBRARY_HELP;
 const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,recoveryState:getRecoveryReplacementState,commitRecovery:commitRecoveryReplacement,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},exportRecovery:exportRecoveryData,parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>{downgradePreparation.refreshState();return libraryLoader.reload();},exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
 
-const downgradePreparation=bindDowngradePreparation({input:document.querySelector('#downgrade-backup'),status:olderVersionStatus,keep:document.querySelector('#keep-current-version'),reload:()=>libraryLoader.reload(),controls:[document.querySelector('#clear'),document.querySelector('#import')],
+const downgradePreparation=bindDowngradePreparation({input:document.querySelector('#downgrade-backup'),status:olderVersionStatus,keep:document.querySelector('#keep-current-version'),restoreInput:document.querySelector('#full-library-backup'),restoreControl:document.querySelector('#restore-full-library'),reload:()=>libraryLoader.reload(),controls:[document.querySelector('#clear'),document.querySelector('#import')],
   canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!legacyExporter.busy&&!clearOperation.busy,api:{state:getDowngradeState,begin:beginBackupRestore,append:appendBackupRestoreChunk,abort:abortBackupRestore,check:checkDowngradeBackup,prepare:prepareLibraryForDowngrade,cancel:cancelDowngradePreparation}});
 const downgradeStateChanged=()=>{downgradePreparation.refreshState();if(!downgradePreparation.busy)libraryLoader.reload().catch(()=>{});};
 downgradePreparation.refreshState();

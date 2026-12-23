@@ -1501,6 +1501,8 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   // immediately save it in the current format again. Settings stay available.
   // The pause ends when the library changed (an older version used it), when an
   // older version ran, or when the person chooses to keep using this version.
+  // The marker also holds the digest of the checked full backup, so that exact file
+  // can bring the original library back without a second copy being stored here.
   let downgradeCache, downgradePending = null, olderVersionRan = false;
   const versionParts = value => String(value ?? '').split('.').map(part => Number.parseInt(part, 10) || 0);
   const olderVersion = (value, than) => { const a = versionParts(value), b = versionParts(than); for (let n = 0; n < Math.max(a.length, b.length); n++) if ((a[n] ?? 0) !== (b[n] ?? 0)) return (a[n] ?? 0) < (b[n] ?? 0); return false; };
@@ -1526,7 +1528,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   }
   async function getDowngradeState() {
     const marker = await downgradeMarker();
-    return marker ? { prepared: true, preparedAt: marker.preparedAt, targetSchema: LEGACY_SCHEMA_VERSION } : { prepared: false };
+    return marker ? { prepared: true, preparedAt: marker.preparedAt, targetSchema: LEGACY_SCHEMA_VERSION, notIncluded: Array.isArray(marker.notIncluded) ? marker.notIncluded.filter(text => typeof text === 'string') : [] } : { prepared: false };
   }
   async function reportOlderVersion(previousVersion) { olderVersionRan = previousVersion || false; downgradeCache = undefined; }
   async function downgradeSource(restoreToken) {
@@ -1549,8 +1551,9 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const database = await downgradeSource(restoreToken);
     if (options.expectedDigest !== await providerCheckDigest(database)) throw Error('Your saved library changed after the backup was checked. Nothing was changed. Export and select a new backup.');
     for (const provider of Object.keys(database.providers)) cancelProfileAttempt(database, provider);
-    const legacy = projectLegacyDatabase(database).database, transactionId = crypto.randomUUID();
-    const marker = { format: 1, transactionId, preparedBy: appVersion(), preparedAt: new Date().toISOString(), digest: await catalogDigest(legacy) };
+    const { database: legacy, report } = projectLegacyDatabase(database), transactionId = crypto.randomUUID();
+    const fullDigest = await providerCheckDigest(activeRestoreSession(restoreToken, activeSenderContext).validated.database);
+    const marker = { format: 1, transactionId, preparedBy: appVersion(), preparedAt: new Date().toISOString(), digest: await catalogDigest(legacy), fullDigest, notIncluded: describeLegacyLimits(report) };
     // Pending observations and completed checks are already part of `database`.
     // Older versions would refuse their records, and could not remove the
     // installation secret; the console flag must not skip links saved meanwhile.
@@ -1570,15 +1573,48 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     try { await committedArea.remove(retired); } catch {/* Already empty; an empty record is the same as none. */ }
     return { prepared: true, itemCount: Object.keys(legacy.providerItems).length };
   }
-  /** Keep using this version: the next read upgrades the library again, as after any update. */
-  async function cancelDowngradePreparation() {
-    if (!await downgradeMarker()) return { prepared: false };
+  /**
+   * Keep using this version. With the full backup that was checked before the
+   * preparation, the original library returns in one write; companion connections
+   * and settings were never changed. Without it, the next read upgrades the
+   * prepared library again, as after any update, and the details format 13 cannot
+   * hold stay missing.
+   */
+  async function cancelDowngradePreparation(restoreToken = null) {
+    const marker = await downgradeMarker();
+    if (restoreToken !== null) {
+      if (!marker) throw Error('Your library is no longer prepared for an older version. Nothing was changed. To use this file, choose Restore backup in Settings.');
+      return restoreOriginalLibrary(restoreToken, marker);
+    }
+    if (!marker) return { prepared: false };
     try { await committedArea.remove([DOWNGRADE_KEY]); }
     catch (error) { if ((await committedArea.get({ [DOWNGRADE_KEY]: null }))[DOWNGRADE_KEY]) throw error; }
     downgradeCache = null; invalidateQuerySnapshot(null, 'downgrade-cancelled');
     // The preparation has ended either way; a failed upgrade is reported and retried by the next read.
     await migrateConsoleAccountBindings().catch(() => { });
     return { prepared: false };
+  }
+  async function restoreOriginalLibrary(restoreToken, marker) {
+    const session = activeRestoreSession(restoreToken, activeSenderContext);
+    if (!session.validated) await validateBackupRestore(restoreToken, activeSenderContext);
+    if (!session.validated.complete || typeof marker.fullDigest !== 'string' || await providerCheckDigest(session.validated.database) !== marker.fullDigest) throw Error('This is not the backup that was checked when your library was prepared. Nothing was changed. Select that file, or choose Restore backup in Settings to replace your library with a different backup.');
+    const original = structuredClone(session.validated.database);
+    for (const provider of Object.keys(original.providers)) cancelProfileAttempt(original, provider);
+    const validated = await validateForWriter(original);
+    await certificates.clear();
+    try { await committedArea.set({ [DATABASE_STORAGE_KEY]: validated, [PROFILE_HINTS]: profileHints(validated), [DOWNGRADE_KEY]: null }); }
+    catch (error) {
+      // Only the acknowledgement may have been lost; what is stored decides.
+      let still;
+      try { downgradeCache = undefined; still = await downgradeMarker(); }
+      catch { throw Error('Galactic Library could not confirm whether your library was restored. Reload this page to see its current state. ' + error.message); }
+      if (still) throw Error('Your full library could not be restored. It is still prepared for an older version and your backup is unchanged. Free some browser storage, then try again. ' + error.message);
+    }
+    downgradeCache = null; restoreSessions.delete(restoreToken);
+    activeEnvelope = null; observationVersions.clear(); invalidateObservationSnapshot(); leaveProvisional(); invalidateQuerySnapshot(null, 'downgrade-cancelled');
+    try { await committedArea.remove([DOWNGRADE_KEY]); } catch {/* An empty marker is the same as none. */ }
+    await migrateConsoleAccountBindings().catch(() => { });
+    return { prepared: false, restored: true, itemCount: Object.keys(validated.providerItems).length };
   }
   function pruneReadSessions() {
     const now = Date.now();
@@ -3220,7 +3256,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       return Promise.reject(new Error('Unsupported Galactic Library storage operation.'));
     }
     // Cross-page admission guard; persistence transactions/order are unchanged.
-    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore' || operation === 'commitRecoveryReplacement' || operation === 'prepareLibraryForDowngrade';
+    const replacement = operation === 'restoreDatabase' || operation === 'clearDatabase' || operation === 'commitBackupRestore' || operation === 'commitRecoveryReplacement' || operation === 'prepareLibraryForDowngrade' || operation === 'cancelDowngradePreparation';
     if (replacementPending && (replacement || operation === 'removeProviderProfile')) return Promise.reject(Error('A library replacement is already in progress. Wait for it to finish.'));
     // Capture the request at admission, before callers can mutate it.
     let values;
