@@ -27,6 +27,8 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Contents evidence and identity boundaries](architecture/contents-evidence.md)
 - [Companion API](architecture/companion-api.md)
 - [Metadata validation](architecture/metadata-validation.md)
+- [Phase 3 requirements](architecture/phase3-requirements.md)
+- [Maintenance backlog](development/maintenance-backlog.md)
 - [Provider profiles and sync reliability](architecture/sync-reliability.md)
 - [Empty provider checks and persistence recovery](architecture/empty-provider-checks.md)
 - [Cross-provider sync parity baseline and pending freshness design](architecture/provider-sync-parity.md)

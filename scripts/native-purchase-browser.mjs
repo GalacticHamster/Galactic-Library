@@ -67,7 +67,7 @@ export async function nativeUpgradeChecks({navigate,evaluate,call,installed,chec
  await navigate('hb');
  await evaluate(`await chrome.storage.local.set({humbleProfileLabel:'Personal',libraryItems:${JSON.stringify(historical)},purchaseSummaries:[{purchaseKey:'old-comics',sourceBundle:'Humble Comics Bundle: Synthetic Heroes',itemCount:2},{purchaseKey:'old-books',sourceBundle:'Old Bundle',itemCount:1}],keyReminders:[${JSON.stringify(reminder)}],keyReminderScan:{complete:true,checkedAt:'2026-01-01T00:00:00.000Z'}});return true;`);
  // Let automatic setup finish first. A manual connection from the companion while Galactic Library starts its own
- // setup can leave both waiting for a review (known limit, see phase2f-sync-account-release.md).
+ // setup can leave both waiting for a review (open defect PS-1, see maintenance-backlog.md and --pairing-race).
  await navigate('gl');await call('gl','syncRetry','humble');assert.equal(await settle(call),true,'automatic setup finished');await navigate('hb');
  await pair(call);await navigate('gl');await waitForHumble(evaluate,call,3);
  const baseline=await evaluate(`const S=await import('./src/lib/storage.js'),d=await S.getDatabase();const old=Object.values(d.providerItems).find(i=>i.title==='Old Only Book');await S.saveOwnershipReview(old.recordRef,{ownership:'unknown',note:'Synthetic correction: this copy was refunded.',evidenceDate:'2026-01-02T00:00:00.000Z'});return Object.values((await S.getDatabase()).providerItems).filter(i=>i.provider==='humble').length;`);

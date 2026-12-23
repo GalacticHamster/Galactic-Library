@@ -16,9 +16,9 @@ const firefox=process.argv.includes('--firefox'),kind=firefox?'firefox':'chrome'
 const placeholder=process.argv.includes('--humble-placeholder'),fanaticalMedia=process.argv.includes('--fanatical-media'),humbleRecords=process.argv.includes('--humble-records'),humbleMedia=process.argv.includes('--humble-media'),companionRecords=fanaticalMedia?'fan':humbleRecords?'hb':null;
 const hbRoot=resolve(process.env.HB_ROOT??resolve(projectRoot,'../HB')),fanRoot=resolve(projectRoot,'../Fanatical');
 const temporary=await mkdtemp(join(tmpdir(),'gh-purchase-check-'));
-const collision=process.argv.includes('--collision'),upgrade=process.argv.includes('--native-upgrade'),native=process.argv.includes('--native')||upgrade||collision,automatic=process.argv.includes('--automatic')||native,simple=process.argv.includes('--simple-setup'),reverse=process.argv.includes('--reverse');
+const collision=process.argv.includes('--collision'),upgrade=process.argv.includes('--native-upgrade'),race=process.argv.includes('--pairing-race'),native=process.argv.includes('--native')||upgrade||collision||race,automatic=process.argv.includes('--automatic')||native,simple=process.argv.includes('--simple-setup'),reverse=process.argv.includes('--reverse');
 const guided=process.argv.includes('--guided'),readable=process.argv.includes('--readable');
-const artifacts=humbleMedia?'humble-media':placeholder?'humble-placeholder':fanaticalMedia?'fanatical-media':humbleRecords?'humble-records':collision?'purchase-sync-collision':upgrade?'native-purchase-upgrade':native?'native-purchase-sync':simple?'simple-purchase-setup/'+(reverse?'reverse':'companions-first'):automatic?'automatic-purchase-sync':guided?'simplified-purchase-sharing':readable?'human-readable-purchases':process.argv.includes('--reconciliation')?'humble-reconciliation':'purchase-repair';
+const artifacts=humbleMedia?'humble-media':placeholder?'humble-placeholder':fanaticalMedia?'fanatical-media':humbleRecords?'humble-records':race?'purchase-sync-setup-race':collision?'purchase-sync-collision':upgrade?'native-purchase-upgrade':native?'native-purchase-sync':simple?'simple-purchase-setup/'+(reverse?'reverse':'companions-first'):automatic?'automatic-purchase-sync':guided?'simplified-purchase-sharing':readable?'human-readable-purchases':process.argv.includes('--reconciliation')?'humble-reconciliation':'purchase-repair';
 const output=await outputPath('audit-artifacts/'+artifacts+'/'+kind+'/results.json');
 const checks=[],screenshots=[];let child,driver,exited;
 try{
@@ -32,7 +32,7 @@ try{
   const args=firefox?['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank']:['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-extension-debugging','--remote-debugging-pipe',`--user-data-dir=${profile}`,'about:blank'];
   child=spawn(binary,args,{windowsHide:true,env:firefox?{...process.env,MOZ_REMOTE_ALLOW_SYSTEM_ACCESS:'1'}:process.env,stdio:firefox?['ignore','pipe','pipe']:['ignore','pipe','pipe','pipe','pipe']});exited=new Promise(done=>child.once('exit',done));child.on('error',()=>{});
   driver=firefox?await firefoxMarionette(port):chromePipe(child);
-  if(firefox)await driver.send('WebDriver:NewSession',{capabilities:{alwaysMatch:{browserName:'firefox',...(simple?{unhandledPromptBehavior:'ignore'}:{})}}});
+  if(firefox)await driver.send('WebDriver:NewSession',{capabilities:{alwaysMatch:{browserName:'firefox',...(simple||race?{unhandledPromptBehavior:'ignore'}:{})}}});
   async function load(root,role){
     let archive,manifest,stage;
     const supplied=role==='hb'?process.env.HB_RUNTIME_PACKAGE:role==='gl'?process.env.GL_RUNTIME_PACKAGE:role==='fan'?process.env.FAN_RUNTIME_PACKAGE:undefined;
@@ -130,7 +130,7 @@ try{
   }else if(companionRecords){
     const {companionRecordChecks}=await import('./companion-records-browser.mjs');
     await companionRecordChecks({companion:companionRecords,navigate,evaluate,call,checks});
-  }else if(simple){await simplePurchaseSetupChecks({navigate,evaluate,wait,call,driver,getSession:()=>session,firefox,checks,screenshots,reverse});}else if(collision){await collisionChecks({navigate,evaluate,pollOperation,call,installed,checks,measurements});}else if(upgrade){await nativeUpgradeChecks({navigate,evaluate,call,installed,checks,measurements});}else if(native){await nativePurchaseChecks({navigate,evaluate,wait,call,driver,firefox,installed,checks,measurements});}else if(automatic){await automaticPurchaseChecks({navigate,evaluate,wait,call,restart,driver,getSession:()=>session,firefox,installed,checks,measurements,screenshots});}else if(process.argv.includes('--reproduce-repair')){
+  }else if(simple){await simplePurchaseSetupChecks({navigate,evaluate,wait,call,driver,getSession:()=>session,firefox,checks,screenshots,reverse});}else if(race){await (await import('./pairing-race-browser.mjs')).pairingRaceChecks({navigate,evaluate,call,driver,firefox,installed,checks,measurements});}else if(collision){await collisionChecks({navigate,evaluate,pollOperation,call,installed,checks,measurements});}else if(upgrade){await nativeUpgradeChecks({navigate,evaluate,call,installed,checks,measurements});}else if(native){await nativePurchaseChecks({navigate,evaluate,wait,call,driver,firefox,installed,checks,measurements});}else if(automatic){await automaticPurchaseChecks({navigate,evaluate,wait,call,restart,driver,getSession:()=>session,firefox,installed,checks,measurements,screenshots});}else if(process.argv.includes('--reproduce-repair')){
     await navigate('gl');await evaluate('document.querySelector("#check-companion-connections").click();return true;');
     await pause(6500);
     const connections=await evaluate('const C=await import("./src/lib/companion-identities.js");return Promise.all(C.builtinCompanions(chrome.runtime).map(async c=>({role:c.role,id:c.id,result:await C.checkCompanionConnection(chrome.runtime,c.id)})));');

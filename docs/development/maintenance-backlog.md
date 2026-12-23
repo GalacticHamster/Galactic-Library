@@ -1,0 +1,29 @@
+# Maintenance backlog
+
+Accepted defects that do not block a release. Each entry stays open until its correction is released and its known-failure test passes without the `todo` marker.
+
+## PS-1: manual connection during automatic setup stops purchase sharing
+
+**Status:** open. Accepted as a known, non-blocking defect for Galactic Library 1.3.0, Humble Library 1.3.0 and Fanatical Library 1.2.0. Correction deferred to a later maintenance release.
+
+**Affected extensions.** Galactic Library with Humble Library or Fanatical Library. All three carry the same `purchase-sync.js`. Galactic Library 1.3.0 candidate 1 behaves the same way.
+
+**Trigger.** A person connects accounts manually in Humble Library or Fanatical Library (**Connect and sync**) after Galactic Library has saved its own automatic setup and before the companion has accepted it. Automatic setup starts when the companions discover each other, for example after installation or after the first import. It normally finishes within seconds. Automatic setup alone cannot collide, because only Galactic Library starts it.
+
+**Observed behavior.**
+
+1. Each extension saves a relationship with a different identity and rejects the other's request with "The purchase-sync account relationship changed. Review repair again."
+2. Sharing stops on both sides. Galactic Library shows "Review the saved account relationship in Advanced. Existing purchases are kept." The companion shows "Needs attention. Connection setup did not complete".
+3. Saved purchases, accounts, reviews and reading information are unchanged in both extensions. New purchases are not shared until the connection is repaired.
+4. Waiting, restarting the browser, **Retry connection** and **Sync now** do not recover it.
+
+**Recovery.** In either extension, open the purchase connection, then **Advanced: accounts and diagnostics**, choose **Repair connection** and confirm that both accounts are the same store account. One repair is enough. Both extensions then use one relationship and share all purchases, including those saved while sharing was stopped.
+
+**Proposed correction (shared code, all three extensions).** Resolve the collision where `ACCEPT` is handled. When the receiver holds its own unaccepted setup (`setup` present, `previouslyConfirmed` not set) for the same peer and the same two accounts, both sides should choose the same winner, for example the lower relationship identity, and the other side should adopt it instead of rejecting it. Requests for different accounts, or against a relationship that was already verified, must still be refused. A side that is already stopped by this collision should recover on the next discovery by the same rule. The change needs a new version of every extension and mixed-version checks, because an older peer keeps rejecting.
+
+**Tests.**
+
+- `tests/purchase-sync.test.mjs`, "PS-1 known failure": forces the exact order and states the wanted result. It is marked `todo` and fails until the correction exists.
+- The same file, "PS-1 observed behavior": proves that nothing is lost, which actions do not help, and that one repair from either side recovers.
+- `node scripts/check-purchase-handoff-browser.mjs --pairing-race [--firefox]`: reproduces the collision between the installed extensions and recovers through the visible control. It fails when the collision can no longer be reproduced, so that this entry is reviewed.
+- The normal path is covered separately, by `--native-upgrade`, `--native` and `--automatic`. Those checks let automatic setup finish first and say nothing about PS-1.

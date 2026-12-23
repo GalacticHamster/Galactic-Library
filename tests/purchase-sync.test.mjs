@@ -336,3 +336,36 @@ for(const provider of ['humble','fanatical'])for(const recovery of ['Sync now','
  }
  assert(exercised>=6,'handshake boundaries exercised: '+exercised);
 });
+
+// Known defect PS-1 (docs/development/maintenance-backlog.md): a manual connection from the companion
+// while Galactic Library sends its own automatic setup leaves each side with a different relationship.
+// The normal path, where automatic setup finishes first, is covered above and in the installed checks.
+// These tests force the problematic order; they do not avoid it.
+async function setupRace(provider){
+ const f=fixture(provider,{gl:[row(1,provider)],companion:[row(2,provider)]}),{gl,companion}=f.nodes;let manual=null;
+ gl.intercept=async(_,m)=>{if(manual||m.type!==Y.PREFIX+'ACCEPT')return;manual=companion.coordinator.local({action:'syncConnect',provider,localId:companion.accountId,remoteId:gl.accountId,confirmed:true,sameAccount:true}).catch(e=>e);await manual;};
+ await gl.coordinator.discover(provider);gl.intercept=null;assert(manual,'both setups overlapped');await manual;await f.drain();
+ return {...f,state:side=>f.nodes[side].saved[Y.KEY][provider],ids:side=>f.nodes[side].records.map(r=>r.providerItemId).sort()};
+}
+for(const provider of ['humble','fanatical']){
+ test('PS-1 known failure: '+provider+' simultaneous manual and automatic setup should end in one connection',{todo:'PS-1: needs a shared purchase-sync correction in all three extensions'},async()=>{
+  const f=await setupRace(provider);try{assert.equal(f.state('gl').status,'synced');assert.equal(f.state('gl').id,f.state('companion').id);}finally{f.dispose();}
+ });
+ test('PS-1 observed behavior: '+provider+' sharing stops on both sides, nothing is lost, and only Repair connection recovers it',async()=>{
+  const both=[row(1,provider),row(2,provider)].map(r=>r.providerItemId).sort();
+  for(const side of ['gl','companion']){
+   const f=await setupRace(provider);try{
+    const stopped=()=>{for(const [name,n] of [['gl',1],['companion',2]]){assert.equal(f.state(name).status,'attention');assert.equal(f.state(name).remoteConfirmed,false);assert.deepEqual(f.ids(name),[row(n,provider).providerItemId],'saved purchases are unchanged');}assert.notEqual(f.state('gl').id,f.state('companion').id);assert.equal(f.commits.length,0);};
+    stopped();
+    // Waiting, Retry connection, Sync now and a restart do not recover it.
+    for(const name of ['gl','companion'])for(const action of ['syncRetry','syncNow'])await f.nodes[name].coordinator.local({action,provider}).catch(()=>{});
+    for(const name of ['gl','companion']){f.start(name);await f.nodes[name].coordinator.startup();}await f.drain();stopped();
+    // Repair connection, as the Options control sends it.
+    const c=await f.nodes[side].coordinator.local({action:'syncChoices',provider}),[local]=c.accounts,[remote]=c.remoteAccounts;
+    await f.nodes[side].coordinator.local({action:'syncRepair',provider,peerId:c.peerId,localId:local.stableId,remoteId:remote.stableId,confirmed:true,sameAccount:true,expectedId:c.state.id,expectedRemoteId:c.remoteRelationshipId,localFingerprint:local.fingerprint,remoteFingerprint:remote.fingerprint});
+    assert.equal((await f.drain()).status,'synced');assert.equal(f.state('gl').id,f.state('companion').id);
+    for(const name of ['gl','companion'])assert.deepEqual(f.ids(name),both,'purchases from both sides are kept and shared');
+   }finally{f.dispose();}
+  }
+ });
+}
