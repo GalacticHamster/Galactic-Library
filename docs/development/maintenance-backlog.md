@@ -4,9 +4,9 @@ Accepted defects that do not block a release. Each entry stays open until its co
 
 ## PS-1: manual connection during automatic setup stops purchase sharing
 
-**Status:** open. Accepted as a known, non-blocking defect for Galactic Library 1.3.0, Humble Library 1.3.0 and Fanatical Library 1.2.0. Correction deferred to a later maintenance release.
+**Status:** open. Accepted as a known, non-blocking defect in the finalized Galactic Library 1.3.0, Humble Library 1.3.0 and Fanatical Library 1.2.0. Correction deferred to a later maintenance release.
 
-**Affected extensions.** Galactic Library with Humble Library or Fanatical Library. All three carry the same `purchase-sync.js`. Galactic Library 1.3.0 candidate 1 behaves the same way.
+**Affected extensions.** Galactic Library with Humble Library or Fanatical Library. All three carry the same `purchase-sync.js`.
 
 **Trigger.** A person connects accounts manually in Humble Library or Fanatical Library (**Connect and sync**) after Galactic Library has saved its own automatic setup and before the companion has accepted it. Automatic setup starts when the companions discover each other, for example after installation or after the first import. It normally finishes within seconds. Automatic setup alone cannot collide, because only Galactic Library starts it.
 
