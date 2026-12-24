@@ -1,6 +1,6 @@
 # Phase 3 requirements
 
-Requirements that the storage migration must meet. The implementation has not started; this page only records what earlier work established. The proposed design is in the [Phase 3A package](phase3a/README.md).
+Requirements that the storage migration must meet. This page only records what earlier work established. The design is in the [Phase 3A package](phase3a/README.md); its implementation has started with the [storage adapter](phase3b-indexeddb-adapter.md), which is not used by the extension yet.
 
 ## Established product principles
 

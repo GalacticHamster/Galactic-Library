@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { providerContext } from './provider-snapshots.js';
 
-const helper = file => { const s = readFileSync(new URL('../src/providers/' + file, import.meta.url), 'utf8'); const a = s.indexOf('  const RETRY='), b = s.indexOf('\n  }\n', s.indexOf('async function retryingFetch', a)); return s.slice(a, b); };
+const helper = file => { const s = readFileSync(new URL('../src/providers/' + file, import.meta.url), 'utf8').replace(/\r\n/gu, '\n'); const a = s.indexOf('  const RETRY='), b = s.indexOf('\n  }\n', s.indexOf('async function retryingFetch', a)); return s.slice(a, b); };
 const product = id => ({ id, title: `Synthetic retry game ${id}` });
 const page = (ids, totalPages = 1) => ({ ok: true, status: 200, json: async () => ({ products: ids.map(product), totalPages, totalProducts: ids.length }) });
 async function gog(replies) {
