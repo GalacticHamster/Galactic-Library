@@ -19,12 +19,25 @@ The duration no longer depends on the size of the library. The slowest of 40 cha
 
 ## 2. Targets
 
-Each target applies to Chrome and Firefox. The prototype column gives the range over both browsers. No operation may be slower than in 1.2.0 (**Required**), with one exception proposed in [Restore](#5-migration-and-space).
+### Single records (approved as preliminary targets)
+
+For ordinary changes to one record, in Chrome and Firefox:
+
+- Median time from the request to the confirmed, saved answer: **below 50 ms**.
+- Until the person sees the change: **below 100 ms** under normal conditions.
+- The time is largely independent of the size of the library.
+- No check, protection or durability is given up for this.
+
+Median and 95% are always reported, from at least 100 changes per run and three separate browser runs at 1,000 and 10,000 titles. The spread between runs is shown, so that a difference between versions can be told from the variation of the computer.
+
+### All operations
+
+Each target applies to both browsers. The prototype column gives the range over both. **No operation may be slower than in 1.2.0, without exception (Required).** This includes every slowdown measured in 1.3.0. Targets other than those for single records are still proposals.
 
 | Operation | 1.3.0 in Chrome, 10,000 / 100,000 | Prototype, 10,000 / 100,000 | Target, median | Target, 95% |
 |---|---:|---:|---:|---:|
-| Reading, reminder, review, alias: end to end | 3.6 s / 45 s | 5–7 ms / 5–6 ms | 30 ms | 100 ms |
-| The same including the visible change | not measured | not measured | 50 ms | 100 ms |
+| Reading, reminder, review, alias: end to end | 3.6 s / 45 s | 5–7 ms / 5–6 ms | 50 ms | 100 ms |
+| The same including the visible change | not measured | not measured | 100 ms | to be set with the real page |
 | Title, ownership or match decision with regrouping | not measured separately | 7–10 ms / 9–13 ms | 50 ms | 100 ms |
 | Read one title | none; the whole library is read | below 1 ms | 5 ms | 20 ms |
 | Start until the first titles are visible | 1.8 s / 23 s | storage part 50–75 ms / 0.6–0.9 s | 0.7 s / 2 s | 1.2 s / 3 s |
@@ -38,7 +51,7 @@ Each target applies to Chrome and Firefox. The prototype column gives the range 
 | 1,000 new titles | not measured | 1.1–2.2 s / 1.9–4.0 s | 2 s / 4 s | 3 s / 6 s |
 | Longest single transaction | whole library | 1 to 4 s for 1,000 titles | 0.4 s | 0.8 s |
 | Export a backup | 1.4 s / 18 s | 0.2–0.5 s / 2.4–6.1 s | 1 s / 8 s | 2 s / 12 s |
-| Restore a backup | 2.4 s / 29 s | not built | 4 s / 45 s | 6 s / 70 s |
+| Restore a backup | 2.4 s / 29 s | not built | 2.0 s / 22 s, the time of 1.2.0 | to be set with the finished path |
 
 **The matching targets at 100,000 titles, and those for 500 titles at any size, are not reached by the new storage alone.** See section 3.
 
@@ -58,7 +71,7 @@ Two targets from Phase 0 are lowered on the basis of these results. "100 ms per 
 
 The first request after a start or an edit improves most, because there is no complete index to rebuild. In Firefox, 20 titles with a new worker took 1.2 s in 1.3.0 and 0.4 s in the prototype at 10,000 titles.
 
-What remains is not storage. For each requested title, the "possible match" rules compare hundreds to thousands of titles that share a word, and prepare both titles again each time. **Measured** at 20,000 titles: about 730 comparisons and 25 ms per requested title. Preparing every title once made this 1.5 to 2.5 times faster in a quick test. That is not enough for the targets at 100,000 titles. Milestone 5 therefore contains its own work item: store prepared titles in the blocks and turn rules that test equality into key lookups. At 100,000 titles the uninterrupted comparison of 500 titles also made Chrome stop the prototype's worker, so this work must pause regularly.
+What remains is not storage. For each requested title, the "possible match" rules compare hundreds to thousands of titles that share a word, and prepare both titles again each time. **Measured** at 20,000 titles: about 730 comparisons and 25 ms per requested title. Preparing every title once made this 1.5 to 2.5 times faster in a quick test. That is not enough for the targets at 100,000 titles. Milestone 4 therefore contains its own work item: store prepared titles in the blocks and turn rules that test equality into key lookups. At 100,000 titles the uninterrupted comparison of 500 titles also made Chrome stop the prototype's worker, so this work must pause regularly.
 
 **Not everything became faster.** With a running worker, small libraries gain nothing, and in Firefox the prototype was sometimes slower:
 
@@ -100,7 +113,7 @@ Changing one title rewrites its block, which took 10 to 20 ms at every size. Blo
 - **Target for memory:** at most three times the library's JSON size while the old value is being read, and below 100 MB of additional memory afterwards. The prototype reached 767 MB at 100,000 titles, but it held a second copy only for the test. Reading the old single value cannot be avoided once.
 - **Space:** about 2 to 4 times the JSON size during migration. The compressed previous copy was 11 MB for a 93 MB library. Synthetic titles compress unusually well. **Assumed** for real libraries: a quarter to a third of the size.
 
-**Restore is the one operation that may become slower than in 1.2.0.** One large write is replaced by many records. The 1.2.0 values are 2.0 s for 10,000 titles and 22 s for 100,000. The proposed limit is twice those values. Restore is rare, and in return it can be interrupted without risk to the current library. This exception needs approval (D12 in [Decisions](risks-and-decisions.md)).
+**Restore must not become slower than in 1.2.0** (2.0 s for 10,000 titles, 22 s for 100,000). An allowance of twice that time was proposed and not approved. One large write is replaced by many records, so this needs work in milestone 2: building lookup keys after activation, larger write groups without strict durability until the last step, and validating while the file is read. The [milestone 1 record](../phase3b-indexeddb-adapter.md#5-performance) shows the starting point.
 
 ## 6. Method
 

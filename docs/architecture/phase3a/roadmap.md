@@ -3,13 +3,10 @@
 Part of the [Phase 3A design package](README.md). Each milestone ends with a stop for review. Until milestone 6 nothing changes for users: the new storage is reachable only in tests and in a development build with a disposable profile.
 
 ```text
-1 Storage adapter ─► 2 Personal changes ─► 3 Scans, imports, jobs ─┐
-        │                                                          ├─► 6 Activation ─► 7 Release
-        ├─► 4 Migration, restore, way back ────────────────────────┤
-        └─► 5 Reading: list, search, matching ─────────────────────┘
+1 Storage adapter ─► 2 Migration, recovery, way back ─► 3 Personal changes ─► 4 Reading ─► 5 Scans, imports, jobs ─► 6 Activation ─► 7 Release
 ```
 
-Milestones 4 and 5 need only the record format from milestone 1. The order 1, 4, 2, 5, 3 is recommended: the way back is then proven before most of the other work builds on the format.
+The order follows decision D11: the way back is proven before most of the other work builds on the format. An earlier draft of this page numbered the milestones differently.
 
 ## Milestone 1: storage adapter
 
@@ -21,7 +18,23 @@ Milestones 4 and 5 need only the record format from milestone 1. The order 1, 4,
 - Every historical test library, split and reassembled, is identical.
 - No production code path uses the new backend.
 
-## Milestone 2: personal changes
+**Status: implemented, waiting for review.** Contracts, results and limits are in the [milestone 1 record](../phase3b-indexeddb-adapter.md).
+
+## Milestone 2: migration, restore, clear and way back
+
+**Content.** Generations, marker, migration, previous copy, preparation for 1.3.0 and older, restore, clear, repair, and the plain-language pages for them.
+
+**Accepted when**
+
+- Every row of the failure table in [Migration](migration-and-downgrade.md#when-something-goes-wrong) is a test, with a stop at every step in both browsers.
+- Libraries written by released 1.0.7, 1.1.0, 1.2.0 and 1.3.0 packages are moved without a difference.
+- Released 1.3.0 packages open, edit, scan, export and share a returned library, and a second update keeps those changes.
+- Space use and memory stay within the targets.
+- Restoring a backup is not slower than in 1.2.0 (D12), measured with the finished path.
+- Firefox is asked to protect the database from automatic removal before the old copy is given up. A refusal does not stop the library from working and is shown in the diagnostics.
+- Every interruption point in [Migration](migration-and-downgrade.md#8-interruption-points-across-both-storage-places) is a test.
+
+## Milestone 3: personal changes
 
 **Content.** Reading, reminders, ownership, aliases, matching decisions, contents reviews and settings that belong to the library use logical transactions on both backends. Editions are recalculated for affected titles only.
 
@@ -32,29 +45,7 @@ Milestones 4 and 5 need only the record format from milestone 1. The order 1, 4,
 - A reading change writes two records, independent of library size.
 - The edit targets in [Performance](performance.md) are met.
 
-## Milestone 3: scans, imports and jobs
-
-May be split into 3a (accounts, scans), 3b (imports, purchases, feeds) and 3c (metadata, Kindle).
-
-**Accepted when**
-
-- An unchanged scan writes no title.
-- Stopping the worker after each transaction of a large import gives the complete result after a restart, and never retires a title too early.
-- Account continuity, second-scan retirement and purchase-sharing tests pass unchanged on both backends.
-- The observation overlay is not needed on the new backend.
-
-## Milestone 4: migration, restore, clear and way back
-
-**Content.** Generations, marker, migration, previous copy, preparation for 1.3.0 and older, restore, clear, repair, and the plain-language pages for them.
-
-**Accepted when**
-
-- Every row of the failure table in [Migration](migration-and-downgrade.md#when-something-goes-wrong) is a test, with a stop at every step in both browsers.
-- Libraries written by released 1.0.7, 1.1.0, 1.2.0 and 1.3.0 packages are moved without a difference.
-- Released 1.3.0 packages open, edit, scan, export and share a returned library, and a second update keeps those changes.
-- Space use and memory stay within the targets.
-
-## Milestone 5: reading
+## Milestone 4: reading
 
 **Content.** Library list from blocks, direct reading with a fallback through the worker, change notices, companion matching from indexes. A separate work item prepares titles once for the "possible match" comparison, because storage alone does not reach the [matching targets](performance.md#3-companion-matching).
 
@@ -64,6 +55,17 @@ May be split into 3a (accounts, scans), 3b (imports, purchases, feeds) and 3c (m
 - Search, filters, sorting and grouping give the same rows in the same order as today. The one accepted difference is the order of equal matches in Firefox.
 - Private windows work in Firefox.
 - Outdated or missing derived stores never produce a wrong "not owned".
+
+## Milestone 5: scans, imports and jobs
+
+May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (metadata, Kindle).
+
+**Accepted when**
+
+- An unchanged scan writes no title.
+- Stopping the worker after each transaction of a large import gives the complete result after a restart, and never retires a title too early.
+- Account continuity, second-scan retirement and purchase-sharing tests pass unchanged on both backends.
+- The observation overlay is not needed on the new backend.
 
 ## Milestone 6: activation
 

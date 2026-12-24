@@ -37,7 +37,7 @@ Number 15 is reserved for the marker and is never used for a library format.
 Moving starts by itself after the update, when no scan, import or metadata job is active. The library stays readable from its old place. Changes wait until it is finished, and the page shows progress.
 
 1. **Settle.** Finish or roll back interrupted work with the existing code. Apply pending observations.
-2. **Check.** Validate the library with the existing code and estimate space: about four times the library size must be free. **Assumed** factor, based on the [measured sizes](performance.md#5-migration-and-space), to be confirmed in milestone 4.
+2. **Check.** Validate the library with the existing code and estimate space: about four times the library size must be free. **Assumed** factor, based on the [measured sizes](performance.md#5-migration-and-space), to be confirmed in milestone 2.
 3. **Copy** into a new, inactive generation, in batches of up to 1,000 records. Each batch stores its position.
 4. **Build** the listing blocks. The larger exact lookup keys follow after activation.
 5. **Verify** everything by reading it back: number of records per kind, every record compared with its source, all references, unique identifiers. The library is then reassembled in format 14 and its digest must equal the source.
@@ -75,7 +75,10 @@ It is kept so that a defect found after activation can be examined and corrected
 - **Space:** one compressed copy instead of a second full library. See [Performance](performance.md#5-migration-and-space).
 - **Independence:** it is stored in the old location and not in the new database, so damage to one does not affect the other.
 - **Control:** Settings shows its date and size with **Export** and **Delete now**.
-- **Privacy:** it is deleted immediately by Clear library, by removing an account and after a confirmed restore. Otherwise it would keep what the person removed.
+- **Privacy:** it is deleted immediately by Clear library, by removing an account, after a confirmed restore and by preparing for an older version. Otherwise it would keep what the person removed. 1.3.0 does not know this copy, so its Clear library could not remove it.
+- **Never an authority:** it has its own key, its own type and compressed content. No code opens it as a library. Only an explicit, confirmed restore reads it, and the result is a new generation like any other restore.
+- **Too little space:** the copy is written and verified before activation. If only the copy does not fit, migration waits, the old library keeps working, and the page says how much space is missing. Moving without a copy is possible only after the person saved and verified a complete backup and confirmed it. If space runs out later, the copy is the first thing the page offers to delete; it is never deleted silently.
+- **End of the 30 days:** counted from activation and checked at start. A computer clock that moved backwards only delays the removal.
 - **Use:** restoring it is an ordinary confirmed restore that names the date and warns that later changes are missing. It never happens automatically.
 
 Keeping it until the next feature release instead has no known end date. Keeping it for only a few days misses defects that appear with the next monthly scan or renewal.
@@ -87,7 +90,7 @@ Keeping it until the next feature release instead has no known end date. Keeping
 **Settings → Prepare for an older version** writes the current library, including every change since migration, back to the old place in format 14:
 
 1. Check that no job is active and that the space is sufficient. Require a verified complete backup, as today.
-2. Reassemble the library in format 14, validate it with the existing code and compare it with the database.
+2. Reassemble the **current** library from the active database in format 14, with every change since migration. The previous copy is never used for this. Validate it with the existing code and compare it with the database.
 3. Replace the marker with the library in one write, together with the note `galacticLibraryReturnPrepared`.
 4. This version now pauses library changes, so that the two do not drift apart. 1.3.0 can be installed.
 
@@ -140,3 +143,62 @@ If the marker names a database that is missing or cannot be opened, the extensio
 | Added risk | low | a second new format in the same release, and one more way back |
 
 The way back to 1.3.0 depends on files that 1.3.0 can read. That alone decides against combining the two. The new format becomes worthwhile when restore memory at 100,000 titles must fall, or when the library holds information that format 14 cannot express.
+
+## 8. Interruption points across both storage places
+
+The old location and the new database cannot be written together. Three rules make every state in between safe:
+
+1. **The library key in the old location decides alone.** A database that is complete but not named there is never used as the library.
+2. **Prepare first, decide in one write, tidy up later.** Everything before the deciding write can be thrown away. Everything after it can be repeated.
+3. **An uncertain write is read again.** After an error or a missing answer, the key is read and its content decides. The error message is not taken as proof that nothing was written.
+
+"Old" is the library in the old location, "new" is the database being built, and "marker" is the small value that names a database.
+
+### Moving the library
+
+| Interrupted | Old location | Database | At the next start |
+|---|---|---|---|
+| Before or while copying | library | incomplete, without its final record | Old library works. Copying continues if the source digest is unchanged, otherwise the database is deleted |
+| After copying, before the previous copy is verified | library | complete | Old library works. The previous copy is written again |
+| Between verified copy and marker | library and copy | complete | Old library works. The source digest is compared again; a changed source means a new copy |
+| During the marker write | library **or** marker | complete | Whatever is there decides |
+| Marker written, answer lost | marker | complete | The marker decides. The move is complete |
+| After the marker, before tidying up | marker and copy | complete | New library works. Lookup keys and removal of old supporting data continue |
+| Marker present, database missing or unreadable | marker | missing | Reported. No empty library and no "not owned". Retry, restore, previous copy, clear |
+
+A change made to the old library while copying is not lost: changes wait during the move, and the digest is compared directly before the marker is written.
+
+### Restore
+
+| Interrupted | Old location | Databases | At the next start |
+|---|---|---|---|
+| While the restored library is written | marker to the current one | current complete, restored incomplete | Current library works. The incomplete one is deleted |
+| Before the new marker | marker to the current one | both complete | Current library works. The person is told that the restore did not finish |
+| After the new marker | marker to the restored one | both complete | Restored library works. The former one is deleted |
+
+Without a marker, for example with an unreadable or older library, the same steps apply. The deciding write then replaces that value.
+
+### Preparing for an older version, and cancelling
+
+| Interrupted | Old location | Database | At the next start |
+|---|---|---|---|
+| While the library is reassembled | marker | complete | New library works |
+| During the write that replaces the marker | marker **or** library with its note, in one write | complete | Marker: not prepared. Library with note: prepared, changes are paused |
+| While the previous copy is deleted | library with its note | complete | Prepared. Deletion is repeated |
+| While cancelling | library with its note **or** marker | complete | Whatever is there decides |
+
+In Chrome the library and its note are written in one `storage.local` call, in Firefox in one database transaction. The current storage already relies on both.
+
+### Clear library
+
+| Interrupted | Old location | Databases | At the next start |
+|---|---|---|---|
+| Before the clearing note | marker | all present | Nothing was cleared |
+| After the clearing note | note, marker or nothing | some deleted | Clearing continues before anything is opened. Nothing comes back |
+| Another page keeps a database open | note | deletion waits | Pages close their connection on request. The note stays until every deletion is confirmed |
+
+### Ordinary changes after the move
+
+They touch only the database and need no protocol: one transaction with the revision. If its answer is lost, the caller compares the revision before repeating.
+
+The installation secret stays in the old location, because it belongs to this installation and not to a library: moving and restoring must not change it. Clear library removes it, as today. It is always saved **before** a link that refers to it. If the second step fails, an unused secret remains, which is harmless. The adapter refuses a transaction that mixes such values with library records, so this order cannot be bypassed by accident.

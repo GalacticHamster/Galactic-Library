@@ -1,6 +1,6 @@
 # Phase 3A: storage architecture and migration design
 
-**Status: proposal, waiting for approval. Nothing here is implemented.** It is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
+**Status: approved in principle, with refinements of 2026-12-24. Several decisions are still open.** The storage adapter exists but is not used by the extension; see the [milestone 1 record](../phase3b-indexeddb-adapter.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
 
 ## Executive decision brief
 
@@ -20,10 +20,10 @@
 
 **What the new storage does not solve by itself**
 
-- **Matching many titles at once.** 500 titles against a library of 100,000 still take about a minute, instead of two and a half. In small libraries matching is about as fast as today, in Firefox sometimes slightly slower. The cause is title comparison, which needs its own work in milestone 5.
-- **Restoring a backup** may become slower than today, up to twice the time of 1.2.0.
+- **Matching many titles at once.** 500 titles against a library of 100,000 still take about a minute, instead of two and a half. In small libraries matching is about as fast as today, in Firefox sometimes slightly slower. The cause is title comparison, which needs its own work in milestone 4.
+- **Restoring a backup** writes many records instead of one value. It must still not become slower than in 1.2.0, which needs its own optimization and measurement in milestone 2.
 
-**Decisions.** Twelve decisions need approval. They are listed with recommendations in [Risks and decisions](risks-and-decisions.md#1-decisions-that-need-approval). The most important are the single switch (D2), 30 days of keeping the previous library (D3), the unchanged backup format (D5) and the slower restore (D12).
+**Decisions.** The switch with one marker (D2), 30 days for the previous copy (D3), the unchanged backup format (D5) and the order of work (D11) are approved. A slower restore (D12) is not. D4, D6, D7, D8, D10 and parts of D9 are open. The complete table is in [Risks and decisions](risks-and-decisions.md#1-decisions).
 
 ## Contents
 
@@ -42,7 +42,7 @@
 |---|---|
 | **Measured** | Observed in an experiment for this package, or in the code |
 | **Required** | Already established in earlier phases |
-| **Target** | Proposed here, valid after approval |
+| **Target** | Proposed here. Valid once approved; the [decision table](risks-and-decisions.md#1-decisions) shows the status |
 | **Assumed** | Plausible but not proven. The [open questions](risks-and-decisions.md#3-open-questions) say when it is checked |
 
 ## Experiments

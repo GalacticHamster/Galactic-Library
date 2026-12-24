@@ -156,7 +156,7 @@ Writes are refused per action and only when their own inputs are damaged. This c
 | Library today | `chrome.storage.local` | private IndexedDB `galactic-library-private` | The marker goes to the respective place. One adapter hides the difference |
 | Background | service worker, stops when idle | event page, stops when idle | Same resumable work in both |
 | Private window | not tested | pages cannot open the database (**Measured**) | Read through the worker |
-| Space | `unlimitedStorage` | `unlimitedStorage` | **Assumed:** protects from automatic removal in both. To confirm in milestone 1 |
+| Space | `unlimitedStorage` | `unlimitedStorage` | Chrome documents protection from automatic removal. Firefox needs `navigator.storage.persist()` in addition; it was granted without a question (**Measured**) |
 | Durability | relaxed by default, strict on request | strict on request | Always stated explicitly |
 | Speed | see [Performance](performance.md) | see [Performance](performance.md) | Targets apply to both |
 
