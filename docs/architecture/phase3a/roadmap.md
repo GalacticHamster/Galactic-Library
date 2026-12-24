@@ -1,0 +1,86 @@
+# Implementation roadmap
+
+Part of the [Phase 3A design package](README.md). Each milestone ends with a stop for review. Until milestone 6 nothing changes for users: the new storage is reachable only in tests and in a development build with a disposable profile.
+
+```text
+1 Storage adapter ─► 2 Personal changes ─► 3 Scans, imports, jobs ─┐
+        │                                                          ├─► 6 Activation ─► 7 Release
+        ├─► 4 Migration, restore, way back ────────────────────────┤
+        └─► 5 Reading: list, search, matching ─────────────────────┘
+```
+
+Milestones 4 and 5 need only the record format from milestone 1. The order 1, 4, 2, 5, 3 is recommended: the way back is then proven before most of the other work builds on the format.
+
+## Milestone 1: storage adapter
+
+**Content.** Database, stores, connection handling, transactions with revision and strict durability, quarantine, splitting and reassembling a format 14 library. Correct the operation count in the code comments. Remove assumptions about the current storage from the logical interface where they appear.
+
+**Accepted when**
+
+- One contract test suite passes with the current backend, the in-memory backend and IndexedDB in Chrome and Firefox. It covers accumulated state, conflicts, aborts, full storage and damaged records.
+- Every historical test library, split and reassembled, is identical.
+- No production code path uses the new backend.
+
+## Milestone 2: personal changes
+
+**Content.** Reading, reminders, ownership, aliases, matching decisions, contents reviews and settings that belong to the library use logical transactions on both backends. Editions are recalculated for affected titles only.
+
+**Accepted when**
+
+- For each operation, both backends give the same resulting library, answer and error for the same sequence of changes.
+- Editions equal a complete calculation in at least 10,000 random steps, including separations and display titles.
+- A reading change writes two records, independent of library size.
+- The edit targets in [Performance](performance.md) are met.
+
+## Milestone 3: scans, imports and jobs
+
+May be split into 3a (accounts, scans), 3b (imports, purchases, feeds) and 3c (metadata, Kindle).
+
+**Accepted when**
+
+- An unchanged scan writes no title.
+- Stopping the worker after each transaction of a large import gives the complete result after a restart, and never retires a title too early.
+- Account continuity, second-scan retirement and purchase-sharing tests pass unchanged on both backends.
+- The observation overlay is not needed on the new backend.
+
+## Milestone 4: migration, restore, clear and way back
+
+**Content.** Generations, marker, migration, previous copy, preparation for 1.3.0 and older, restore, clear, repair, and the plain-language pages for them.
+
+**Accepted when**
+
+- Every row of the failure table in [Migration](migration-and-downgrade.md#when-something-goes-wrong) is a test, with a stop at every step in both browsers.
+- Libraries written by released 1.0.7, 1.1.0, 1.2.0 and 1.3.0 packages are moved without a difference.
+- Released 1.3.0 packages open, edit, scan, export and share a returned library, and a second update keeps those changes.
+- Space use and memory stay within the targets.
+
+## Milestone 5: reading
+
+**Content.** Library list from blocks, direct reading with a fallback through the worker, change notices, companion matching from indexes. A separate work item prepares titles once for the "possible match" comparison, because storage alone does not reach the [matching targets](performance.md#3-companion-matching).
+
+**Accepted when**
+
+- Matching answers equal those of the complete matcher for at least 50,000 altered titles, **including contents coverage and earlier ownership history**. Until then those cases use the complete path.
+- Search, filters, sorting and grouping give the same rows in the same order as today. The one accepted difference is the order of equal matches in Firefox.
+- Private windows work in Firefox.
+- Outdated or missing derived stores never produce a wrong "not owned".
+
+## Milestone 6: activation
+
+**Content.** Automatic migration, progress and failure messages, support report, settings for the previous copy. All parts are used together for the first time.
+
+**Accepted when**
+
+- All targets are met with complete packages in both browsers at 1,000 to 100,000 titles.
+- The comparison with 1.2.0 and 1.3.0 shows no slower operation.
+- Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged.
+
+## Milestone 7: release
+
+Coordinated candidate, complete release checks, manual acceptance with the real library by its owner, finalization. No new functions.
+
+## After the release
+
+- Remove the single-value storage, the overlay and certificates one feature release later.
+- Backup in a new archive format, if approved, as its own milestone.
+- [PS-1](../../development/maintenance-backlog.md) stays a separate maintenance item of all three extensions.

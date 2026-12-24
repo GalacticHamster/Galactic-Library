@@ -1,6 +1,6 @@
 # Phase 3 requirements
 
-Requirements that the storage migration must meet. Phase 3 has not started; this page only records what earlier work established.
+Requirements that the storage migration must meet. The implementation has not started; this page only records what earlier work established. The proposed design is in the [Phase 3A package](phase3a/README.md).
 
 ## Established product principles
 
