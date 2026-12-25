@@ -47,6 +47,9 @@ try{
  button(document.querySelector('#empty-library'),'Add a library').click();assert(!document.querySelector('#providers-workspace').hidden,'Add library did not open Providers.');
  assert(document.querySelectorAll('.provider-card').length===PROVIDERS.length,'Supported provider choices missing.');
  const providerCards=[...document.querySelectorAll('.provider-card')],images=providerCards.flatMap(card=>[...card.querySelectorAll(':scope > summary .provider-logo img')]);
+ const providerNames=providerCards.map(card=>card.querySelector(':scope > summary strong').textContent);
+ assert(providerNames.every((name,index)=>index===0||providerNames[index-1].localeCompare(name)<=0),'Provider cards are not alphabetical by display name');
+ checks.push('Provider cards are alphabetical by display name');
  await wait(()=>images.every(image=>image.complete&&image.naturalWidth===64&&image.naturalHeight===64),'Bundled 64px provider logos did not load');
  assert(providerCards.length===15&&images.length===16&&providerCards.every(card=>card.querySelector('.provider-logo')),'A supported provider has no supplied logo');
  assert(images.every(image=>image.alt===''&&image.closest('[aria-hidden="true"]')&&image.width===36&&image.height===36),'Provider logos are not decorative 36px images');
@@ -68,8 +71,8 @@ try{
   assert(JSON.stringify(images.filter(image=>!image.dataset.logoTheme).map(image=>image.src))===JSON.stringify(originalSources),'Another provider changed artwork with the theme');
  }
  for(const card of providerCards){const summary=card.querySelector(':scope > summary'),title=summary.querySelector('strong'),logo=title.querySelector('.provider-logo'),art=[...logo.querySelectorAll('img')].find(visible),rect=art.getBoundingClientRect(),cardRect=card.getBoundingClientRect(),titleRect=title.getBoundingClientRect(),count=summary.lastElementChild.getBoundingClientRect();assert(rect.width===36&&rect.height===36&&getComputedStyle(title).gap==='10px','Provider artwork size or name spacing is incorrect');assert(Math.abs((rect.top+rect.bottom)-(titleRect.top+titleRect.bottom))<1,'Provider artwork is not vertically centered');assert(rect.top>=cardRect.top&&rect.bottom<=cardRect.bottom&&logo.getBoundingClientRect().right<=titleRect.right&&summary.getBoundingClientRect().right<=innerWidth,'Provider title or logo clips at this viewport');assert(count.top>=titleRect.bottom||count.bottom<=titleRect.top||count.left>=titleRect.right,'Account counts overlap the provider name');}
- const first=providerCards[0];first.querySelector('summary').click();assert(first.open,'Logo-bearing summary no longer expands the card');first.querySelector('summary').click();assert(!first.open,'Logo-bearing summary no longer collapses the card');
- first.querySelector('img').dispatchEvent(new Event('error'));assert(!first.querySelector('.provider-logo')&&first.querySelector('strong').textContent==='Steam','Missing-logo fallback removed the provider name');
+ const steamCard=document.querySelector('.provider-card[data-provider="steam"]');steamCard.querySelector('summary').click();assert(steamCard.open,'Logo-bearing summary no longer expands the card');steamCard.querySelector('summary').click();assert(!steamCard.open,'Logo-bearing summary no longer collapses the card');
+ steamCard.querySelector('img').dispatchEvent(new Event('error'));assert(!steamCard.querySelector('.provider-logo')&&steamCard.querySelector('strong').textContent==='Steam','Missing-logo fallback removed the provider name');
  checks.push('All 16 bundled logo assets load decoratively; saved, switched and system themes select Epic artwork without changing other logos; expansion and missing-image fallback remain usable');
  assert(document.querySelector('.provider-card[data-provider="xbox"]')&&document.querySelector('.provider-card[data-provider="playstation"]')&&document.querySelector('.provider-card[data-provider="nintendo"]'),'Console provider entry points missing.');
  const syncHost=document.querySelector('#purchase-sharing-humble [data-purchase-handoff]'),manual=syncHost.querySelector('[data-purchase-manual]');
