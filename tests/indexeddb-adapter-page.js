@@ -2,7 +2,7 @@
 // Browser part of the IndexedDB adapter tests. Synthetic data in a disposable profile only.
 import { DETAILED_CONTRACT, assert, compareBackends, difference, inOrder, random, randomLibrary, rejectsWith, runAdapterContractSuite, seedLibrary, validReadingState } from './storage-contract.js';
 import { createIndexedDbStoreAdapter, deleteLibraryDatabase, libraryDatabaseName, writeLibraryGeneration } from '../src/background/indexeddb-library.js';
-import { STATE_KEY, STORE_LAYOUT, countRow, emptyTotals, keyRow } from '../src/lib/library-records.js';
+import { STATE_KEY, STORE_LAYOUT, countRow, emptyTotals, isPlainEdition, keyRow } from '../src/lib/library-records.js';
 import { createEmptyDatabase, normalizeProviderItem, validateDatabase } from '../src/lib/models.js';
 import { newProviderProfile } from '../src/lib/provider-profiles.js';
 
@@ -25,12 +25,13 @@ async function raw(generation, stores, mode, work) {
 export async function inspect({ generation }) {
   const stores = Object.keys(STORE_LAYOUT), rows = await raw(generation, stores, 'readonly', async tx => Object.fromEntries(await Promise.all(stores.map(async name => [name, await result(tx.objectStore(name).getAll())]))));
   const state = rows.meta.find(row => row.key === STATE_KEY), totals = emptyTotals(); assert.ok(state?.ready, 'the library is complete');
-  for (const store of ['items', 'userData', 'history']) for (const row of rows[store]) countRow(totals, store, row, 1);
+  for (const store of ['items', 'editions', 'userData', 'history']) for (const row of rows[store]) countRow(totals, store, row, 1);
   assert.deepEqual(state.totals, totals, 'the kept totals equal a count');
-  const keys = new Map(rows.keys.map(row => [row.ref, row])); assert.equal(keys.size, rows.items.length, 'one key record per title');
-  for (const item of rows.items) assert.deepEqual(keys.get(item.recordRef), keyRow(item), 'keys fit the title');
-  const listed = rows.editions.flatMap(edition => edition.providerItemIds), expected = rows.items.filter(item => item.mediaType !== 'game-addon').map(item => item.id);
-  assert.equal(new Set(listed).size, listed.length, 'a title is in one edition only'); assert.deepEqual([...listed].sort(), expected.sort(), 'every title is in an edition');
+  const lookup = rows.meta.find(row => row.key === 'lookupKeys'), keys = new Map(rows.keys.map(row => [row.ref, row])); if (lookup && !lookup.building) assert.equal(keys.size, rows.items.length, 'one key record per title');
+  if (lookup && !lookup.building) for (const item of rows.items) assert.deepEqual(keys.get(item.recordRef), keyRow(item), 'keys fit the title');
+  const listed = rows.editions.flatMap(edition => edition.providerItemIds), expected = rows.items.filter(item => item.mediaType !== 'game-addon').map(item => item.id), byId = Object.fromEntries(rows.items.map(item => [item.id, item]));
+  assert.equal(new Set(listed).size, listed.length, 'a title is in one edition only'); assert.ok(listed.every(id => expected.includes(id)), 'an edition names existing titles only');
+  for (const edition of rows.editions) assert.ok(!isPlainEdition(edition, byId), 'an edition that only repeats its title is not stored');
   return { state, rows };
 }
 async function valid(library) { const checked = inOrder(validateDatabase(structuredClone(library))); assert.deepEqual(library, checked, 'the library passes the complete validator unchanged'); }
@@ -95,12 +96,12 @@ const groups = {
   /** Interrupt a change that writes many records before each single write, in three ways. */
   async faults() {
     const r = random(5), { accounts, library } = randomLibrary(r, 80), put = IDBObjectStore.prototype.put, add = IDBObjectStore.prototype.add, remove = IDBObjectStore.prototype.delete, outcomes = {};
-    const { adapter, read, generation } = await open(library), items = Object.values(library.providerItems), before = await read(), revision = await adapter.getRevision();
+    const { adapter, read, generation } = await open(library), items = Object.values(library.providerItems), before = await read(), revision = await adapter.getRevision(); while (!(await adapter.buildLookupKeys()).done);
     const work = async tx => { for (const item of items.slice(0, 12)) await tx.put('providerItems', { ...item, title: 'Interrupted', normalizedTitle: 'interrupted', baseTitle: 'interrupted' }); for (const item of items.slice(12, 16)) await tx.delete('providerItems', item.recordRef); await tx.put('userData', { kind: 'readingStates', ref: items[20].recordRef, value: validReadingState() }); await tx.put('accounts', { ...accounts[0], nickname: 'Interrupted' }); };
     let writes = 0, stop = Infinity, mode = ''; const wrap = original => function (...args) { if (++writes === stop) { if (mode === 'full') throw new DOMException('Synthetic quota', 'QuotaExceededError'); if (mode === 'abort') this.transaction.abort(); if (mode === 'constraint') { const { transaction } = this; const request = Reflect.apply(original, this, args); queueMicrotask(() => { try { transaction.abort(); } catch { /* finished */ } }); return request; } } return Reflect.apply(original, this, args); };
     IDBObjectStore.prototype.put = wrap(put); IDBObjectStore.prototype.add = wrap(add); IDBObjectStore.prototype.delete = wrap(remove); let total = 0;
     try {
-      const probe = await open(library); writes = 0; await change(probe.adapter, ['providerItems', 'userData', 'accounts'], work); total = writes; assert.ok(total > 40, 'the change writes many records');
+      const probe = await open(library); while (!(await probe.adapter.buildLookupKeys()).done); writes = 0; await change(probe.adapter, ['providerItems', 'userData', 'accounts'], work); total = writes; assert.ok(total > 25, 'the change writes many records');
       for (mode of ['full', 'abort', 'constraint']) for (let n = 1; n <= total; n += mode === 'full' ? 1 : 5) {
         writes = 0; stop = n; const error = await assert.rejects(change(adapter, ['providerItems', 'userData', 'accounts'], work), e => ['storage-quota', 'storage-aborted'].includes(e.code), `${mode} at ${n}`); stop = Infinity;
         assert.equal(error.code, mode === 'full' ? 'storage-quota' : 'storage-aborted', `${mode} at ${n}`); outcomes[error.code] = (outcomes[error.code] ?? 0) + 1;

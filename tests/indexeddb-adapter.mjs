@@ -11,7 +11,7 @@ import { accumulatedLibraries } from './storage-libraries.mjs';
 const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox');
 const GECKO = 'indexeddb-adapter@example.invalid', name = firefox ? 'Firefox' : 'Chrome';
 export async function adapterFiles({ firefox, extra = {}, unlimited = true }) {
-  const { files } = await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome'), worker = 'tests/indexeddb-adapter-worker.js', sources = ['src/lib/library-records.js', 'src/background/indexeddb-library.js', 'tests/storage-contract.js', 'tests/indexeddb-adapter-page.js', worker, ...Object.keys(extra)];
+  const { files } = await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome'), worker = 'tests/indexeddb-adapter-worker.js', sources = ['src/lib/library-records.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/lib/library-check.js', 'tests/storage-contract.js', 'tests/indexeddb-adapter-page.js', worker, ...Object.keys(extra)];
   const all = new Map([...files].filter(([path]) => /^(?:src|shared)\/.*\.js$/u.test(path)));
   for (const path of [...new Set(sources)]) all.set(path, extra[path] ?? Buffer.from((await readFile(new URL('../' + path, import.meta.url), 'utf8')).replace(/\r\n/gu, '\n')));
   all.set('manifest.json', Buffer.from(JSON.stringify({ manifest_version: 3, name: 'Storage adapter test', version: '1.0', permissions: ['storage', ...(unlimited ? ['unlimitedStorage'] : [])], background: firefox ? { scripts: [worker], type: 'module' } : { service_worker: worker, type: 'module' }, ...(firefox ? { browser_specific_settings: { gecko: { id: GECKO } } } : {}) })));

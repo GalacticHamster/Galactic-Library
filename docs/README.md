@@ -30,6 +30,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Phase 3 requirements](architecture/phase3-requirements.md)
 - [Phase 3A storage architecture and migration design](architecture/phase3a/README.md)
 - [Phase 3B IndexedDB storage adapter](architecture/phase3b-indexeddb-adapter.md)
+- [Phase 3B migration, recovery, restore and way back](architecture/phase3b-migration.md)
 - [Maintenance backlog](development/maintenance-backlog.md)
 - [Provider profiles and sync reliability](architecture/sync-reliability.md)
 - [Empty provider checks and persistence recovery](architecture/empty-provider-checks.md)

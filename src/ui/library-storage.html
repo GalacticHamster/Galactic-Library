@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en" class="gh-app" data-gh-app="gl" data-gh-theme="dark">
+  <head><script src="shared/theme.js"></script><link rel="stylesheet" href="shared/theme.css"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="src/ui/ui.css"><title>Library storage – Galactic Library</title></head>
+  <body><main class="page">
+    <header><h1>Library storage</h1><p>Development build. Use it with test data only.</p></header>
+    <section aria-labelledby="state-title"><h2 id="state-title" role="status">Loading…</h2><p id="state-text"></p><p id="protection" class="muted"></p>
+      <div id="progress" hidden><p id="progress-text" role="status"></p><progress id="progress-bar" max="1"></progress></div>
+      <p id="result" class="compact-notice" role="status" aria-live="polite" hidden></p><div id="actions" class="actions"></div></section>
+    <section id="kept" aria-labelledby="kept-title" hidden><h2 id="kept-title">Kept for a limited time</h2><div id="kept-list"></div></section>
+    <input id="file" type="file" accept="application/json,.json" aria-label="Backup file" hidden>
+  </main><script type="module" src="src/ui/library-storage.js"></script></body>
+</html>

@@ -8,6 +8,7 @@
  * Not part of the packaged extension until the new storage is activated.
  */
 import { DATABASE_SCHEMA_VERSION } from './constants.js';
+import { equalStoredJson } from './data-equality.js';
 import { identityEvidence } from './identity.js';
 
 export const LIBRARY_DATABASE_VERSION = 1;
@@ -27,7 +28,8 @@ export const STORE_LAYOUT = Object.freeze({
   accounts: { keyPath: 'profileId', indexes: { provider: 'provider' } },
   items: {
     keyPath: 'recordRef',
-    indexes: { provider: ['provider', 'recordRef'], account: ['profileId', 'recordRef'], media: ['mediaType', 'recordRef'], native: ['provider', 'profileId', 'providerItemId'] },
+    // Every index entry costs time in a restore. Others are answered through the account or the keys.
+    indexes: { account: ['profileId', 'recordRef'] },
     unique: { id: 'id' },
   },
   keys: { keyPath: 'ref', multiEntry: { key: 'keys' } },
@@ -81,13 +83,22 @@ export function identifierKeys(item) {
   for (const name of ['asin', 'steamAppId', 'workId']) if (m[name]) keys.push(`id:${name}:${m[name]}`);
   return keys;
 }
+/**
+ * The edition of a title that shares it with no other. It repeats the title and says nothing
+ * new, so it is not stored. Most editions are of this kind.
+ */
+export const plainEdition = item => ({ id: `edition:${item.recordRef}`, mediaType: item.mediaType, title: item.title, normalizedTitle: item.normalizedTitle, baseTitle: item.baseTitle, edition: item.edition, providerItemIds: [item.id], providerCount: 1 });
+export function isPlainEdition(edition, items) {
+  const item = edition.providerItemIds.length === 1 ? items[edition.providerItemIds[0]] : null;
+  return Boolean(item) && equalStoredJson(edition, plainEdition(item));
+}
 export const keyRow = item => ({ ref: item.recordRef, keys: [...new Set([...groupingKeys(item), ...identifierKeys(item)])] });
 
 /** Numbers behind the size limits, kept so that no edit has to count the library. */
-export const emptyTotals = () => ({ items: 0, ...Object.fromEntries([...USER_KINDS, ...HISTORY_KINDS].map(kind => [kind, 0])), orderedRecords: 0, separatedPairs: 0 });
+export const emptyTotals = () => ({ items: 0, editions: 0, ...Object.fromEntries([...USER_KINDS, ...HISTORY_KINDS].map(kind => [kind, 0])), orderedRecords: 0, separatedPairs: 0 });
 export function countRow(totals, store, row, direction) {
   if (!row) return;
-  if (store === 'items') totals.items += direction;
+  if (store === 'items' || store === 'editions') totals[store] += direction;
   if (store !== 'userData' && store !== 'history') return;
   totals[row.kind] += direction;
   if (row.kind === 'readingOrders') totals.orderedRecords += direction * (row.value?.recordRefs?.length ?? 0);
@@ -113,23 +124,33 @@ export const LIMITS = Object.freeze({
   ownershipProposals: [20000, 'Too many purchase evidence proposals.'],
 });
 
-/** Divide a validated format 14 library into [store, record] pairs. */
+const inKeyOrder = entries => entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+/**
+ * Divide a validated format 14 library into [store, record] pairs, in the order of their keys.
+ * The order is always the same, so an interrupted copy can continue and be compared while reading.
+ */
 export function* splitLibrary(database) {
   if (!plain(database) || database.schemaVersion !== DATABASE_SCHEMA_VERSION) throw Error('Only a validated library in the current format can be divided into records.');
   const unknown = Object.keys(database).find(name => !MEMBERS.has(name));
   if (unknown) throw Error(`The library contains a part this version does not know: ${unknown}.`);
-  for (const name of SINGLE_MEMBERS) if (database[name] !== undefined) yield ['meta', { key: `part:${name}`, value: database[name] }];
+  const items = database.providerItems ?? {};
   // Contents observations are optional; an empty collection and a missing one stay distinguishable.
   yield ['meta', { key: 'members', value: Object.keys(database).filter(name => name !== 'schemaVersion').sort() }];
-  for (const [provider, state] of Object.entries(database.providers ?? {})) yield ['providers', providerRow(provider, state)];
-  for (const account of Object.values(database.providerProfiles ?? {})) yield ['accounts', account];
-  for (const item of Object.values(database.providerItems ?? {})) { yield ['items', item]; yield ['keys', keyRow(item)]; }
-  for (const edition of Object.values(database.canonicalItems ?? {})) yield ['editions', edition];
-  for (const kind of USER_KINDS) for (const [ref, value] of Object.entries(database[kind] ?? {})) yield ['userData', userRow(kind, ref, value)];
-  for (const kind of HISTORY_KINDS) for (const [ref, value] of Object.entries(database[kind] ?? {})) yield ['history', historyRow(kind, ref, value)];
-  for (const [client, { entries, ...feed }] of Object.entries(database.companionFeeds ?? {})) {
+  for (const name of [...SINGLE_MEMBERS].sort()) if (database[name] !== undefined) yield ['meta', { key: `part:${name}`, value: database[name] }];
+  for (const [provider, state] of inKeyOrder(Object.entries(database.providers ?? {}))) yield ['providers', providerRow(provider, state)];
+  for (const [, account] of inKeyOrder(Object.values(database.providerProfiles ?? {}).map(row => [row.profileId, row]))) yield ['accounts', account];
+  for (const [, item] of inKeyOrder(Object.values(items).map(row => [row.recordRef, row]))) yield ['items', item];
+  const grouped = new Set();
+  for (const [, edition] of inKeyOrder(Object.values(database.canonicalItems ?? {}).map(row => [row.id, row]))) {
+    for (const id of edition.providerItemIds) grouped.add(id);
+    if (!isPlainEdition(edition, items)) yield ['editions', edition];
+  }
+  if (Object.values(items).some(item => item.mediaType !== 'game-addon' && !grouped.has(item.id))) throw Error('A title without an edition cannot be divided into records.');
+  for (const kind of [...USER_KINDS].sort()) for (const [ref, value] of inKeyOrder(Object.entries(database[kind] ?? {}))) yield ['userData', userRow(kind, ref, value)];
+  for (const kind of [...HISTORY_KINDS].sort()) for (const [ref, value] of inKeyOrder(Object.entries(database[kind] ?? {}))) yield ['history', historyRow(kind, ref, value)];
+  for (const [client, { entries, ...feed }] of inKeyOrder(Object.entries(database.companionFeeds ?? {}))) {
     yield ['feeds', { client, ref: '', ...(feed.profileId ? { account: feed.profileId } : {}), value: feed }];
-    for (const [position, entry] of entries.entries()) yield ['feeds', { client, ref: entry.localRef, position, value: entry }];
+    for (const [, [position, entry]] of inKeyOrder([...entries.entries()].map(pair => [pair[1].localRef, pair]))) yield ['feeds', { client, ref: entry.localRef, position, value: entry }];
   }
 }
 
@@ -150,6 +171,8 @@ export function createAssembler() {
     finish() {
       items.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
       database.providerItems = Object.fromEntries(items.map(item => [item.id, item]));
+      const grouped = new Set(Object.values(database.canonicalItems ?? {}).flatMap(edition => edition.providerItemIds));
+      for (const item of items) if (item.mediaType !== 'game-addon' && !grouped.has(item.id)) { const edition = plainEdition(item); (database.canonicalItems ??= {})[edition.id] ??= edition; }
       for (const [client, { head, entries }] of feeds) if (head) (database.companionFeeds ??= {})[client] = { ...head, entries: entries.sort((a, b) => a.position - b.position).map(row => row.value) };
       for (const name of members) database[name] ??= {};
       return database;

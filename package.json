@@ -22,6 +22,10 @@
     "test:tab-icons": "node tests/tab-icons.mjs",
     "test:tab-icons:firefox": "node tests/tab-icons.mjs --firefox",
     "test:storage": "node --test tests/library-records.test.mjs && node tests/indexeddb-adapter.mjs",
-    "test:storage:firefox": "node tests/indexeddb-adapter.mjs --firefox"
+    "test:storage:firefox": "node tests/indexeddb-adapter.mjs --firefox",
+    "test:storage:lifecycle": "node --test tests/development-build.test.mjs && node tests/library-lifecycle.mjs",
+    "test:storage:lifecycle:firefox": "node tests/library-lifecycle.mjs --firefox",
+    "test:storage:interruptions": "node tests/library-interruptions.mjs",
+    "test:storage:interruptions:firefox": "node tests/library-interruptions.mjs --firefox"
   }
 }

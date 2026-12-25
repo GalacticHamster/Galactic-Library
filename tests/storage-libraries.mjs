@@ -23,5 +23,5 @@ export async function accumulatedLibraries() {
   current.contentReviews[first.id] = { status: 'rejected', entries: [], sourceUrl: '', updatedAt: AT };
   current.ownershipProposals[uuid(9808)] = { profileId: first.profileId, evidence: { provider: first.provider, mediaType: first.mediaType, title: first.title, acquiredAt: '2026-01-01' }, recordRefs: [first.recordRef], profileLabel: '', importedAt: AT };
   const plain = value => JSON.parse(JSON.stringify(validateDatabase(value)));
-  return { '1.1.0': plain(read('1.1.0')), '1.2.0': plain(read('1.2.0')), current: plain(current) };
+  return { '1.0.7': plain(read('1.0.7')), '1.1.0': plain(read('1.1.0')), '1.2.0': plain(read('1.2.0')), current: plain(current) };
 }

@@ -70,5 +70,5 @@ export async function extensionBrowser({ files, firefox = false, geckoId, prefer
     if (target.startsWith(base + sep) && target.slice(base.length + 1).startsWith('gl-extension-')) await rm(target, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
   }
   try { await start(); } catch (error) { await dispose(); throw error; }
-  return { open, start, stop, stopBackground, limitStorage, version, dispose };
+  return { open, start, stop, stopBackground, limitStorage, version, dispose, profile, get pid() { return child?.pid; } };
 }

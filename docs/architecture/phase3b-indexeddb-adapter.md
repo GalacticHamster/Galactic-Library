@@ -1,15 +1,17 @@
 # Phase 3B, milestone 1: IndexedDB storage adapter
 
-**Status: implemented, waiting for review. Not used by the extension.** The single stored library stays authoritative. The design is in the [Phase 3A package](phase3a/README.md), the next steps in the [roadmap](phase3a/roadmap.md).
+**Status: accepted. Not used by the extension.** Milestone 2 changed the record layout and the way complete libraries are written; both are marked below. The single stored library stays authoritative. The design is in the [Phase 3A package](phase3a/README.md), the next steps in the [roadmap](phase3a/roadmap.md).
 
 ## 1. What exists now
 
 | File | Content |
 |---|---|
 | [library-records.js](../../src/lib/library-records.js) | Record layout, lookup keys, dividing a format 14 library into records and reassembling it. No browser access |
-| [indexeddb-library.js](../../src/background/indexeddb-library.js) | The backend `indexeddb-v1` of the [logical storage interface](phase2b-logical-storage-interface.md), and writing a library into a new, inactive database |
+| [indexeddb-library.js](../../src/background/indexeddb-library.js) | The backend `indexeddb-v1` of the [logical storage interface](phase2b-logical-storage-interface.md), |
+| [library-database.js](../../src/background/library-database.js) | *Milestone 2:* opening, transactions, errors, and writing, comparing and deleting complete databases |
+| [library-check.js](../../src/lib/library-check.js) | *Milestone 2:* the check of single records, shared with the repair |
 
-Both files are missing from the packaging list on purpose. No packaged file was changed, so a build of this branch is byte-identical to the released 1.3.0 archives.
+These files are missing from the packaging list on purpose. No packaged file was changed, so a build of this branch is byte-identical to the released 1.3.0 archives.
 
 There is no second interface. The adapter offers the 15 methods and the transaction calls of the existing one. Four additional functions serve complete libraries and maintenance: `readLibrary`, `checkRecords`, `listQuarantine` and `close`.
 
@@ -19,8 +21,8 @@ There is no second interface. The adapter offers the 15 methods and the transact
 |---|---|---|
 | `meta` | name | |
 | `providers`, `accounts` | provider, `profileId` | provider |
-| `items` | `recordRef` | `id` (unique), provider, account, media type, provider item ID |
-| `editions` | edition ID | member title |
+| `items` | `recordRef` | `id` (unique), account. *Milestone 2 removed three indexes that are answered in other ways* |
+| `editions` | edition ID | member title. *Since milestone 2, an edition that only repeats its single title is implied and not stored* |
 | `userData`, `history` | kind and reference | every title, account or record it names |
 | `feeds` | client and reminder | reminder, account |
 | `work` | kind, ID, batch, part | |
@@ -82,7 +84,7 @@ Companion reminders, purchase proposals and metadata history are stored, read an
 | Title whose ID does not fit its account | Silently corrected, together with the whole library | Refused |
 | Changing the store or identity of a saved account | May renumber its titles | Refused |
 | Title without a valid record reference | Gets a new one | Refused |
-| Order of equal records | Chrome by identifier, Firefox by insertion | By identifier. [D8](phase3a/risks-and-decisions.md#1-decisions) is still open |
+| Order of equal records | Chrome by identifier, Firefox by insertion | By identifier ([D8](phase3a/risks-and-decisions.md#1-decisions)) |
 
 Released code never makes the first three requests.
 
@@ -137,6 +139,8 @@ Median (95%) in milliseconds, range over the runs:
 
 ### Writing a complete library
 
+These are the values of milestone 1. Milestone 2 [reduced them](phase3b-migration.md#5-writing-many-records).
+
 | Titles | Chrome | Firefox |
 |---|---:|---:|
 | 10,000 | 5–9 s | 9–16 s |
@@ -150,11 +154,9 @@ Reading a complete library takes 0.3–0.6 s at 10,000 and 4–12 s at 100,000 t
 ## 6. Limits
 
 - **Not connected.** The settings page still uses the current storage, so "until the person sees the change" was measured with a simple test page.
-- **Restore is not solved.** See above; this is the main risk of milestone 2.
 - **Edits of many titles at once** cost about 2 to 3 ms per title, because every title is regrouped. The write itself is short and does not block readers for that time.
 - **Whole-store reads** (`getAll`) exist because the interface has them. Single changes never use them.
 - **Large groups.** A change to one title loads all titles connected with it. Real libraries have small groups; no upper limit is built in yet.
 - **Power failure** was not simulated. Killing the browser process was.
-- **Libraries of 1.0.7** are not in the accumulated test set yet. Milestone 2 requires them.
 - **Protection from automatic removal differs.** Chrome documents it for `unlimitedStorage`. Firefox does not mark the storage as persistent on its own, but grants `navigator.storage.persist()` without a question. The migration must request it in Firefox
 - Comments in the packaged interface file still say 100 operations instead of 104. Correcting them would change a packaged file, so it waits for the first milestone that does.

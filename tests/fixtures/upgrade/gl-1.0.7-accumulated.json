@@ -1,0 +1,1656 @@
+{
+ "generator": "scripts/generate-upgrade-fixture.mjs",
+ "source": "GL 1.0.7",
+ "summary": {
+  "steps": [
+   {
+    "name": "steam full",
+    "ok": true
+   },
+   {
+    "name": "gog full",
+    "ok": true
+   },
+   {
+    "name": "kindle full",
+    "ok": true
+   },
+   {
+    "name": "kindle second profile",
+    "ok": true
+   },
+   {
+    "name": "kindle back to first profile",
+    "ok": true
+   },
+   {
+    "name": "xbox full (legacy console binding)",
+    "ok": true
+   },
+   {
+    "name": "title alias",
+    "ok": true
+   },
+   {
+    "name": "ownership review",
+    "ok": true
+   },
+   {
+    "name": "manual match decision",
+    "ok": true
+   },
+   {
+    "name": "reading state",
+    "ok": true
+   },
+   {
+    "name": "humble full",
+    "ok": true
+   },
+   {
+    "name": "companion feed committed",
+    "ok": true
+   },
+   {
+    "name": "companion feed upload interrupted",
+    "ok": true
+   },
+   {
+    "name": "repeated unchanged steam scans (receipts)",
+    "ok": true
+   },
+   {
+    "name": "repeated unchanged xbox scans (receipts)",
+    "ok": true
+   },
+   {
+    "name": "unchanged gog full scan (pending observation)",
+    "ok": true
+   },
+   {
+    "name": "interrupted kindle scan lease",
+    "ok": true
+   }
+  ],
+  "schema": 13,
+  "items": 12,
+  "observations": {
+   "format": 2,
+   "kind": "active",
+   "packet": true,
+   "completions": 5
+  },
+  "leases": [
+   "kindle"
+  ],
+  "companionFeeds": [
+   2
+  ],
+  "feedUploads": [
+   {
+    "count": 3,
+    "received": 2
+   }
+  ]
+ },
+ "stored": {
+  "galacticLibraryProviderScans": {
+   "kindle": {
+    "scanToken": "6ba1142f-d875-43ef-9da5-ea5e782cee49",
+    "attemptRef": "695f449b-d4b5-4b34-a4d9-511208310370",
+    "profileId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+    "activeAtStartId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+    "profileLabel": "Personal",
+    "mode": "incremental",
+    "tabId": 10,
+    "startedAt": "2026-12-25T02:10:25.566Z",
+    "observationToken": "99c435c8-d0b3-405c-b8e1-e49057583353:97ac5972be1aeab2ce0911b58cca60c4fada818d6eaead6f4a06bc916cc26794:88e346fc-711a-4ea8-b966-df10f2528eae:6:active",
+    "observationProviderToken": "99c435c8-d0b3-405c-b8e1-e49057583353:none",
+    "readOnlyStart": true
+   }
+  },
+  "galacticLibraryDatabase": {
+   "schemaVersion": 13,
+   "companionFeeds": {
+    "abcdefghijklmnopabcdefghijklmnop": {
+     "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "profileLabel": "Personal",
+     "coverage": "complete",
+     "revisionRef": "e34dd350-05c8-455e-9f03-82d09d011c9c",
+     "sentAt": "2026-06-01T00:00:00.000Z",
+     "receivedAt": "2026-12-25T02:10:25.450Z",
+     "entries": [
+      {
+       "itemRef": "00000000-0000-4000-8000-000000000001",
+       "title": "Synthetic reminder 1",
+       "mediaType": "game",
+       "keyStatus": "unrevealed",
+       "expiresAt": null,
+       "checkedAt": "2026-06-01T00:00:00.000Z",
+       "purchaseEvidence": "confirmed",
+       "activationStatus": "unknown",
+       "localRef": "761b7e87-360b-41fc-b6a0-b433ecb163f4"
+      },
+      {
+       "itemRef": "00000000-0000-4000-8000-000000000002",
+       "title": "Synthetic reminder 2",
+       "mediaType": "game",
+       "keyStatus": "unrevealed",
+       "expiresAt": null,
+       "checkedAt": "2026-06-01T00:00:00.000Z",
+       "purchaseEvidence": "confirmed",
+       "activationStatus": "unknown",
+       "localRef": "9ffd093c-f017-4e2c-a506-8c783b310726"
+      }
+     ]
+    }
+   },
+   "providerProfiles": {
+    "12d7cadd-8710-4349-982a-259824c3dd40": {
+     "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "provider": "steam",
+     "nickname": "Personal",
+     "keySpace": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "state": {
+      "connected": true,
+      "itemCount": 3,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 0,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 3,
+      "lastSync": "2026-12-25T02:10:25.281Z",
+      "lastError": null,
+      "syncMode": "full",
+      "fullSyncAt": "2026-12-25T02:10:25.278Z",
+      "profileLabel": "Personal",
+      "syncHealth": {
+       "attemptRef": "30976baf-aa6b-42d6-b779-ea8416cd2c50",
+       "status": "succeeded",
+       "mode": "full",
+       "attemptedProfileLabel": "Personal",
+       "startedAt": "2026-12-25T02:10:25.272Z",
+       "finishedAt": "2026-12-25T02:10:25.285Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 3,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 3,
+        "updated": 0,
+        "unchanged": 0,
+        "gamesAdded": 3,
+        "gamesUpdated": 0,
+        "addOnsAdded": 0,
+        "addOnsUpdated": 0
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "steam",
+       "complete": true,
+       "itemCount": 3,
+       "validatedAt": "2026-12-25T02:10:25.281Z",
+       "scopes": [
+        {
+         "id": "library",
+         "readCount": 3,
+         "expectedCount": 3,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.271Z",
+     "provenance": "declared"
+    },
+    "aed03ce3-62ca-4ace-aa26-971734127ef7": {
+     "profileId": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+     "provider": "gog",
+     "nickname": "Personal",
+     "keySpace": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+     "state": {
+      "connected": true,
+      "itemCount": 2,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 0,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 2,
+      "lastSync": "2026-12-25T02:10:25.296Z",
+      "lastError": null,
+      "syncMode": "full",
+      "fullSyncAt": "2026-12-25T02:10:25.295Z",
+      "profileLabel": "Personal",
+      "syncHealth": {
+       "attemptRef": "ad7360b7-2f02-4086-a447-bb5f5d5293a7",
+       "status": "succeeded",
+       "mode": "full",
+       "attemptedProfileLabel": "Personal",
+       "startedAt": "2026-12-25T02:10:25.294Z",
+       "finishedAt": "2026-12-25T02:10:25.296Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 2,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 2
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "gog",
+       "complete": true,
+       "itemCount": 2,
+       "validatedAt": "2026-12-25T02:10:25.296Z",
+       "scopes": [
+        {
+         "id": "library",
+         "readCount": 2,
+         "expectedCount": 2,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.294Z",
+     "provenance": "declared"
+    },
+    "82a66f84-2906-4c78-abac-4583a898a8c1": {
+     "profileId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+     "provider": "kindle",
+     "nickname": "Personal",
+     "keySpace": "82a66f84-2906-4c78-abac-4583a898a8c1",
+     "state": {
+      "connected": true,
+      "itemCount": 0,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 2,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 2,
+      "lastSync": "2026-12-25T02:10:25.328Z",
+      "lastError": null,
+      "syncMode": "incremental",
+      "quickSyncAt": "2026-12-25T02:10:25.325Z",
+      "fullSyncAt": "2026-12-25T02:10:25.302Z",
+      "profileLabel": "Personal",
+      "syncHealth": {
+       "attemptRef": "36c1093e-f952-4818-a289-38198ff9ea28",
+       "status": "succeeded",
+       "mode": "incremental",
+       "attemptedProfileLabel": "Personal",
+       "startedAt": "2026-12-25T02:10:25.321Z",
+       "finishedAt": "2026-12-25T02:10:25.329Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 0,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 2
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "kindle",
+       "complete": true,
+       "itemCount": 2,
+       "validatedAt": "2026-12-25T02:10:25.302Z",
+       "scopes": [
+        {
+         "id": "books",
+         "readCount": 2,
+         "expectedCount": 2,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false,
+         "duplicateCount": 0
+        },
+        {
+         "id": "personal-documents",
+         "readCount": 0,
+         "expectedCount": 0,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false,
+         "duplicateCount": 0
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.328Z",
+     "provenance": "declared"
+    },
+    "8fb39a06-bb18-4612-bf5d-c420ed006445": {
+     "profileId": "8fb39a06-bb18-4612-bf5d-c420ed006445",
+     "provider": "kindle",
+     "nickname": "Family",
+     "keySpace": "8fb39a06-bb18-4612-bf5d-c420ed006445",
+     "state": {
+      "connected": true,
+      "itemCount": 0,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 1,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 1,
+      "lastSync": "2026-12-25T02:10:25.312Z",
+      "lastError": null,
+      "syncMode": "full",
+      "fullSyncAt": "2026-12-25T02:10:25.312Z",
+      "profileLabel": "Family",
+      "syncHealth": {
+       "attemptRef": "a9f6d4e9-7f99-4109-a4a1-e3bbff578245",
+       "status": "succeeded",
+       "mode": "full",
+       "attemptedProfileLabel": "Family",
+       "startedAt": "2026-12-25T02:10:25.309Z",
+       "finishedAt": "2026-12-25T02:10:25.312Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 1,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 1
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "kindle",
+       "complete": true,
+       "itemCount": 1,
+       "validatedAt": "2026-12-25T02:10:25.312Z",
+       "scopes": [
+        {
+         "id": "books",
+         "readCount": 1,
+         "expectedCount": 1,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false,
+         "duplicateCount": 0
+        },
+        {
+         "id": "personal-documents",
+         "readCount": 0,
+         "expectedCount": 0,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false,
+         "duplicateCount": 0
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.312Z",
+     "provenance": "declared"
+    },
+    "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c": {
+     "sourceAccountFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+     "profileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+     "provider": "xbox",
+     "nickname": "Console",
+     "keySpace": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+     "state": {
+      "connected": true,
+      "itemCount": 2,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 0,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 2,
+      "lastSync": "2026-12-25T02:10:25.340Z",
+      "lastError": null,
+      "syncMode": "full",
+      "fullSyncAt": "2026-12-25T02:10:25.337Z",
+      "profileLabel": "Console",
+      "syncHealth": {
+       "attemptRef": "5dcc20fa-66c3-4964-8f6d-d75935ed64b7",
+       "status": "succeeded",
+       "mode": "incremental",
+       "attemptedProfileLabel": "Console",
+       "startedAt": "2026-12-25T02:10:25.335Z",
+       "finishedAt": "2026-12-25T02:10:25.340Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 2,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 2
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "xbox",
+       "complete": true,
+       "itemCount": 2,
+       "validatedAt": "2026-12-25T02:10:25.339Z",
+       "scopes": [
+        {
+         "id": "owned-web-library",
+         "readCount": 2,
+         "expectedCount": 2,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.334Z",
+     "provenance": "declared"
+    },
+    "65417ed3-9936-4100-bd7b-722c6e708165": {
+     "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "provider": "humble",
+     "nickname": "Personal",
+     "keySpace": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "state": {
+      "connected": true,
+      "itemCount": 2,
+      "addOnCount": 0,
+      "audiobookCount": 0,
+      "softwareCount": 0,
+      "bookCount": 0,
+      "movieCount": 0,
+      "tvCount": 0,
+      "linkedAddOnCount": 0,
+      "recordCount": 2,
+      "lastSync": "2026-12-25T02:10:25.427Z",
+      "lastError": null,
+      "syncMode": "full",
+      "fullSyncAt": "2026-12-25T02:10:25.423Z",
+      "profileLabel": "Personal",
+      "syncHealth": {
+       "attemptRef": "b37df204-8616-4fb5-bc0c-eb33c0fc6b6f",
+       "status": "succeeded",
+       "mode": "full",
+       "attemptedProfileLabel": "Personal",
+       "startedAt": "2026-12-25T02:10:25.419Z",
+       "finishedAt": "2026-12-25T02:10:25.427Z",
+       "failureCode": "",
+       "retryable": false,
+       "failedRequestCount": 0,
+       "failedPages": [],
+       "retries": null,
+       "coverageLimit": "",
+       "differences": {
+        "added": 2,
+        "missing": 0,
+        "ownershipChanged": 0,
+        "observed": 2
+       }
+      },
+      "snapshotValidation": {
+       "version": 1,
+       "provider": "humble",
+       "complete": true,
+       "itemCount": 2,
+       "validatedAt": "2026-12-25T02:10:25.427Z",
+       "scopes": [
+        {
+         "id": "library",
+         "readCount": 2,
+         "expectedCount": 2,
+         "end": "reported-count",
+         "pagesRead": 1,
+         "complete": true,
+         "limitReached": false
+        }
+       ]
+      }
+     },
+     "lastSelectedAt": "2026-12-25T02:10:25.419Z",
+     "provenance": "declared"
+    }
+   },
+   "legacyProfileNamespaces": {},
+   "unresolvedProfileState": {
+    "contentReviews": {},
+    "manualMatchDecisions": {},
+    "editionSeparations": {},
+    "ownershipProposals": {},
+    "companionFeeds": {}
+   },
+   "providers": {
+    "steam": {
+     "connected": true,
+     "itemCount": 3,
+     "addOnCount": 0,
+     "audiobookCount": 0,
+     "softwareCount": 0,
+     "bookCount": 0,
+     "movieCount": 0,
+     "tvCount": 0,
+     "linkedAddOnCount": 0,
+     "recordCount": 3,
+     "lastSync": "2026-12-25T02:10:25.281Z",
+     "lastError": null,
+     "syncMode": "full",
+     "fullSyncAt": "2026-12-25T02:10:25.278Z",
+     "profileLabel": "Personal",
+     "syncHealth": {
+      "attemptRef": "30976baf-aa6b-42d6-b779-ea8416cd2c50",
+      "status": "succeeded",
+      "mode": "full",
+      "attemptedProfileLabel": "Personal",
+      "startedAt": "2026-12-25T02:10:25.272Z",
+      "finishedAt": "2026-12-25T02:10:25.285Z",
+      "failureCode": "",
+      "retryable": false,
+      "failedRequestCount": 0,
+      "failedPages": [],
+      "retries": null,
+      "coverageLimit": "",
+      "differences": {
+       "added": 3,
+       "missing": 0,
+       "ownershipChanged": 0,
+       "observed": 3,
+       "updated": 0,
+       "unchanged": 0,
+       "gamesAdded": 3,
+       "gamesUpdated": 0,
+       "addOnsAdded": 0,
+       "addOnsUpdated": 0
+      }
+     },
+     "snapshotValidation": {
+      "version": 1,
+      "provider": "steam",
+      "complete": true,
+      "itemCount": 3,
+      "validatedAt": "2026-12-25T02:10:25.281Z",
+      "scopes": [
+       {
+        "id": "library",
+        "readCount": 3,
+        "expectedCount": 3,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false
+       }
+      ]
+     },
+     "activeProfileId": "12d7cadd-8710-4349-982a-259824c3dd40"
+    },
+    "gog": {
+     "connected": true,
+     "itemCount": 2,
+     "addOnCount": 0,
+     "audiobookCount": 0,
+     "softwareCount": 0,
+     "bookCount": 0,
+     "movieCount": 0,
+     "tvCount": 0,
+     "linkedAddOnCount": 0,
+     "recordCount": 2,
+     "lastSync": "2026-12-25T02:10:25.296Z",
+     "lastError": null,
+     "syncMode": "full",
+     "fullSyncAt": "2026-12-25T02:10:25.295Z",
+     "profileLabel": "Personal",
+     "syncHealth": {
+      "attemptRef": "ad7360b7-2f02-4086-a447-bb5f5d5293a7",
+      "status": "succeeded",
+      "mode": "full",
+      "attemptedProfileLabel": "Personal",
+      "startedAt": "2026-12-25T02:10:25.294Z",
+      "finishedAt": "2026-12-25T02:10:25.296Z",
+      "failureCode": "",
+      "retryable": false,
+      "failedRequestCount": 0,
+      "failedPages": [],
+      "retries": null,
+      "coverageLimit": "",
+      "differences": {
+       "added": 2,
+       "missing": 0,
+       "ownershipChanged": 0,
+       "observed": 2
+      }
+     },
+     "snapshotValidation": {
+      "version": 1,
+      "provider": "gog",
+      "complete": true,
+      "itemCount": 2,
+      "validatedAt": "2026-12-25T02:10:25.296Z",
+      "scopes": [
+       {
+        "id": "library",
+        "readCount": 2,
+        "expectedCount": 2,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false
+       }
+      ]
+     },
+     "activeProfileId": "aed03ce3-62ca-4ace-aa26-971734127ef7"
+    },
+    "kindle": {
+     "connected": true,
+     "itemCount": 0,
+     "addOnCount": 0,
+     "audiobookCount": 0,
+     "softwareCount": 0,
+     "bookCount": 2,
+     "movieCount": 0,
+     "tvCount": 0,
+     "linkedAddOnCount": 0,
+     "recordCount": 2,
+     "lastSync": "2026-12-25T02:10:25.328Z",
+     "lastError": null,
+     "syncMode": "incremental",
+     "quickSyncAt": "2026-12-25T02:10:25.325Z",
+     "fullSyncAt": "2026-12-25T02:10:25.302Z",
+     "profileLabel": "Personal",
+     "syncHealth": {
+      "attemptRef": "36c1093e-f952-4818-a289-38198ff9ea28",
+      "status": "succeeded",
+      "mode": "incremental",
+      "attemptedProfileLabel": "Personal",
+      "startedAt": "2026-12-25T02:10:25.321Z",
+      "finishedAt": "2026-12-25T02:10:25.329Z",
+      "failureCode": "",
+      "retryable": false,
+      "failedRequestCount": 0,
+      "failedPages": [],
+      "retries": null,
+      "coverageLimit": "",
+      "differences": {
+       "added": 0,
+       "missing": 0,
+       "ownershipChanged": 0,
+       "observed": 2
+      }
+     },
+     "snapshotValidation": {
+      "version": 1,
+      "provider": "kindle",
+      "complete": true,
+      "itemCount": 2,
+      "validatedAt": "2026-12-25T02:10:25.302Z",
+      "scopes": [
+       {
+        "id": "books",
+        "readCount": 2,
+        "expectedCount": 2,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false,
+        "duplicateCount": 0
+       },
+       {
+        "id": "personal-documents",
+        "readCount": 0,
+        "expectedCount": 0,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false,
+        "duplicateCount": 0
+       }
+      ]
+     },
+     "activeProfileId": "82a66f84-2906-4c78-abac-4583a898a8c1"
+    },
+    "humble": {
+     "connected": true,
+     "itemCount": 2,
+     "addOnCount": 0,
+     "audiobookCount": 0,
+     "softwareCount": 0,
+     "bookCount": 0,
+     "movieCount": 0,
+     "tvCount": 0,
+     "linkedAddOnCount": 0,
+     "recordCount": 2,
+     "lastSync": "2026-12-25T02:10:25.427Z",
+     "lastError": null,
+     "syncMode": "full",
+     "fullSyncAt": "2026-12-25T02:10:25.423Z",
+     "profileLabel": "Personal",
+     "syncHealth": {
+      "attemptRef": "b37df204-8616-4fb5-bc0c-eb33c0fc6b6f",
+      "status": "succeeded",
+      "mode": "full",
+      "attemptedProfileLabel": "Personal",
+      "startedAt": "2026-12-25T02:10:25.419Z",
+      "finishedAt": "2026-12-25T02:10:25.427Z",
+      "failureCode": "",
+      "retryable": false,
+      "failedRequestCount": 0,
+      "failedPages": [],
+      "retries": null,
+      "coverageLimit": "",
+      "differences": {
+       "added": 2,
+       "missing": 0,
+       "ownershipChanged": 0,
+       "observed": 2
+      }
+     },
+     "snapshotValidation": {
+      "version": 1,
+      "provider": "humble",
+      "complete": true,
+      "itemCount": 2,
+      "validatedAt": "2026-12-25T02:10:25.427Z",
+      "scopes": [
+       {
+        "id": "library",
+        "readCount": 2,
+        "expectedCount": 2,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false
+       }
+      ]
+     },
+     "activeProfileId": "65417ed3-9936-4100-bd7b-722c6e708165"
+    },
+    "xbox": {
+     "connected": true,
+     "itemCount": 2,
+     "addOnCount": 0,
+     "audiobookCount": 0,
+     "softwareCount": 0,
+     "bookCount": 0,
+     "movieCount": 0,
+     "tvCount": 0,
+     "linkedAddOnCount": 0,
+     "recordCount": 2,
+     "lastSync": "2026-12-25T02:10:25.340Z",
+     "lastError": null,
+     "syncMode": "full",
+     "fullSyncAt": "2026-12-25T02:10:25.337Z",
+     "profileLabel": "Console",
+     "syncHealth": {
+      "attemptRef": "5dcc20fa-66c3-4964-8f6d-d75935ed64b7",
+      "status": "succeeded",
+      "mode": "incremental",
+      "attemptedProfileLabel": "Console",
+      "startedAt": "2026-12-25T02:10:25.335Z",
+      "finishedAt": "2026-12-25T02:10:25.340Z",
+      "failureCode": "",
+      "retryable": false,
+      "failedRequestCount": 0,
+      "failedPages": [],
+      "retries": null,
+      "coverageLimit": "",
+      "differences": {
+       "added": 2,
+       "missing": 0,
+       "ownershipChanged": 0,
+       "observed": 2
+      }
+     },
+     "snapshotValidation": {
+      "version": 1,
+      "provider": "xbox",
+      "complete": true,
+      "itemCount": 2,
+      "validatedAt": "2026-12-25T02:10:25.339Z",
+      "scopes": [
+       {
+        "id": "owned-web-library",
+        "readCount": 2,
+        "expectedCount": 2,
+        "end": "reported-count",
+        "pagesRead": 1,
+        "complete": true,
+        "limitReached": false
+       }
+      ]
+     },
+     "activeProfileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c"
+    }
+   },
+   "ownershipPolicy": {
+    "allOwned": false,
+    "providers": {}
+   },
+   "providerHistory": {},
+   "enrichmentHistory": {},
+   "enrichmentReviews": {},
+   "titleAliases": {
+    "62949777-fd13-443a-a4e3-afad00e57fc1": {
+     "titles": [
+      "Synthetic alias title"
+     ],
+     "note": "",
+     "updatedAt": "2026-12-25T02:10:25.350Z"
+    }
+   },
+   "readingStates": {
+    "4ef48f43-924e-46f1-8978-76cffdd8fb76": {
+     "revisionRef": "b53191cb-943d-46e5-bfa4-464c7580a38c",
+     "status": "reading",
+     "progress": 40,
+     "downloaded": true,
+     "access": "accessible",
+     "accessCheckedAt": "2026-12-25T02:10:25.402Z",
+     "updatedAt": "2026-12-25T02:10:25.402Z"
+    }
+   },
+   "readingOrders": {},
+   "reminderReviews": {},
+   "ownershipReviews": {
+    "8cdaa1a1-6cf8-4917-872f-ed0ca76a4f25": {
+     "reviewRef": "bf6d600a-1863-4c41-b46d-baac4dbf44ba",
+     "ownership": "owned",
+     "source": "manual-confirmation",
+     "note": "Synthetic receipt checked",
+     "evidenceDate": "2026-01-01T00:00:00.000Z",
+     "confirmedAt": "2026-12-25T02:10:25.362Z",
+     "sourceUrl": "",
+     "expiresAt": null
+    }
+   },
+   "ownershipProposals": {},
+   "providerItems": {
+    "steam@12d7cadd-8710-4349-982a-259824c3dd40:620": {
+     "id": "steam@12d7cadd-8710-4349-982a-259824c3dd40:620",
+     "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "recordRef": "62949777-fd13-443a-a4e3-afad00e57fc1",
+     "provider": "steam",
+     "providerItemId": "620",
+     "title": "Synthetic upgrade game 620",
+     "normalizedTitle": "synthetic upgrade game 620",
+     "baseTitle": "synthetic upgrade game 620",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "steam-store-browse-items"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.281Z",
+     "updatedAt": "2026-12-25T02:10:25.281Z"
+    },
+    "steam@12d7cadd-8710-4349-982a-259824c3dd40:730": {
+     "id": "steam@12d7cadd-8710-4349-982a-259824c3dd40:730",
+     "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "recordRef": "00f1cbd4-4b51-4169-9405-13621ec1e117",
+     "provider": "steam",
+     "providerItemId": "730",
+     "title": "Synthetic upgrade game 730",
+     "normalizedTitle": "synthetic upgrade game 730",
+     "baseTitle": "synthetic upgrade game 730",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "steam-store-browse-items"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.281Z",
+     "updatedAt": "2026-12-25T02:10:25.281Z"
+    },
+    "steam@12d7cadd-8710-4349-982a-259824c3dd40:440": {
+     "id": "steam@12d7cadd-8710-4349-982a-259824c3dd40:440",
+     "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "recordRef": "fce430d8-d589-403e-99a0-fdd404446d3a",
+     "provider": "steam",
+     "providerItemId": "440",
+     "title": "Synthetic upgrade game 440",
+     "normalizedTitle": "synthetic upgrade game 440",
+     "baseTitle": "synthetic upgrade game 440",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "steam-store-browse-items"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.281Z",
+     "updatedAt": "2026-12-25T02:10:25.281Z"
+    },
+    "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:1": {
+     "id": "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:1",
+     "profileId": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+     "recordRef": "8cdaa1a1-6cf8-4917-872f-ed0ca76a4f25",
+     "provider": "gog",
+     "providerItemId": "1",
+     "title": "Synthetic upgrade game 1",
+     "normalizedTitle": "synthetic upgrade game 1",
+     "baseTitle": "synthetic upgrade game 1",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "gog-account-library"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.296Z",
+     "updatedAt": "2026-12-25T02:10:25.296Z"
+    },
+    "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:2": {
+     "id": "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:2",
+     "profileId": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+     "recordRef": "24cd9559-6bf9-4492-9428-f9914dfe6dba",
+     "provider": "gog",
+     "providerItemId": "2",
+     "title": "Synthetic upgrade game 2",
+     "normalizedTitle": "synthetic upgrade game 2",
+     "baseTitle": "synthetic upgrade game 2",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "gog-account-library"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.296Z",
+     "updatedAt": "2026-12-25T02:10:25.296Z"
+    },
+    "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000001": {
+     "id": "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000001",
+     "profileId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+     "recordRef": "4ef48f43-924e-46f1-8978-76cffdd8fb76",
+     "provider": "kindle",
+     "providerItemId": "B000000001",
+     "title": "Synthetic upgrade book 1",
+     "normalizedTitle": "synthetic upgrade book 1",
+     "baseTitle": "synthetic upgrade book 1",
+     "edition": null,
+     "mediaType": "book",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "amazon-kindle-content-library",
+      "authors": [
+       "Synthetic Author"
+      ],
+      "libraryCategory": "books"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.328Z",
+     "updatedAt": "2026-12-25T02:10:25.328Z"
+    },
+    "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000002": {
+     "id": "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000002",
+     "profileId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+     "recordRef": "30578a95-f8a0-4fae-b3e7-a9627caeae6b",
+     "provider": "kindle",
+     "providerItemId": "B000000002",
+     "title": "Synthetic upgrade book 2",
+     "normalizedTitle": "synthetic upgrade book 2",
+     "baseTitle": "synthetic upgrade book 2",
+     "edition": null,
+     "mediaType": "book",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "amazon-kindle-content-library",
+      "authors": [
+       "Synthetic Author"
+      ],
+      "libraryCategory": "books"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.328Z",
+     "updatedAt": "2026-12-25T02:10:25.328Z"
+    },
+    "kindle@8fb39a06-bb18-4612-bf5d-c420ed006445:B000000003": {
+     "id": "kindle@8fb39a06-bb18-4612-bf5d-c420ed006445:B000000003",
+     "profileId": "8fb39a06-bb18-4612-bf5d-c420ed006445",
+     "recordRef": "4e0b3287-82a2-46fd-83f4-b9ec0b8b7280",
+     "provider": "kindle",
+     "providerItemId": "B000000003",
+     "title": "Synthetic upgrade book 3",
+     "normalizedTitle": "synthetic upgrade book 3",
+     "baseTitle": "synthetic upgrade book 3",
+     "edition": null,
+     "mediaType": "book",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "amazon-kindle-content-library",
+      "authors": [
+       "Synthetic Author"
+      ],
+      "libraryCategory": "books"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.312Z",
+     "updatedAt": "2026-12-25T02:10:25.312Z"
+    },
+    "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000001": {
+     "id": "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000001",
+     "profileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+     "recordRef": "bcbaea55-90a3-4924-a716-37f225e66a3b",
+     "provider": "xbox",
+     "providerItemId": "9N0000000001",
+     "title": "Synthetic console game 1",
+     "normalizedTitle": "synthetic console game 1",
+     "baseTitle": "synthetic console game 1",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "xbox-web-library",
+      "productId": "9N0000000001",
+      "accessBasis": "personal-owned-web-catalog",
+      "accessTypes": [
+       1
+      ]
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.340Z",
+     "updatedAt": "2026-12-25T02:10:25.340Z"
+    },
+    "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000002": {
+     "id": "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000002",
+     "profileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+     "recordRef": "b06d001b-7d1a-47d4-800c-bd833b80d78e",
+     "provider": "xbox",
+     "providerItemId": "9N0000000002",
+     "title": "Synthetic console game 2",
+     "normalizedTitle": "synthetic console game 2",
+     "baseTitle": "synthetic console game 2",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "xbox-web-library",
+      "productId": "9N0000000002",
+      "accessBasis": "personal-owned-web-catalog",
+      "accessTypes": [
+       1
+      ]
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.340Z",
+     "updatedAt": "2026-12-25T02:10:25.340Z"
+    },
+    "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-1": {
+     "id": "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-1",
+     "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "recordRef": "18707ab4-4e72-4f71-8ea2-ddcba441d551",
+     "provider": "humble",
+     "providerItemId": "synthetic-humble-1",
+     "title": "Synthetic upgrade game synthetic-humble-1",
+     "normalizedTitle": "synthetic upgrade game synthetic humble 1",
+     "baseTitle": "synthetic upgrade game synthetic humble 1",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "humble-purchase-library"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.427Z",
+     "updatedAt": "2026-12-25T02:10:25.427Z"
+    },
+    "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-2": {
+     "id": "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-2",
+     "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "recordRef": "358ac8bc-c985-4a94-b185-301e08835be1",
+     "provider": "humble",
+     "providerItemId": "synthetic-humble-2",
+     "title": "Synthetic upgrade game synthetic-humble-2",
+     "normalizedTitle": "synthetic upgrade game synthetic humble 2",
+     "baseTitle": "synthetic upgrade game synthetic humble 2",
+     "edition": null,
+     "mediaType": "game",
+     "ownership": "owned",
+     "platform": [],
+     "metadata": {
+      "source": "humble-purchase-library"
+     },
+     "acquiredAt": null,
+     "observedAt": "2026-12-25T02:10:25.427Z",
+     "updatedAt": "2026-12-25T02:10:25.427Z"
+    }
+   },
+   "canonicalItems": {
+    "edition:62949777-fd13-443a-a4e3-afad00e57fc1": {
+     "id": "edition:62949777-fd13-443a-a4e3-afad00e57fc1",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game 620",
+     "normalizedTitle": "synthetic upgrade game 620",
+     "baseTitle": "synthetic upgrade game 620",
+     "edition": null,
+     "providerItemIds": [
+      "steam@12d7cadd-8710-4349-982a-259824c3dd40:620"
+     ],
+     "providerCount": 1
+    },
+    "edition:00f1cbd4-4b51-4169-9405-13621ec1e117": {
+     "id": "edition:00f1cbd4-4b51-4169-9405-13621ec1e117",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game 730",
+     "normalizedTitle": "synthetic upgrade game 730",
+     "baseTitle": "synthetic upgrade game 730",
+     "edition": null,
+     "providerItemIds": [
+      "steam@12d7cadd-8710-4349-982a-259824c3dd40:730"
+     ],
+     "providerCount": 1
+    },
+    "edition:fce430d8-d589-403e-99a0-fdd404446d3a": {
+     "id": "edition:fce430d8-d589-403e-99a0-fdd404446d3a",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game 440",
+     "normalizedTitle": "synthetic upgrade game 440",
+     "baseTitle": "synthetic upgrade game 440",
+     "edition": null,
+     "providerItemIds": [
+      "steam@12d7cadd-8710-4349-982a-259824c3dd40:440"
+     ],
+     "providerCount": 1
+    },
+    "edition:8cdaa1a1-6cf8-4917-872f-ed0ca76a4f25": {
+     "id": "edition:8cdaa1a1-6cf8-4917-872f-ed0ca76a4f25",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game 1",
+     "normalizedTitle": "synthetic upgrade game 1",
+     "baseTitle": "synthetic upgrade game 1",
+     "edition": null,
+     "providerItemIds": [
+      "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:1"
+     ],
+     "providerCount": 1
+    },
+    "edition:24cd9559-6bf9-4492-9428-f9914dfe6dba": {
+     "id": "edition:24cd9559-6bf9-4492-9428-f9914dfe6dba",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game 2",
+     "normalizedTitle": "synthetic upgrade game 2",
+     "baseTitle": "synthetic upgrade game 2",
+     "edition": null,
+     "providerItemIds": [
+      "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:2"
+     ],
+     "providerCount": 1
+    },
+    "edition:4ef48f43-924e-46f1-8978-76cffdd8fb76": {
+     "id": "edition:4ef48f43-924e-46f1-8978-76cffdd8fb76",
+     "mediaType": "book",
+     "title": "Synthetic upgrade book 1",
+     "normalizedTitle": "synthetic upgrade book 1",
+     "baseTitle": "synthetic upgrade book 1",
+     "edition": null,
+     "providerItemIds": [
+      "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000001"
+     ],
+     "providerCount": 1
+    },
+    "edition:30578a95-f8a0-4fae-b3e7-a9627caeae6b": {
+     "id": "edition:30578a95-f8a0-4fae-b3e7-a9627caeae6b",
+     "mediaType": "book",
+     "title": "Synthetic upgrade book 2",
+     "normalizedTitle": "synthetic upgrade book 2",
+     "baseTitle": "synthetic upgrade book 2",
+     "edition": null,
+     "providerItemIds": [
+      "kindle@82a66f84-2906-4c78-abac-4583a898a8c1:B000000002"
+     ],
+     "providerCount": 1
+    },
+    "edition:4e0b3287-82a2-46fd-83f4-b9ec0b8b7280": {
+     "id": "edition:4e0b3287-82a2-46fd-83f4-b9ec0b8b7280",
+     "mediaType": "book",
+     "title": "Synthetic upgrade book 3",
+     "normalizedTitle": "synthetic upgrade book 3",
+     "baseTitle": "synthetic upgrade book 3",
+     "edition": null,
+     "providerItemIds": [
+      "kindle@8fb39a06-bb18-4612-bf5d-c420ed006445:B000000003"
+     ],
+     "providerCount": 1
+    },
+    "edition:bcbaea55-90a3-4924-a716-37f225e66a3b": {
+     "id": "edition:bcbaea55-90a3-4924-a716-37f225e66a3b",
+     "mediaType": "game",
+     "title": "Synthetic console game 1",
+     "normalizedTitle": "synthetic console game 1",
+     "baseTitle": "synthetic console game 1",
+     "edition": null,
+     "providerItemIds": [
+      "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000001"
+     ],
+     "providerCount": 1
+    },
+    "edition:b06d001b-7d1a-47d4-800c-bd833b80d78e": {
+     "id": "edition:b06d001b-7d1a-47d4-800c-bd833b80d78e",
+     "mediaType": "game",
+     "title": "Synthetic console game 2",
+     "normalizedTitle": "synthetic console game 2",
+     "baseTitle": "synthetic console game 2",
+     "edition": null,
+     "providerItemIds": [
+      "xbox@47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c:9N0000000002"
+     ],
+     "providerCount": 1
+    },
+    "edition:18707ab4-4e72-4f71-8ea2-ddcba441d551": {
+     "id": "edition:18707ab4-4e72-4f71-8ea2-ddcba441d551",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game synthetic-humble-1",
+     "normalizedTitle": "synthetic upgrade game synthetic humble 1",
+     "baseTitle": "synthetic upgrade game synthetic humble 1",
+     "edition": null,
+     "providerItemIds": [
+      "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-1"
+     ],
+     "providerCount": 1
+    },
+    "edition:358ac8bc-c985-4a94-b185-301e08835be1": {
+     "id": "edition:358ac8bc-c985-4a94-b185-301e08835be1",
+     "mediaType": "game",
+     "title": "Synthetic upgrade game synthetic-humble-2",
+     "normalizedTitle": "synthetic upgrade game synthetic humble 2",
+     "baseTitle": "synthetic upgrade game synthetic humble 2",
+     "edition": null,
+     "providerItemIds": [
+      "humble@65417ed3-9936-4100-bd7b-722c6e708165:synthetic-humble-2"
+     ],
+     "providerCount": 1
+    }
+   },
+   "manualMatchDecisions": {
+    "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:2\u0000steam@12d7cadd-8710-4349-982a-259824c3dd40:730": {
+     "decision": "different",
+     "itemIds": [
+      "gog@aed03ce3-62ca-4ace-aa26-971734127ef7:2",
+      "steam@12d7cadd-8710-4349-982a-259824c3dd40:730"
+     ],
+     "updatedAt": "2026-12-25T02:10:25.384Z"
+    }
+   },
+   "editionSeparations": {},
+   "contentReviews": {}
+  },
+  "galacticLibraryProviderProfileHints": {
+   "kobo": null
+  },
+  "galacticLibraryKindleContentsRefresh": null,
+  "galacticLibraryKindleContentsRefreshArchives": {},
+  "galacticLibraryObservations": {
+   "format": 2,
+   "kind": "active",
+   "epoch": "99c435c8-d0b3-405c-b8e1-e49057583353",
+   "baseDigest": "97ac5972be1aeab2ce0911b58cca60c4fada818d6eaead6f4a06bc916cc26794",
+   "packet": {
+    "format": 1,
+    "baseDigest": "97ac5972be1aeab2ce0911b58cca60c4fada818d6eaead6f4a06bc916cc26794",
+    "generation": "88e346fc-711a-4ea8-b966-df10f2528eae",
+    "revision": 6,
+    "validationVersion": "database-validation-2026-10-16-provider-differences-v1",
+    "entries": [
+     {
+      "provider": "steam",
+      "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+      "attemptRef": "2f20af25-91b6-4f35-bea2-711d33b6beb2",
+      "mode": "incremental",
+      "scope": "complete",
+      "sourceAccountFingerprint": null,
+      "supersededStatusAttempts": [],
+      "state": {
+       "connected": true,
+       "itemCount": 3,
+       "addOnCount": 0,
+       "audiobookCount": 0,
+       "softwareCount": 0,
+       "bookCount": 0,
+       "movieCount": 0,
+       "tvCount": 0,
+       "linkedAddOnCount": 0,
+       "recordCount": 3,
+       "lastSync": "2026-12-25T02:10:25.507Z",
+       "lastError": null,
+       "syncMode": "incremental",
+       "quickSyncAt": "2026-12-25T02:10:25.504Z",
+       "fullSyncAt": "2026-12-25T02:10:25.278Z",
+       "profileLabel": "Personal",
+       "syncHealth": {
+        "attemptRef": "2f20af25-91b6-4f35-bea2-711d33b6beb2",
+        "status": "succeeded",
+        "mode": "incremental",
+        "attemptedProfileLabel": "Personal",
+        "startedAt": "2026-12-25T02:10:25.504Z",
+        "finishedAt": "2026-12-25T02:10:25.507Z",
+        "failureCode": "",
+        "retryable": false,
+        "failedRequestCount": 0,
+        "failedPages": [],
+        "retries": null,
+        "coverageLimit": "",
+        "differences": {
+         "added": 0,
+         "missing": 0,
+         "ownershipChanged": 0,
+         "observed": 3,
+         "updated": 0,
+         "unchanged": 3,
+         "gamesAdded": 0,
+         "gamesUpdated": 0,
+         "addOnsAdded": 0,
+         "addOnsUpdated": 0
+        }
+       },
+       "snapshotValidation": {
+        "version": 1,
+        "provider": "steam",
+        "complete": true,
+        "itemCount": 3,
+        "validatedAt": "2026-12-25T02:10:25.281Z",
+        "scopes": [
+         {
+          "id": "library",
+          "readCount": 3,
+          "expectedCount": 3,
+          "end": "reported-count",
+          "pagesRead": 1,
+          "complete": true,
+          "limitReached": false
+         }
+        ]
+       }
+      },
+      "observations": {
+       "kind": "all",
+       "observedAt": "2026-12-25T02:10:25.507Z",
+       "updatedAt": "advance"
+      }
+     },
+     {
+      "provider": "xbox",
+      "profileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+      "attemptRef": "4e13f121-1a84-497f-873a-a741460daa0d",
+      "mode": "incremental",
+      "scope": "complete",
+      "sourceAccountFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+      "supersededStatusAttempts": [],
+      "state": {
+       "connected": true,
+       "itemCount": 2,
+       "addOnCount": 0,
+       "audiobookCount": 0,
+       "softwareCount": 0,
+       "bookCount": 0,
+       "movieCount": 0,
+       "tvCount": 0,
+       "linkedAddOnCount": 0,
+       "recordCount": 2,
+       "lastSync": "2026-12-25T02:10:25.535Z",
+       "lastError": null,
+       "syncMode": "incremental",
+       "quickSyncAt": "2026-12-25T02:10:25.532Z",
+       "fullSyncAt": "2026-12-25T02:10:25.337Z",
+       "profileLabel": "Console",
+       "syncHealth": {
+        "attemptRef": "4e13f121-1a84-497f-873a-a741460daa0d",
+        "status": "succeeded",
+        "mode": "incremental",
+        "attemptedProfileLabel": "Console",
+        "startedAt": "2026-12-25T02:10:25.532Z",
+        "finishedAt": "2026-12-25T02:10:25.536Z",
+        "failureCode": "",
+        "retryable": false,
+        "failedRequestCount": 0,
+        "failedPages": [],
+        "retries": null,
+        "coverageLimit": "",
+        "differences": {
+         "added": 0,
+         "missing": 0,
+         "ownershipChanged": 0,
+         "observed": 2
+        }
+       },
+       "snapshotValidation": {
+        "version": 1,
+        "provider": "xbox",
+        "complete": true,
+        "itemCount": 2,
+        "validatedAt": "2026-12-25T02:10:25.535Z",
+        "scopes": [
+         {
+          "id": "owned-web-library",
+          "readCount": 2,
+          "expectedCount": 2,
+          "end": "reported-count",
+          "pagesRead": 1,
+          "complete": true,
+          "limitReached": false
+         }
+        ]
+       }
+      },
+      "observations": {
+       "kind": "all",
+       "observedAt": "2026-12-25T02:10:25.535Z",
+       "updatedAt": "advance"
+      }
+     },
+     {
+      "provider": "gog",
+      "profileId": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+      "attemptRef": "1fb90dea-e5dd-4da4-ac08-1e0e9adee89b",
+      "mode": "full",
+      "scope": "complete",
+      "sourceAccountFingerprint": null,
+      "supersededStatusAttempts": [],
+      "state": {
+       "connected": true,
+       "itemCount": 2,
+       "addOnCount": 0,
+       "audiobookCount": 0,
+       "softwareCount": 0,
+       "bookCount": 0,
+       "movieCount": 0,
+       "tvCount": 0,
+       "linkedAddOnCount": 0,
+       "recordCount": 2,
+       "lastSync": "2026-12-25T02:10:25.556Z",
+       "lastError": null,
+       "syncMode": "full",
+       "fullSyncAt": "2026-12-25T02:10:25.553Z",
+       "profileLabel": "Personal",
+       "syncHealth": {
+        "attemptRef": "1fb90dea-e5dd-4da4-ac08-1e0e9adee89b",
+        "status": "succeeded",
+        "mode": "full",
+        "attemptedProfileLabel": "Personal",
+        "startedAt": "2026-12-25T02:10:25.553Z",
+        "finishedAt": "2026-12-25T02:10:25.556Z",
+        "failureCode": "",
+        "retryable": false,
+        "failedRequestCount": 0,
+        "failedPages": [],
+        "retries": null,
+        "coverageLimit": "",
+        "differences": {
+         "added": 0,
+         "missing": 0,
+         "ownershipChanged": 0,
+         "observed": 2
+        }
+       },
+       "snapshotValidation": {
+        "version": 1,
+        "provider": "gog",
+        "complete": true,
+        "itemCount": 2,
+        "validatedAt": "2026-12-25T02:10:25.556Z",
+        "scopes": [
+         {
+          "id": "library",
+          "readCount": 2,
+          "expectedCount": 2,
+          "end": "reported-count",
+          "pagesRead": 1,
+          "complete": true,
+          "limitReached": false
+         }
+        ]
+       }
+      },
+      "observations": {
+       "kind": "all",
+       "observedAt": "2026-12-25T02:10:25.556Z",
+       "updatedAt": "advance"
+      }
+     }
+    ]
+   },
+   "completions": [
+    {
+     "provider": "kindle",
+     "profileId": "82a66f84-2906-4c78-abac-4583a898a8c1",
+     "attemptRef": "36c1093e-f952-4818-a289-38198ff9ea28",
+     "scanToken": "4abc649e-ad6f-4241-ac39-f7ed86159deb",
+     "tabId": 1,
+     "mode": "incremental",
+     "sourceAccountFingerprint": null,
+     "requestDigest": "cb488583b0e12c4936cb580b35a6b50ac14a52f8d927d7b832b193fb225b67b6"
+    },
+    {
+     "provider": "humble",
+     "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+     "attemptRef": "b37df204-8616-4fb5-bc0c-eb33c0fc6b6f",
+     "scanToken": "b9fb286d-ea6b-434c-aab2-7e90e1f2b259",
+     "tabId": 1,
+     "mode": "full",
+     "sourceAccountFingerprint": null,
+     "requestDigest": "20dfbb43c50f0709ba32966131b2b61c7466165c1124d2dc75fb6e61239ee007"
+    },
+    {
+     "provider": "steam",
+     "profileId": "12d7cadd-8710-4349-982a-259824c3dd40",
+     "attemptRef": "2f20af25-91b6-4f35-bea2-711d33b6beb2",
+     "scanToken": "66145acd-ebd9-401b-8ba7-fb65c0573cac",
+     "tabId": 4,
+     "mode": "incremental",
+     "sourceAccountFingerprint": null,
+     "requestDigest": "20f371dd153aba1ae205fe055ec3d1275c3b603fe33f3386fc6298d40d147805"
+    },
+    {
+     "provider": "xbox",
+     "profileId": "47dc3b1d-f44c-4b5d-8989-0c0c4fe3165c",
+     "attemptRef": "4e13f121-1a84-497f-873a-a741460daa0d",
+     "scanToken": "ae994b5b-72b5-4d5e-8775-84d1a7107cec",
+     "tabId": 7,
+     "mode": "incremental",
+     "sourceAccountFingerprint": "1111111111111111111111111111111111111111111111111111111111111111",
+     "requestDigest": "ceeba53d98e3ac37682b8c063a06cbe477d9529f1a2801cc7d10128dc084beb0"
+    },
+    {
+     "provider": "gog",
+     "profileId": "aed03ce3-62ca-4ace-aa26-971734127ef7",
+     "attemptRef": "1fb90dea-e5dd-4da4-ac08-1e0e9adee89b",
+     "scanToken": "cf6f2360-5157-401a-9b14-9274253d32f2",
+     "tabId": 9,
+     "mode": "full",
+     "sourceAccountFingerprint": null,
+     "requestDigest": "bc25637412d29eac4a16c533c5c08c7034108fb684797876f8e8770529c9d676"
+    }
+   ]
+  },
+  "galacticLibraryObservationHead": {
+   "format": 2,
+   "registered": true
+  },
+  "galacticLibraryCompanionFeedUploads": {
+   "abcdefghijklmnopabcdefghijklmnop": {
+    "uploadToken": "e58ee523-08cf-4448-93bb-809d478282b1",
+    "profileId": "65417ed3-9936-4100-bd7b-722c6e708165",
+    "profileLabel": "Personal",
+    "count": 3,
+    "coverage": "complete",
+    "sentAt": "2026-06-02T00:00:00.000Z",
+    "expiresAt": 1798165225472,
+    "entries": [
+     {
+      "itemRef": "00000000-0000-4000-8000-000000000001",
+      "title": "Synthetic reminder 1",
+      "mediaType": "game",
+      "keyStatus": "unrevealed",
+      "expiresAt": null,
+      "checkedAt": "2026-06-01T00:00:00.000Z",
+      "purchaseEvidence": "confirmed",
+      "activationStatus": "unknown"
+     },
+     {
+      "itemRef": "00000000-0000-4000-8000-000000000003",
+      "title": "Synthetic reminder 3",
+      "mediaType": "game",
+      "keyStatus": "unrevealed",
+      "expiresAt": null,
+      "checkedAt": "2026-06-01T00:00:00.000Z",
+      "purchaseEvidence": "confirmed",
+      "activationStatus": "unknown"
+     }
+    ]
+   }
+  }
+ }
+}
