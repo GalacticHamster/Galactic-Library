@@ -39,7 +39,7 @@ export function openDatabase(factory, name, create) {
     request.onupgradeneeded = event => {
       // Opening a database that does not exist must never leave an empty library behind.
       if (event.oldVersion === 0 && !create) { missing = true; request.transaction.abort(); return; }
-      if (event.oldVersion === 0) createStores(request.result);
+      createStores(request.result);
     };
     request.onblocked = () => { if (!settled) refuse(new StorageInterfaceError('storage-aborted', 'Another library page is still open. Close it and try again.', { retryable: true })); };
     request.onerror = event => { event.preventDefault?.(); if (!settled) refuse(missing ? new StorageInterfaceError('storage-not-found', 'The library database is missing.') : storageError(request.error)); };

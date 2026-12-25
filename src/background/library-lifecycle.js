@@ -27,6 +27,8 @@ import { StorageInterfaceError } from '../lib/storage-interface.js';
 import { BACKUP_RESTORE_CHUNK_BYTES, createBackup, parseBackup, parseBackupPreferences } from '../lib/storage.js';
 import { validateSyncHealth } from '../lib/sync-health.js';
 import { UI_PREFERENCES_KEY, validateUiPreferences } from '../lib/ui-preferences.js';
+import { refuseTooLargeForOlder } from '../lib/library-records.js';
+import { createLibraryMatching } from './library-matching.js';
 import { createPersonalChanges } from './personal-changes.js';
 import { createIndexedDbStoreAdapter } from './indexeddb-library.js';
 import { deleteLibraryDatabase, generationState, libraryDatabaseName, listLibraryGenerations, loadLibraryGeneration, sealLibraryGeneration, setAsideInGeneration, storageError, verifyLibraryGeneration } from './library-database.js';
@@ -95,7 +97,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   }
   async function dropAdapter() { const open = adapter; adapter = null; await open?.value.close(); }
   function activeAdapter(generation) {
-    if (adapter?.generation !== generation) { adapter?.value.close(); adapter = { generation, value: createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area, runExclusive: writer.runExclusive, onCommitted: onChanged }) }; }
+    if (adapter?.generation !== generation) { adapter?.value.close(); adapter = { generation, value: createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area, runExclusive: writer.runExclusive, appVersion: appVersion(), onCommitted: onChanged }) }; }
     return adapter.value;
   }
 
@@ -472,6 +474,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
         const { library, damaged } = await activeAdapter(generation).readLibrary();
         if (damaged.length) stop('damaged', `${damaged.length} damaged records cannot be written back. Repair your library first.`, { details: { damaged: damaged.length } });
         const checked = validateDatabase(structuredClone(library)); if (!equalStoredJson(checked, library)) stop('damaged', 'Your library did not pass the complete check. Repair it first.');
+        try { refuseTooLargeForOlder(checked); } catch (error) { stop(error.code, error.message); }
         sameAsBackup(library, token);
         const { [INFO]: info } = await read(INFO), transaction = crypto.randomUUID(), cleanup = [...new Set([...(info?.cleanup ?? []), generation])]; report('activating');
         await decide({ [PREVIOUS]: null, [INFO]: null, [MIGRATION]: null, [RETURNED]: { format: 1, transaction, preparedBy: appVersion(), preparedAt: at(), cleanup }, [DATABASE_STORAGE_KEY]: cancelAttempts(checked) },
@@ -495,7 +498,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   /** The lookup keys are built after a move or restore. Changes that can regroup titles wait for them; everything else works meanwhile. */
   async function finishLookupKeys() {
     const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); if (libraryKind(value) !== 'marker') return { built: 0 };
-    return activeAdapter(value.generation).finishLookupKeys();
+    // Browsing and matching gain most, so their blocks come first. A failure there holds nothing else up.
+    const storage = activeAdapter(value.generation); await storage.finishBlocks().catch(() => {}); return storage.finishLookupKeys();
   }
   async function openLibrary() { const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); return libraryKind(value) === 'marker' ? activeAdapter(value.generation) : null; }
   /**
@@ -507,5 +511,13 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (adapter?.value === storage) return adapter.changes ??= createPersonalChanges({ storage, area }); return createPersonalChanges({ storage, area });
   }
 
-  return Object.freeze({ start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
+  /** The current library when it is in the new storage, otherwise `null`. The small note is read first. */
+  const currentStorage = async () => ((await read(INFO))[INFO]?.generation ? openLibrary() : null);
+  /** Matching, status and reminders from the current library when it is in the new storage, otherwise `null`. */
+  async function matching() {
+    const storage = await currentStorage(); if (!storage) return null;
+    if (adapter?.value === storage) return adapter.matching ??= createLibraryMatching(storage); return createLibraryMatching(storage);
+  }
+
+  return Object.freeze({ matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
 }

@@ -21,7 +21,7 @@ test('Phase 3B: accumulated libraries are identical after being divided into rec
     for (const [store, row] of rows) { used.add(store); assert(STORE_LAYOUT[store], store); build.add(store, row); }
     const back = build.finish(); assert.deepEqual(back, structuredClone(library), version); assert.deepEqual(validateDatabase(back), validateDatabase(structuredClone(library)), `${version} validates the same`);
   }
-  assert.deepEqual([...used].sort(), Object.keys(STORE_LAYOUT).filter(name => !['work', 'quarantine', 'keys'].includes(name)).sort(), 'the libraries use every library store');
+  assert.deepEqual([...used].sort(), Object.keys(STORE_LAYOUT).filter(name => !['work', 'quarantine', 'keys', 'blocks'].includes(name)).sort(), 'the libraries use every library store');
 });
 test('Phase 3B: an unknown part or format is refused instead of being lost', async () => {
   const { current } = await accumulatedLibraries();

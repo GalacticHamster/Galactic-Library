@@ -11,7 +11,8 @@ import { DATABASE_SCHEMA_VERSION } from './constants.js';
 import { equalStoredJson } from './data-equality.js';
 import { identityEvidence } from './identity.js';
 
-export const LIBRARY_DATABASE_VERSION = 1;
+/** 2: prepared blocks for browsing and matching. */
+export const LIBRARY_DATABASE_VERSION = 2;
 /** Raise when groupingKeys changes: stored lookup keys are then rebuilt before use. */
 export const LOOKUP_KEYS_VERSION = 1;
 export const STATE_KEY = 'library';
@@ -21,7 +22,7 @@ export const HISTORY_KINDS = Object.freeze(['providerHistory', 'enrichmentHistor
 const SINGLE_MEMBERS = Object.freeze(['ownershipPolicy', 'unresolvedProfileState', 'legacyProfileNamespaces']);
 const MEMBERS = new Set(['schemaVersion', 'providers', 'providerProfiles', 'providerItems', 'canonicalItems', 'companionFeeds', ...SINGLE_MEMBERS, ...USER_KINDS, ...HISTORY_KINDS]);
 
-/** Physical stores. `keys` can be deleted and rebuilt; everything else is library content. */
+/** Physical stores. `keys` and `blocks` can be deleted and rebuilt; everything else is library content. */
 export const STORE_LAYOUT = Object.freeze({
   meta: { keyPath: 'key' },
   providers: { keyPath: 'provider' },
@@ -37,12 +38,15 @@ export const STORE_LAYOUT = Object.freeze({
   userData: { keyPath: ['kind', 'ref'], multiEntry: { subject: 'subjects' } },
   history: { keyPath: ['kind', 'ref'], indexes: { account: 'account' }, multiEntry: { subject: 'subjects' } },
   feeds: { keyPath: ['client', 'ref'], indexes: { ref: 'ref', account: 'account' } },
+  blocks: { keyPath: ['part', 'start'] },
   work: { keyPath: ['kind', 'id', 'batch', 'part'] },
   quarantine: { keyPath: 'number', autoIncrement: true, indexes: { store: 'store' } },
 });
 
+/** Creates the stores that do not exist yet, so an earlier version of the database only gains what is missing. */
 export function createStores(database) {
   for (const [name, { keyPath, autoIncrement = false, indexes = {}, unique = {}, multiEntry = {} }] of Object.entries(STORE_LAYOUT)) {
+    if (database.objectStoreNames.contains(name)) continue;
     const store = database.createObjectStore(name, { keyPath, autoIncrement });
     for (const [index, path] of Object.entries(indexes)) store.createIndex(index, path);
     for (const [index, path] of Object.entries(unique)) store.createIndex(index, path, { unique: true });
@@ -104,7 +108,12 @@ export function countRow(totals, store, row, direction) {
   if (row.kind === 'readingOrders') totals.orderedRecords += direction * (row.value?.recordRefs?.length ?? 0);
   if (row.kind === 'editionSeparations') totals.separatedPairs += direction * (row.value?.otherItemIds?.length ?? 0);
 }
-/** The limits and messages of the format 14 validator. */
+/**
+ * The limits and messages of the complete check. Three of them follow the limits that saving has used since
+ * version 1.2.0: 10,000 reading orders of up to 500 titles and 500,000 reminder reviews. The complete check of
+ * the released versions still has the lower numbers in OLDER_LIMITS, so they cannot open a library that they
+ * saved themselves above those numbers. The development build raises them (scripts/package-development.mjs).
+ */
 export const LIMITS = Object.freeze({
   items: [500000, 'The database contains too many provider records.'],
   providerHistory: [500000, 'Provider history exceeds its limit.'],
@@ -115,14 +124,22 @@ export const LIMITS = Object.freeze({
   editionSeparations: [100000, 'Too many edition separations.'],
   separatedPairs: [100000, 'Invalid edition separation members.'],
   readingStates: [100000, 'Too many reading states.'],
-  readingOrders: [1000, 'Too many reading orders.'],
-  orderedRecords: [100000, 'Reading orders contain too many entries.'],
-  reminderReviews: [100000, 'Too many reminder reviews.'],
+  readingOrders: [10000, 'Too many reading orders.'],
+  orderedRecords: [5000000, 'Reading orders contain too many entries.'],
+  reminderReviews: [500000, 'Too many reminder reviews.'],
   titleAliases: [50000, 'Too many title aliases.'],
   ownershipReviews: [100000, 'Too many ownership confirmations.'],
   enrichmentReviews: [50000, 'Too many enrichment reviews.'],
   ownershipProposals: [20000, 'Too many purchase evidence proposals.'],
 });
+
+/** What versions up to 1.3.0 can open. */
+export const OLDER_LIMITS = Object.freeze({ readingOrders: [1000, 'reading orders'], orderedRecords: [100000, 'entries in reading orders'], reminderReviews: [100000, 'reviewed reminders'] });
+/** Never hand an older version a library it could not open. Nothing is left out silently instead. */
+export function refuseTooLargeForOlder(database) {
+  const held = { readingOrders: Object.keys(database.readingOrders ?? {}).length, orderedRecords: Object.values(database.readingOrders ?? {}).reduce((sum, order) => sum + (order.recordRefs?.length ?? 0), 0), reminderReviews: Object.keys(database.reminderReviews ?? {}).length };
+  for (const [part, [most, name]] of Object.entries(OLDER_LIMITS)) if (held[part] > most) throw Object.assign(new Error(`Versions up to 1.3.0 can open a library with at most ${most.toLocaleString('en')} ${name}. Yours has ${held[part].toLocaleString('en')}. Nothing was changed. Keep using this version, or remove some first. An ordinary backup holds everything.`), { code: 'too-large-for-older' });
+}
 
 const inKeyOrder = entries => entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 /**

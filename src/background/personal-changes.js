@@ -83,7 +83,7 @@ export function createPersonalChanges({ storage, area }) {
    * the change is prepared again from the current library with all its checks.
    */
   async function change(stores, work, spec = {}) {
-    for (let tries = 0; ; tries++) try { return (await storage.runTransaction({ stores, reason: 'personal-change', ...spec }, tx => work(tx, relatedRecords(storage, tx)))).result; }
+    for (let tries = 0; ; tries++) try { const { result, revision } = await storage.runTransaction({ stores, reason: 'personal-change', ...spec }, tx => work(tx, relatedRecords(storage, tx))); return result?.delta ? { ...result, revision } : result; }
     catch (error) { if (error?.code !== 'storage-conflict' || !error.retryable || spec.expectedRevision || tries >= 4) throw error; await new Promise(done => setTimeout(done, 20 * tries)); }
   }
   const item = (tx, key) => (ref(key) ? tx.get('providerItems', key) : null), saved = (tx, kind, key) => (ref(key) ? tx.get('userData', { kind, ref: key }) : null);
@@ -122,7 +122,7 @@ export function createPersonalChanges({ storage, area }) {
     return action === 'snoozed' ? deadline : null;
   }
   async function saveReminderReview(key, action, basis, until = null) {
-    const { delta, changedTitle } = await change(['providerItems', 'userData', 'accounts', 'settings'], async (tx, related) => {
+    const { delta, changedTitle, revision } = await change(['providerItems', 'userData', 'accounts', 'settings'], async (tx, related) => {
       const subject = ref(key)?.split(':')[0], native = await item(tx, subject), activation = `${subject}:activation`;
       const [review, own, legacy, ownershipPolicy, feeds] = await Promise.all([saved(tx, 'ownershipReviews', subject), saved(tx, 'reminderReviews', key), saved(tx, 'reminderReviews', subject && activation), tx.get('settings', 'ownershipPolicy'), native || !subject ? [] : related.feedEntries(subject)]);
       const accounts = (await tx.getMany('accounts', feeds.map(([, feed]) => feed.profileId).filter(Boolean))).filter(Boolean);
@@ -145,7 +145,7 @@ export function createPersonalChanges({ storage, area }) {
       if (!['dismissed', 'snoozed'].includes(action)) throw new Error('Invalid reminder action.');
       const value = { action, basis, until: snoozeEnd(action, until), updatedAt: now() }; await save(tx, 'reminderReviews', key, value); return { delta: { reminderReviews: { [key]: value } } };
     });
-    const title = changedTitle ? await storage.getItem(changedTitle) : null; return answer({ ...delta, ...(title ? { providerItems: { [title.id]: title } } : {}) });
+    const title = changedTitle ? await storage.getItem(changedTitle) : null; return { ...answer({ ...delta, ...(title ? { providerItems: { [title.id]: title } } : {}) }), revision };
   }
 
   // --- Ownership -----------------------------------------------------------------------------

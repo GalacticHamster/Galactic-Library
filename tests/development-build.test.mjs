@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { DEVELOPMENT_MODULES, PERSONAL_OPERATIONS, developmentFiles } from '../scripts/package-development.mjs';
+import { CONNECTIONS, DEVELOPMENT_MODULES, connected, PERSONAL_OPERATIONS, developmentFiles } from '../scripts/package-development.mjs';
 import { createRelease } from '../scripts/release.mjs';
 import { describeIndexing, describeKept, describeProgress, describeProtection, describeState } from '../src/lib/library-status.js';
 
@@ -16,8 +16,9 @@ test('the development build is marked and does not take the identity of the rele
     const files = await developmentFiles({ firefox }), released = (await createRelease(undefined, undefined, firefox ? 'firefox' : 'chrome')).files, manifest = JSON.parse(files.get('manifest.json')); assert.match(manifest.name, /development/); assert.equal(manifest.key, undefined);
     if (firefox) assert.notEqual(manifest.browser_specific_settings.gecko.id, JSON.parse(released.get('manifest.json')).browser_specific_settings.gecko.id);
     // Everything that is not part of the new storage stays as released.
-    for (const [path, bytes] of released) if (!['manifest.json', 'src/background/service-worker.js'].includes(path)) assert.equal(files.get(path).equals(bytes), true, path);
-    assert.equal(files.get('src/background/service-worker.js').toString('utf8').startsWith(released.get('src/background/service-worker.js').toString('utf8').replace(PERSONAL_OPERATIONS, 'createStorageMessageHandler(routePersonalChanges(storageWriter), chrome.runtime)')), true);
+    for (const [path, bytes] of released) if (path !== 'manifest.json' && !CONNECTIONS[path]) assert.equal(files.get(path).equals(bytes), true, path);
+    const packaged = path => connected(path, released.get(path).toString('utf8')); assert.equal(files.get('src/background/service-worker.js').toString('utf8').startsWith(packaged('src/background/service-worker.js').replace(PERSONAL_OPERATIONS, 'createStorageMessageHandler(routePersonalChanges(storageWriter), chrome.runtime)')), true);
+    for (const path of Object.keys(CONNECTIONS)) if (path !== 'src/background/service-worker.js') assert.equal(files.get(path).toString('utf8'), packaged(path), path);
   }
 });
 

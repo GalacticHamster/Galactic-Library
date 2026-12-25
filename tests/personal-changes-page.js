@@ -7,7 +7,7 @@ import { CLIENT, personalLibrary, randomPersonalChange } from './personal-change
 import { createStorageWriter } from '../src/background/storage-writer.js';
 import { createIndexedDbStoreAdapter, libraryDatabaseName, writeLibraryGeneration } from '../src/background/indexeddb-library.js';
 import { PERSONAL_CHANGES, createPersonalChanges } from '../src/background/personal-changes.js';
-import { applyLibraryDelta } from '../src/lib/library-delta.js';
+import { applyLibraryChanges } from '../src/ui/library-rows.js';
 import { equalStoredJson } from '../src/lib/data-equality.js';
 import { defaultUiPreferences, validateUiPreferences } from '../src/lib/ui-preferences.js';
 import { rebuildCanonicalItems, validateDatabase } from '../src/lib/models.js';
@@ -60,9 +60,9 @@ const groups = {
       assert.deepEqual(json(next.preferences()) ?? null, json(writer.preferences()) ?? null, `${about}: display settings`); assert.deepEqual(json(old.preferences()) ?? null, json(writer.preferences()) ?? null, about);
       if (expected.error === undefined) {
         if (!operation.endsWith('ComicCoverageMerge')) {
-          assert.deepEqual(json(inOrder(applyLibraryDelta(library, actual.value))), after, `${about}: the short answer describes the whole change`);
-          assert.deepEqual(json(inOrder(applyLibraryDelta(library, mono.value))), after, `${about}: the short answer of the existing backend`);
-          if (expected.value.delta) assert.deepEqual(actual.value, expected.value, `${about}: answer`); else if (operation === 'confirmContentsSuggestions') assert.deepEqual(actual.value.results, expected.value.results, `${about}: results`);
+          assert.deepEqual(json(inOrder(applyLibraryChanges(library, actual.value))), after, `${about}: the short answer describes the whole change`);
+          assert.deepEqual(json(inOrder(applyLibraryChanges(library, mono.value))), after, `${about}: the short answer of the existing backend`);
+          if (expected.value.delta) { const { revision: told, ...value } = actual.value; assert.deepEqual(value, expected.value, `${about}: answer`); assert.deepEqual(told, await next.adapter.getRevision(), `${about}: the answer names its revision`); } else if (operation === 'confirmContentsSuggestions') assert.deepEqual(actual.value.results, expected.value.results, `${about}: results`);
         } else assert.deepEqual(actual.value, expected.value, `${about}: answer`);
       }
       const changed = !equalStoredJson(library, after), reached = await next.adapter.getRevision(), sent = next.notices.slice(noticed).filter(notice => notice.changed.length);

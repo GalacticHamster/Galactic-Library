@@ -20,6 +20,7 @@ import { profileItemKey } from '../lib/provider-profiles.js';
 import { INSTALL_SECRET_META_KEY } from '../lib/account-binding.js';
 import { LOGICAL_STORES, StorageInterfaceError, USER_DATA_KINDS, validateStorageAdapter } from '../lib/storage-interface.js';
 import { LIBRARY_STORES, LIMITS, LOOKUP_KEYS_VERSION, STATE_KEY, countRow, createAssembler, groupingKeys, historyRow, isPlainEdition, keyRow, plainEdition, providerRow, readable, userRow } from '../lib/library-records.js';
+import { BLOCK_PARTS, BLOCK_SIZE, blocksVersion, changeBlock, listEntries, matchEntry, openBlock, packBlock } from '../lib/library-blocks.js';
 import { BATCH, LAST, answer, eachRow, fail, libraryDatabaseName, openExisting, primary, storageError, transact } from './library-database.js';
 
 export { deleteLibraryDatabase, libraryDatabaseName, storageError, writeLibraryGeneration } from './library-database.js';
@@ -48,7 +49,7 @@ const sorted = entries => Object.fromEntries([...entries].sort(byId));
  * `settingsArea` keeps the few values that stay outside the library; they cannot be
  * saved together with library records, because no write covers both places.
  */
-export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.indexedDB, generation, runExclusive = null, settingsArea = null, settingsKeys = [INSTALL_SECRET_META_KEY], limits = LIMITS, onCommitted = () => {}, onDamaged = () => {} } = {}) {
+export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.indexedDB, generation, runExclusive = null, settingsArea = null, settingsKeys = [INSTALL_SECRET_META_KEY], limits = LIMITS, appVersion = null, onCommitted = () => {}, onDamaged = () => {} } = {}) {
   const Range = globalThis.IDBKeyRange, name = libraryDatabaseName(generation), external = new Set(settingsKeys);
   let opening = null, tail = Promise.resolve();
   const exclusive = runExclusive ?? (work => { const result = tail.then(work); tail = result.catch(() => {}); return result; });
@@ -411,6 +412,116 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     }
   }
 
+  // --- Prepared blocks for browsing and matching ------------------------------------------
+  //
+  // Saved together with the change they follow from. While they are being built, or when they are missing,
+  // outdated or damaged, the titles concerned are prepared from their records instead.
+  const BLOCKS = 'blocks', version = blocksVersion(appVersion), usableBlocks = row => (row?.version === version ? row : null);
+  const blockAt = (tx, part, ref) => new Promise((resolve, reject) => { const request = tx.objectStore(BLOCKS).openCursor(Range.bound([part], [part, ref]), 'prev'); request.onsuccess = () => resolve(request.result?.value ?? null); request.onerror = () => reject(request.error); });
+  /** Titles with what their prepared entries depend on, inside the caller's transaction. */
+  const withDetails = (tx, items) => Promise.all(items.map(async item => { const [aliases, review] = await Promise.all([answer(tx.objectStore('userData').get(['titleAliases', item.recordRef])), answer(tx.objectStore('userData').get(['contentReviews', item.id]))]); return { item, aliases: readable('userData', aliases) ? aliases.value : null, review: readable('userData', review) ? review.value : null }; }));
+  const entriesFor = (part, rows) => (part === 'list' ? listEntries(rows) : rows.map(matchEntry));
+  /** A damaged title keeps its place, so that the number of entries can be compared with the number of titles. */
+  const emptyEntry = (part, ref) => (part === 'list' ? [ref, '', [], [], [], [], '', [], 0, '', [], '', ''] : { ref, media: '', base: '', own: '', info: '', mask: 0, length: 0, keys: new Uint32Array(0) });
+  const allEntries = (part, items, rows) => { const known = new Map(entriesFor(part, rows).map((entry, index) => [rows[index].item.recordRef, entry])); return items.map(item => known.get(item.recordRef) ?? emptyEntry(part, item.recordRef)); };
+
+  /** One step of building the blocks. It can stop at any time and continue in another background. */
+  async function buildBlocks() {
+    const { state, sequence, items, rows } = await read(['meta', 'items', 'userData'], async tx => {
+      const state = usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS))), { sequence } = await readState(tx); if (state?.complete) return { state };
+      const items = await answer(tx.objectStore('items').getAll(state?.after ? Range.lowerBound(state.after, true) : null, BLOCK_SIZE)); return { state, sequence, items, rows: await withDetails(tx, items.filter(item => readable('items', item))) };
+    });
+    if (state?.complete) return { done: true, built: 0 };
+    const last = items.length < BLOCK_SIZE, start = state?.after ? items[0]?.recordRef : '', blocks = items.length || !state ? BLOCK_PARTS.map(part => packBlock(part, start, allEntries(part, items, rows))) : [];
+    return run(['meta', BLOCKS], 'readwrite', async tx => {
+      const meta = tx.objectStore('meta'), now = usableBlocks(await answer(meta.get(BLOCKS)));
+      // A change or another background was faster. The step is simply repeated from the current state.
+      if ((await readState(tx)).sequence !== sequence || now?.after !== state?.after || Boolean(now) !== Boolean(state)) return { done: Boolean(now?.complete), built: 0 };
+      if (!state) tx.objectStore(BLOCKS).clear();
+      for (const block of blocks) tx.objectStore(BLOCKS).put(block);
+      meta.put({ key: BLOCKS, version, after: items.at(-1)?.recordRef ?? state?.after ?? '', done: (state?.done ?? 0) + items.length, complete: last }); return { done: last, built: items.length };
+    });
+  }
+  let building = null;
+  const finishBlocks = () => building ??= (async () => { let built = 0; for (;;) { const step = await buildBlocks(); built += step.built; if (step.done) return { built }; } })().finally(() => { building = null; });
+  /** Forget the blocks. They are built again; nothing else is affected. */
+  const dropBlocks = async () => { matchCache = null; await run(['meta', BLOCKS], 'readwrite', async tx => { tx.objectStore(BLOCKS).clear(); tx.objectStore('meta').delete(BLOCKS); }); };
+
+  /**
+   * New entries of the titles a change concerns, calculated before the short write: `null` when it concerns
+   * none, `false` when nothing prepared exists or it could not be calculated. The change itself is saved either way.
+   */
+  async function changedEntries(plan) {
+    const refs = new Set(), reviewed = new Set(), final = (store, key) => plan.writes.get(addressOf(store, key))?.[1] ?? (plan.deletes.has(addressOf(store, key)) ? null : undefined);
+    for (const [store, row] of [...plan.writes.values(), ...[...plan.deletes.values()].map(([store, key]) => [store, store === 'items' ? { recordRef: key } : { kind: key[0], ref: key[1] }])]) {
+      if (store === 'items') refs.add(row.recordRef); if (store !== 'userData') continue; if (row.kind === 'titleAliases') refs.add(row.ref); if (row.kind === 'contentReviews') reviewed.add(row.ref);
+    }
+    if (!refs.size && !reviewed.size) return null;
+    try {
+    const rows = await read(['meta', 'items', 'userData'], async tx => {
+      if (!matchCache && !usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS)))) return null;
+      for (const ref of await Promise.all([...reviewed].map(id => answer(tx.objectStore('items').index('id').getKey(id))))) if (ref !== undefined) refs.add(ref);
+      const items = (await Promise.all([...refs].map(async ref => { const now = final('items', ref); return now === undefined ? answer(tx.objectStore('items').get(ref)) : now; }))).filter(item => item && readable('items', item));
+      return (await withDetails(tx, items)).map(row => { const aliases = final('userData', ['titleAliases', row.item.recordRef]), review = final('userData', ['contentReviews', row.item.id]); return { item: row.item, aliases: aliases === undefined ? row.aliases : aliases?.value ?? null, review: review === undefined ? row.review : review?.value ?? null }; });
+    });
+    if (!rows) return false;
+    const removed = [...refs].filter(ref => final('items', ref) === null);
+    return Object.fromEntries(BLOCK_PARTS.map(part => [part, new Map([...entriesFor(part, rows).map((entry, index) => [rows[index].item.recordRef, entry]), ...removed.map(ref => [ref, null])])]));
+    } catch { return false; }
+  }
+  /** Replaces entries in the blocks that hold them. `false` when a block is missing or damaged. */
+  async function replaceEntries(entries, find, save) {
+    const groups = new Map(); for (const [ref, entry] of entries) { const row = await find(ref); if (!row) return false; const group = groups.get(row.start) ?? { row, changes: new Map() }; group.changes.set(ref, entry); groups.set(row.start, group); }
+    const changed = []; for (const { row, changes } of groups.values()) { const blocks = changeBlock(row, changes); if (!blocks) return false; changed.push(...blocks); } for (const block of changed) save(block); return true;
+  }
+  async function saveEntries(tx, prepared) {
+    const state = usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS))), drop = () => { tx.objectStore(BLOCKS).clear(); tx.objectStore('meta').delete(BLOCKS); }; if (!state) return;
+    if (!prepared) { drop(); return; }
+    for (const part of BLOCK_PARTS) {
+      const covered = [...prepared[part]].filter(([ref]) => state.complete || ref <= state.after);
+      if (!await replaceEntries(covered, ref => blockAt(tx, part, ref), block => tx.objectStore(BLOCKS).put(block))) { drop(); return; }
+    }
+  }
+
+  /**
+   * The match part in memory: blocks in the order of their references. It follows every change of this
+   * background. `past` and `decided` are replaced when earlier records or saved decisions change.
+   */
+  let matchCache = null;
+  function followChange(prepared, before, after, touched) {
+    if (!matchCache) return; if (touched.has('history')) matchCache.past = {}; if (touched.has('userData')) matchCache.decided = {}; if (matchCache.sequence !== before || prepared === false) { matchCache = null; return; }
+    if (prepared) {
+      const { rows } = matchCache, find = ref => { let low = 0, high = rows.length - 1; while (low < high) { const middle = (low + high + 1) >> 1; if (rows[middle].start <= ref) low = middle; else high = middle - 1; } return rows[low]; }, changed = [];
+      const groups = new Map(); for (const [ref, entry] of prepared.match) { const row = find(ref), group = groups.get(row) ?? new Map(); group.set(ref, entry); groups.set(row, group); }
+      for (const [row, changes] of groups) { const blocks = changeBlock(row, changes); if (!blocks) { matchCache = null; return; } changed.push([rows.indexOf(row), blocks]); }
+      for (const [at, blocks] of changed.sort((a, b) => b[0] - a[0])) rows.splice(at, 1, ...blocks.map(row => ({ ...row, opened: openBlock(row) })));
+    }
+    matchCache.sequence = after;
+  }
+  let loadingMatch = null;
+  /** The lookup data of every title. What has no saved block is prepared here from its records. */
+  async function matchBlocks({ pause = async () => {} } = {}) {
+    const state = await read('meta', readState); if (matchCache?.sequence === state.sequence) return { ...matchCache, loaded: 0 };
+    return loadingMatch ??= (async () => {
+      for (let tries = 0; ; tries++) {
+        let prepared = 0, damaged = false;
+        const { now, saved, blocks } = await read(['meta', BLOCKS], async tx => { const saved = tries < 2 ? usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS))) : null; return { now: await readState(tx), saved, blocks: saved ? await answer(tx.objectStore(BLOCKS).getAll(range('match'))) : [] }; });
+        const rows = blocks.map(row => ({ ...row, opened: openBlock(row) })); damaged = rows.some(row => !row.opened) || saved && rows[0]?.start !== '';
+        const held = rows.reduce((sum, row) => sum + row.refs.length, 0), expected = !saved ? 0 : saved.complete ? now.totals.items : await read('items', tx => answer(tx.objectStore('items').count(Range.upperBound(saved.after))));
+        if (saved && (damaged || held !== expected)) { if ((await read('meta', readState)).sequence === now.sequence) await dropBlocks(); continue; }
+        let after = saved?.after ?? '', more = !saved?.complete;
+        while (more) {
+          const { items, details } = await read(['items', 'userData'], async tx => { const items = await answer(tx.objectStore('items').getAll(after ? Range.lowerBound(after, true) : null, BLOCK_SIZE)); return { items, details: await withDetails(tx, items.filter(item => readable('items', item))) }; });
+          if (items.length || !rows.length) { const row = packBlock('match', rows.length ? items[0].recordRef : '', allEntries('match', items, details)); rows.push({ ...row, opened: openBlock(row) }); }
+          after = items.at(-1)?.recordRef ?? after; more = items.length === BLOCK_SIZE; prepared += items.length; await pause();
+        }
+        // Titles were read in several steps. Only an unchanged library makes them one consistent whole.
+        const { sequence } = await read('meta', readState); if (sequence !== now.sequence && prepared && tries < 5) continue; if (sequence !== now.sequence && prepared) fail('storage-conflict', 'The library keeps changing.', { retryable: true });
+        matchCache = { sequence: now.sequence, rows, past: {}, decided: {} }; return { ...matchCache, loaded: held, prepared };
+      }
+    })().finally(() => { loadingMatch = null; });
+  }
+
   // --- Saving a change ----------------------------------------------------------------
 
   /** Damaged neighbours are set aside one round after the other until the rest is sound. */
@@ -431,8 +542,8 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     const stages = extra.staged.size || extra.finishedScans.size;
     if (!touched.size && !libraryChanged && !stages) return { state: base, records: 0, affected: 0 };
 
-    const state = { ...base, totals, sequence: base.sequence + 1, revision: base.revision + (libraryChanged ? 1 : 0) }, setAsideAt = new Date().toISOString();
-    await run([...new Set(['meta', ...touched, ...(plan.quarantine.size ? ['quarantine'] : []), ...(stages ? ['work'] : [])])], 'readwrite', async tx => {
+    const prepared = libraryChanged ? await changedEntries(plan) : null, state = { ...base, totals, sequence: base.sequence + 1, revision: base.revision + (libraryChanged ? 1 : 0) }, setAsideAt = new Date().toISOString();
+    await run([...new Set(['meta', ...touched, ...(plan.quarantine.size ? ['quarantine'] : []), ...(prepared !== null ? [BLOCKS] : []), ...(stages ? ['work'] : [])])], 'readwrite', async tx => {
       const now = await readState(tx);
       if (now?.frozen) fail('storage-conflict', 'The library is being replaced or prepared for an older version.', { retryable: true });
       if (!now?.ready || now.generation !== base.generation || now.sequence !== base.sequence) fail('storage-conflict', 'The library was changed by another page or background process.', { retryable: true });
@@ -441,12 +552,14 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       // Removals first: a title may take over the identity of the record it replaces.
       for (const [store, key] of plan.deletes.values()) tx.objectStore(store).delete(key);
       for (const [store, row] of plan.writes.values()) tx.objectStore(store).put(row);
+      if (prepared !== null) await saveEntries(tx, prepared);
       for (const scan of extra.finishedScans) tx.objectStore('work').delete(range('staged', scan));
       for (const [scan, rows] of extra.staged) for (let part = 0; part * BATCH < rows.length; part++) tx.objectStore('work').put({ kind: 'staged', id: scan, batch: state.sequence, part, rows: rows.slice(part * BATCH, (part + 1) * BATCH) });
       if ([...plan.quarantine.values()].some(({ store }) => store === 'editions')) tx.objectStore('meta').put({ key: 'editionsLost' });
       // Administrative values come from the current state: a lock lifted meanwhile must not return.
       tx.objectStore('meta').put({ ...now, totals, sequence: state.sequence, revision: state.revision });
     });
+    followChange(prepared, base.sequence, state.sequence, touched);
     if (libraryChanged) try { onCommitted({ revision: revisionOf(state), changed: [...new Set([...plan.writes.values()].map(([store, row]) => [store, primary(store)(row)]).concat([...plan.deletes.values()]))] }); } catch { /* a listener cannot undo a saved change */ }
     return { state, records: plan.writes.size + plan.deletes.size, affected: plan.affected, setAside: plan.quarantine.size };
   }
@@ -630,6 +743,44 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       await read(LIBRARY_STORES, async tx => { for (const store of LIBRARY_STORES) await eachRow(tx.objectStore(store), null, row => { if (readable(store, row)) build.add(store, row); else damaged.push({ store, key: primary(store)(row), value: row }); }, BATCH, primary(store), Range); });
       return { library: build.finish(), damaged };
     },
+    /** For a page: the library and the prepared list entries of the same moment. Titles without an entry are prepared by the page. */
+    async readView() {
+      const build = createAssembler(), entries = new Map(); let damaged = 0, state;
+      await read([...LIBRARY_STORES, BLOCKS], async tx => {
+        const meta = tx.objectStore('meta'), saved = usableBlocks(await answer(meta.get(BLOCKS))); state = await readState(tx);
+        const add = (store, rows) => { for (const row of rows) if (readable(store, row)) build.add(store, row); else damaged++; };
+        // References begin with a hexadecimal digit. Asking for all parts at once is faster in Firefox, and the outer parts are open.
+        const parts = state.totals.items > BATCH ? [...'0123456789abcdef'].map((digit, index, all) => (index === 0 ? Range.upperBound('1', true) : index === 15 ? Range.lowerBound('f') : Range.bound(digit, all[index + 1], false, true))) : [null];
+        await Promise.all([
+          ...parts.map(async part => add('items', await answer(tx.objectStore('items').getAll(part)))),
+          ...LIBRARY_STORES.filter(store => store !== 'items').map(store => eachRow(tx.objectStore(store), null, row => add(store, [row]), BATCH, primary(store), Range)),
+          ...(saved ? [answer(tx.objectStore(BLOCKS).getAll(range('list'))).then(rows => { for (const row of rows) for (const entry of openBlock(row) ?? []) entries.set(entry[0], entry); })] : []),
+        ]);
+      });
+      return { library: build.finish(), entries, damaged, revision: revisionOf(state), sequence: state.sequence };
+    },
+    /** The current form of named records, for a page that already shows the library. Missing ones are `null`. */
+    async readRecords(addresses) {
+      return read([...new Set(['meta', 'items', 'editions', ...addresses.map(([store]) => store)])], async tx => {
+        const rows = await Promise.all(addresses.map(async ([store, key]) => { const row = await answer(tx.objectStore(store).get(key)); return row !== undefined && readable(store, row) ? row : null; }));
+        // Titles can enter or leave an edition that is not stored because it has one title only.
+        const ids = new Set(), changedItems = new Map(); addresses.forEach(([store], index) => { if (store === 'items' && rows[index]) { ids.add(rows[index].id); changedItems.set(rows[index].id, rows[index]); } if (store === 'editions') for (const id of rows[index]?.providerItemIds ?? []) ids.add(id); });
+        for (const [store, key] of addresses) if (store === 'editions' && key.startsWith('edition:')) { const item = await answer(tx.objectStore('items').get(key.slice(8))); if (item) ids.add(item.id); }
+        const implied = (await Promise.all([...ids].map(async id => { const ref = await answer(tx.objectStore('items').index('id').getKey(id)); return ref === undefined ? null : impliedEdition(tx, `edition:${ref}`); }))).filter(Boolean);
+        return { rows, implied, revision: revisionOf(await readState(tx)) };
+      });
+    },
+    /** One request reads many records at once. Used for the titles a match concerns. */
+    readMany: (requests, stores) => read(stores, async tx => Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([name, work]) => [name, await work(tx, answer, range)])))),
+    buildBlocks, finishBlocks, dropBlocks, matchBlocks,
+    /** Titles and editions by media type for the popup, from the prepared blocks. `null` while they are not complete. */
+    readCounts: () => read(['meta', 'accounts', 'editions', BLOCKS], async tx => {
+      const [saved, state, rows, accounts, editions] = await Promise.all([answer(tx.objectStore('meta').get(BLOCKS)).then(usableBlocks), readState(tx), answer(tx.objectStore(BLOCKS).getAll(range('match'))), answer(tx.objectStore('accounts').getAll()), answer(tx.objectStore('editions').getAll())]);
+      const items = {}, opened = rows.map(openBlock); if (!saved?.complete || opened.some(block => !block) || opened.reduce((sum, block) => sum + block.refs.length, 0) !== state.totals.items) return null;
+      for (const { media } of opened) for (const type of media) items[type] = (items[type] ?? 0) + 1;
+      const unique = Object.fromEntries(Object.entries(items).filter(([type]) => type !== 'game-addon')); for (const { mediaType, providerItemIds } of editions) unique[mediaType] -= providerItemIds.length - 1; return { items, editions: unique, accounts: Object.fromEntries(accounts.map(row => [row.profileId, true])) };
+    }),
+    blocksState: () => read('meta', async tx => { const saved = usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS))), total = (await readState(tx)).totals.items; return { ready: Boolean(saved?.complete), done: saved?.complete ? total : saved?.done ?? 0, total }; }),
     /**
      * One small step of a complete check. Records that fail are set aside with their original content,
      * and titles without an edition get one. Editions are checked before titles for that reason.

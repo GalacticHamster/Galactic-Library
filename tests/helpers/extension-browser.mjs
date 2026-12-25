@@ -10,10 +10,12 @@ import { chromePipe, freePort, firefoxMarionette } from '../native-protocol.mjs'
 import { runtimeZip } from '../../scripts/release.mjs';
 
 const UUID = '5f0c1a52-9d1b-4f6e-8a3c-2b7d4e6f8a90';
-export async function extensionBrowser({ files, firefox = false, geckoId, preferences = {}, timeoutMs = 600000 }) {
+export async function extensionBrowser({ files, firefox = false, geckoId, preferences = {}, companions = [], timeoutMs = 600000 }) {
   const root = await mkdtemp(join(tmpdir(), 'gl-extension-')), profile = join(root, 'profile'), unpacked = join(root, 'extension'), archive = join(root, 'extension.xpi');
   await mkdir(profile); let child, driver, exited, id, session, lastTarget;
   if (firefox) await writeFile(archive, runtimeZip(files)); else for (const [name, bytes] of files) { const path = join(unpacked, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); }
+  // Other synthetic extensions in the same profile: [{ files, geckoId, origins }]. `origins` are the pages they may read in Firefox.
+  for (const [index, companion] of companions.entries()) { companion.path = join(root, `companion-${index}${firefox ? '.xpi' : ''}`); if (firefox) await writeFile(companion.path, runtimeZip(companion.files)); else for (const [name, bytes] of companion.files) { const path = join(companion.path, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); } }
   const privileged = async (script, args = []) => {
     await driver.send('Marionette:SetContext', { value: 'chrome' });
     try { const reply = await driver.send('WebDriver:ExecuteAsyncScript', { script: `const args=[...arguments],finish=args.pop();(async()=>{${script}})().then(value=>finish({value}),error=>finish({failure:String(error)}));`, args, newSandbox: true }), result = reply.value ?? reply; if (result.failure) throw Error(result.failure); return result.value; }
@@ -31,20 +33,22 @@ export async function extensionBrowser({ files, firefox = false, geckoId, prefer
       exited = new Promise(done => child.once('exit', done)); driver = await firefoxMarionette(port, { timeoutMs });
       await driver.send('WebDriver:NewSession', { capabilities: { alwaysMatch: { browserName: 'firefox' } } }); await driver.send('WebDriver:SetTimeouts', { script: timeoutMs });
       await driver.send('Addon:Install', { path: archive, temporary: true });
+      for (const companion of companions) { await driver.send('Addon:Install', { path: companion.path, temporary: true }); await privileged('const {ExtensionPermissions}=ChromeUtils.importESModule("resource://gre/modules/ExtensionPermissions.sys.mjs");await ExtensionPermissions.add(args[0],{permissions:[],origins:args[1]},WebExtensionPolicy.getByID(args[0]).extension);return true;', [companion.geckoId, companion.origins]); }
     } else {
       child = spawn(process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
       exited = new Promise(done => child.once('exit', done)); driver = chromePipe(child, { timeoutMs });
-      ({ id } = await driver.send('Extensions.loadUnpacked', { path: unpacked })); lastTarget = null;
+      ({ id } = await driver.send('Extensions.loadUnpacked', { path: unpacked })); lastTarget = null; for (const companion of companions) companion.id = (await driver.send('Extensions.loadUnpacked', { path: companion.path })).id;
     }
   }
-  /** Open an extension page and return a function that runs code in it. */
-  async function open(path) {
+  /** Open a page of the extension or of `companion`, or a web address, and return a function that runs code in it. */
+  async function open(path, companion = null) {
+    const web = /^https?:/u.test(path);
     let evaluate;
     if (firefox) {
-      const url = await privileged('return WebExtensionPolicy.getByID(args[0]).getURL(args[1]);', [geckoId, path]); await driver.send('WebDriver:Navigate', { url });
+      const url = web ? path : await privileged('return WebExtensionPolicy.getByID(args[0]).getURL(args[1]);', [companion?.geckoId ?? geckoId, path]); await driver.send('WebDriver:Navigate', { url });
       evaluate = async code => { const reply = await driver.send('WebDriver:ExecuteAsyncScript', { script: `(async()=>{${code}})().then(value=>arguments[0]({value}),error=>arguments[0]({failure:String(error?.message??error)+' '+(error?.stack??'')}));`, args: [], newSandbox: false }), result = reply.value ?? reply; if (result.failure) throw Error(result.failure); return result.value; };
     } else {
-      const { targetId } = await driver.send('Target.createTarget', { url: `chrome-extension://${id}/${path}` }); ({ sessionId: session } = await driver.send('Target.attachToTarget', { targetId, flatten: true }));
+      const { targetId } = await driver.send('Target.createTarget', { url: web ? path : `chrome-extension://${companion?.id ?? id}/${path}` }); ({ sessionId: session } = await driver.send('Target.attachToTarget', { targetId, flatten: true }));
       if (lastTarget) await driver.send('Target.closeTarget', { targetId: lastTarget }).catch(() => {}); lastTarget = targetId; const own = session;
       evaluate = async code => { const reply = await driver.send('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }, own); if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description ?? JSON.stringify(reply.exceptionDetails).slice(0, 900)); return reply.result.value; };
     }

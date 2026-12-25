@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // IndexedDB storage adapter in real browsers (Phase 3B). Synthetic data and disposable profiles only.
 //   node tests/indexeddb-adapter.mjs [--firefox] [--only=contract,random] [--seeds=1,2,3] [--steps=300]
+import { DEVELOPMENT_MODULES } from '../scripts/package-development.mjs';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -11,7 +12,7 @@ import { accumulatedLibraries } from './storage-libraries.mjs';
 const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox');
 const GECKO = 'indexeddb-adapter@example.invalid', name = firefox ? 'Firefox' : 'Chrome';
 export async function adapterFiles({ firefox, extra = {}, unlimited = true }) {
-  const { files } = await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome'), worker = 'tests/indexeddb-adapter-worker.js', sources = ['src/lib/library-records.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/lib/library-check.js', 'tests/storage-contract.js', 'tests/indexeddb-adapter-page.js', worker, ...Object.keys(extra)];
+  const { files } = await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome'), worker = 'tests/indexeddb-adapter-worker.js', sources = [...DEVELOPMENT_MODULES, 'tests/storage-contract.js', 'tests/indexeddb-adapter-page.js', worker, ...Object.keys(extra)];
   const all = new Map([...files].filter(([path]) => /^(?:src|shared)\/.*\.js$/u.test(path)));
   for (const path of [...new Set(sources)]) all.set(path, extra[path] ?? Buffer.from((await readFile(new URL('../' + path, import.meta.url), 'utf8')).replace(/\r\n/gu, '\n')));
   all.set('manifest.json', Buffer.from(JSON.stringify({ manifest_version: 3, name: 'Storage adapter test', version: '1.0', permissions: ['storage', ...(unlimited ? ['unlimitedStorage'] : [])], background: firefox ? { scripts: [worker], type: 'module' } : { service_worker: worker, type: 'module' }, ...(firefox ? { browser_specific_settings: { gecko: { id: GECKO } } } : {}) })));
@@ -44,7 +45,7 @@ if (process.argv[1]?.endsWith('indexeddb-adapter.mjs')) {
   if (only.includes('full')) {
     // Without the permission for unlimited storage, so that the browser's own limit applies.
     const small = await adapterBrowser({ firefox, extra, unlimited: false, preferences: { 'dom.quotaManager.temporaryStorage.fixedLimit': 20480 } });
-    try { const evaluate = await small.open('adapter.html'); await small.limitStorage(12 * 2 ** 20); await report('real storage limit', () => evaluate('return await runGroup(\'full\');')); } finally { await small.dispose(); }
+    try { const evaluate = await small.open('adapter.html'); await small.limitStorage(12 * 2 ** 20); await report('real storage limit', async () => { const found = evaluate(`return await runGroup('full',{cleanup:${firefox}});`); if (!firefox) for (let done = false; !done;) { await Promise.race([found, pause(200)]); if (await evaluate('return globalThis.needsSpace===true;')) { await small.limitStorage(0); await evaluate('globalThis.needsSpace=false;return true;'); done = true; } } return found; }); } finally { await small.dispose(); }
   }
   console.log(`${failed ? failed + ' failed' : 'All passed'} in ${Math.round((Date.now() - started) / 1000)} s.`); if (failed) process.exitCode = 1;
 }

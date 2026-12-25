@@ -2,7 +2,7 @@
 // Browser part of the IndexedDB adapter tests. Synthetic data in a disposable profile only.
 import { DETAILED_CONTRACT, assert, compareBackends, difference, inOrder, random, randomLibrary, rejectsWith, runAdapterContractSuite, seedLibrary, validReadingState } from './storage-contract.js';
 import { createIndexedDbStoreAdapter, deleteLibraryDatabase, libraryDatabaseName, writeLibraryGeneration } from '../src/background/indexeddb-library.js';
-import { STATE_KEY, STORE_LAYOUT, countRow, emptyTotals, isPlainEdition, keyRow } from '../src/lib/library-records.js';
+import { LIBRARY_DATABASE_VERSION, STATE_KEY, STORE_LAYOUT, countRow, emptyTotals, isPlainEdition, keyRow } from '../src/lib/library-records.js';
 import { createEmptyDatabase, normalizeProviderItem, validateDatabase } from '../src/lib/models.js';
 import { newProviderProfile } from '../src/lib/provider-profiles.js';
 
@@ -73,7 +73,7 @@ const groups = {
     assert.equal((await brief.queryItems()).items.length, 3, 'opening is tried again'); await brief.close();
     await assert.rejects(closed.queryItems(), error => error.code === 'storage-aborted' && error.retryable === true); assert.equal(lasting.tries, 3, 'the number of tries is limited');
     // A newer version of the database can be installed while connections are open.
-    const upgraded = indexedDB.open(libraryDatabaseName(first.generation), 2); let blocked = false; upgraded.onblocked = () => { blocked = true; }; (await result(upgraded)).close(); assert.equal(blocked, false, 'open connections step aside');
+    const upgraded = indexedDB.open(libraryDatabaseName(first.generation), LIBRARY_DATABASE_VERSION + 1); let blocked = false; upgraded.onblocked = () => { blocked = true; }; (await result(upgraded)).close(); assert.equal(blocked, false, 'open connections step aside');
     await rejectsWith(again.getRevision(), 'storage-validation', 'an older program does not open a newer database');
     // Reported, not required: whether the browser agrees to protect this storage from automatic removal.
     const persistedBefore = await navigator.storage.persisted(), granted = await Promise.race([navigator.storage.persist(), new Promise(done => setTimeout(done, 3000, 'no answer'))]);
@@ -170,7 +170,10 @@ const groups = {
     assert.equal(error?.code, 'storage-quota', `real storage limit after ${saved} batches: ${error?.message}`);
     const rejected = await adapter.runTransaction({ stores: ['providerItems'] }, tx => tx.putMany('providerItems', Array.from({ length: 4000 }, (_, i) => normalizeProviderItem({ provider: 'steam', profileId: seed.steamProfile.profileId, providerItemId: 'big-' + i, title: 'Large ' + uuid(), mediaType: 'game', ownership: 'owned', metadata: { detailUrl: 'https://example.invalid/' + 'x'.repeat(400) } }, AT, { profileKeySpace: seed.steamProfile.keySpace })))).then(() => null, caught => caught);
     assert.ok(!rejected || rejected.code === 'storage-quota', `${rejected?.code}: ${rejected?.message} ${rejected?.cause?.name} ${rejected?.cause?.stack}`); if (rejected) assert.deepEqual(await read(), library, 'the library is unchanged'); await inspect({ generation });
-    if (cleanup) { for (let batch = 0; batch < saved; batch++) await change(adapter, 'meta', async tx => { for (let i = 0; i < 20; i++) await tx.delete('meta', `fill-${batch}-${i}`); }); await change(adapter, 'userData', tx => tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState() })); }
+    const goOn = async () => { for (let batch = 0; batch < saved; batch++) await change(adapter, 'meta', async tx => { for (let i = 0; i < 20; i++) await tx.delete('meta', `fill-${batch}-${i}`); }); await change(adapter, 'userData', tx => tx.put('userData', { kind: 'readingStates', ref: seed.itemC.recordRef, value: validReadingState() }));; };
+    // Chrome lets the last change pass the limit and then refuses even deletions until there is space again.
+    if (!cleanup) { globalThis.needsSpace = true; while (globalThis.needsSpace) await new Promise(done => setTimeout(done, 50)); }
+    await goOn();
     return { batchesBeforeLimit: saved, largeImportRefused: Boolean(rejected) };
   },
 };
