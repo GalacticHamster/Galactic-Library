@@ -12,6 +12,7 @@ import { extensionBrowser } from '../tests/helpers/extension-browser.mjs';
 import { benchmarkLibrary } from '../tests/helpers/benchmark-library.mjs';
 import { alteredTitle } from '../tests/matching-titles.js';
 import { random } from '../tests/storage-contract.js';
+import { projectLegacyDatabase } from '../src/lib/legacy-backup.js';
 import { developmentFiles } from './package-development.mjs';
 import { readRuntimeZip } from './release.mjs';
 
@@ -21,8 +22,11 @@ const library = await benchmarkLibrary(size, 1), items = Object.values(library.p
 // A third of the offered titles is owned under the same name, a third under a changed one, a third is unknown.
 const offered = items.filter(entry => ['game', 'book'].includes(entry.mediaType)), request = Array.from({ length: 1500 }, (_, index) => { const item = r.pick(offered); return { id: `offer-${index}`, title: index % 3 === 0 ? item.title : index % 3 === 1 ? alteredTitle(r, item.title) : `Unlisted ${index} ${alteredTitle(r, item.title)}`, mediaType: item.mediaType }; });
 const tail = Buffer.from(await readFile(new URL('./benchmark-phase3b/reading-page.js', import.meta.url)));
-files.set('bench-library.json', Buffer.from(JSON.stringify(library))); files.set('bench-request.json', Buffer.from(JSON.stringify({ items: request }))); files.set('bench-hooks.js', tail);
+// 1.2.0 has the previous format.
+files.set('bench-library.json', Buffer.from(JSON.stringify(subject === '1.2.0' ? projectLegacyDatabase(library).database : library))); files.set('bench-request.json', Buffer.from(JSON.stringify({ items: request }))); files.set('bench-hooks.js', tail);
 for (const path of ['options.html', 'popup.html']) files.set(path, Buffer.from(files.get(path).toString('utf8').replace('</body>', '<script type="module" src="bench-hooks.js"></script></body>')));
+// At 100,000 titles Firefox sometimes does not deliver a message after long work in the page, in every version. A message that did not arrive is sent again; the time counts.
+const RESEND = 'const send = chrome.runtime.sendMessage.bind(chrome.runtime); chrome.runtime.sendMessage = async message => { for (let tries = 0; ; tries++) try { return await send(message); } catch (error) { if (tries > 40 || !/Receiving end does not exist/u.test(error.message)) throw error; globalThis.resent = (globalThis.resent ?? 0) + 1; await new Promise(done => setTimeout(done, 250)); } };\n';
 // The parts of a comparison, measured in the page with the code of the background: loading lookup data, finding candidates, comparing titles.
 const STAGES = `
 globalThis.stages = async () => {
@@ -33,7 +37,7 @@ globalThis.stages = async () => {
   await storage.close(); return out;
 };
 `;
-files.set('bench.js', Buffer.from(`import { libraryStorageArea } from './src/background/private-storage.js';\nconst area = libraryStorageArea(chrome, indexedDB);\nglobalThis.call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(reply?.error?.message); return reply.value; };\nglobalThis.place = async () => { ${next ? `await call('clear', { confirmed: true }); ` : ''}await area.set({ galacticLibraryDatabase: await (await fetch('/bench-library.json')).json() }); return true; };\nawait import('./bench-hooks.js');\n${next ? STAGES : ''}`));
+files.set('bench.js', Buffer.from(`${RESEND}import { libraryStorageArea } from './src/background/private-storage.js';\nconst area = libraryStorageArea(chrome, indexedDB);\nglobalThis.call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(reply?.error?.message); return reply.value; };\nglobalThis.place = async () => { ${next ? `await call('clear', { confirmed: true }); ` : ''}await area.set({ galacticLibraryDatabase: await (await fetch('/bench-library.json')).json() }); return true; };\nawait import('./bench-hooks.js');\n${next ? STAGES : ''}`));
 files.set(PAGE, Buffer.from('<!doctype html><meta charset="utf-8"><title>Benchmark</title><script type="module" src="bench.js"></script>'));
 const note = label => { if (process.argv.includes('--detail')) console.error(`${Math.round((Date.now() - started) / 1000)} s: ${label}`); };
 const summary = all => { const s = [...all].sort((a, b) => a - b), at = share => s[Math.min(s.length - 1, Math.max(0, Math.ceil(s.length * share) - 1))]; return { n: s.length, median: at(0.5), p95: at(0.95), max: s.at(-1) }; };
@@ -53,7 +57,7 @@ try {
   if (parts.includes('start')) {
     const cold = [], warm = [], heaps = []; for (let n = 0; n < starts; n++) { await browser.stopBackground(); await pause(200); evaluate = await browser.open('options.html'); const found = await evaluate('return await bench.start();'); cold.push(found); heaps.push(found.heapMB); } report.memoryAfterStartMB = memory();
     for (let n = 0; n < starts; n++) { evaluate = await browser.open('options.html'); warm.push(await evaluate('return await bench.start();')); } report.start = { cold: { first: summary(cold.map(v => v.first)), complete: summary(cold.map(v => v.complete)) }, warm: { first: summary(warm.map(v => v.first)), complete: summary(warm.map(v => v.complete)) }, pageHeapMB: heaps.at(-1) };
-    evaluate = await browser.open('popup.html'); report.popup = await evaluate('return await bench.popup();');
+    const popups = []; for (let n = 0; n < starts; n++) { evaluate = await browser.open('popup.html'); popups.push((await evaluate('return await bench.popup();')).ms); } report.popup = summary(popups);
   }
   if (parts.includes('browse') || parts.includes('edit') || parts.includes('export')) { evaluate = await browser.open('options.html'); await evaluate('return await bench.start();'); await pause(500); }
   note('started');
@@ -61,7 +65,7 @@ try {
   note('browsed');
   if (parts.includes('edit')) { const times = await evaluate(`return await bench.edit(${count});`); report.edit = { ...summary(times), first: times[0] }; }
   note('edited');
-  if (parts.includes('export')) report.exportMs = await evaluate('return await bench.export();');
+  if (parts.includes('export')) { const times = []; for (let n = 0; n < Math.min(starts, 5); n++) times.push(await evaluate('return await bench.export();')); report.export = summary(times); }
   note('exported');
   if (parts.includes('match')) {
     evaluate = await browser.open(PAGE); const wake = [], cold = []; for (let n = 0; n < starts; n++) { await browser.stopBackground(); await pause(200); wake.push(await evaluate('return await bench.wake();')); await browser.stopBackground(); await pause(200); cold.push(...await evaluate(`return await bench.match(20,1,${n * 20});`)); }

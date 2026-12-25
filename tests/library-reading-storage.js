@@ -13,6 +13,7 @@ Object.assign(globalThis, {
   exportText: async () => (await exportBackupBlob()).text(), equalStoredJson, sorted,
   /** Only the first titles are prepared, as when the browser was closed shortly after the move. */
   async unfinished() { const storage = createIndexedDbStoreAdapter({ indexedDB, generation: await generationNow(), appVersion: chrome.runtime.getManifest().version }); try { await storage.dropBlocks(); await storage.buildBlocks(); } finally { await storage.close(); } return true; },
+  async dropBlocks() { const storage = createIndexedDbStoreAdapter({ indexedDB, generation: await generationNow(), appVersion: chrome.runtime.getManifest().version }); try { await storage.dropBlocks(); } finally { await storage.close(); } return true; },
   async compareAnswers(count = 12) {
     const requests = (await (await fetch('/test-requests.json')).json()).slice(0, count), { library } = await stored(), different = [];
     for (const request of requests) { const [now, expected] = [await chrome.runtime.sendMessage(request), handleExternalApiRequest(library, request, {})]; if (JSON.stringify(sorted(now)) !== JSON.stringify(sorted(expected))) different.push([now, expected]); }

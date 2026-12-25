@@ -10,7 +10,7 @@ import { createLegacyBackup } from '../lib/legacy-backup.js';
 import { backupPieces, libraryForPages } from '../lib/library-export.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences } from '../lib/ui-preferences.js';
 
-export const DEVELOPMENT_STORAGE_MESSAGE = 'GL_DEVELOPMENT_STORAGE', DEVELOPMENT_PAGE = 'library-storage.html';
+export const DEVELOPMENT_STORAGE_MESSAGE = 'GL_DEVELOPMENT_STORAGE', LIBRARY_COUNTS_MESSAGE = 'GL_LIBRARY_COUNTS', DEVELOPMENT_PAGE = 'library-storage.html';
 /**
  * Sent to the pages after every saved change: the revision and which records changed, never their content.
  * Saving the same value again names nothing, but its revision is sent, so that no page waits for it.
@@ -70,6 +70,11 @@ export function registerDevelopmentStorage({ writer, area, ready, onPurchaseSync
     void steps.then(() => life.finishLookupKeys()).catch(() => { /* continued by the next change that needs them, or the next start */ }); return steps; };
   runtime.onInstalled.addListener(({ reason, previousVersion }) => { if (reason === 'update' && isOlder(previousVersion)) { steps = steps.catch(() => {}).then(() => life.olderVersionRan()); void move(); } });
   void move();
+  // The numbers in the popup. Without an answer the popup counts the titles itself.
+  runtime.onMessage.addListener((request, sender, respond) => {
+    if (request?.type !== LIBRARY_COUNTS_MESSAGE || sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL('popup.html'))) return undefined;
+    current.started.then(() => life.currentStorage()).then(storage => storage?.readCounts()).then(counts => respond({ counts: counts ?? null }), () => respond({ counts: null })); return true;
+  });
   runtime.onMessage.addListener((request, sender, respond) => {
     if (request?.type !== DEVELOPMENT_STORAGE_MESSAGE) return undefined;
     if (sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL(DEVELOPMENT_PAGE)) || !OPERATIONS.includes(request.operation)) { respond({ ok: false, error: { code: 'refused', message: 'Not allowed.' } }); return undefined; }

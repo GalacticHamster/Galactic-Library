@@ -7,7 +7,7 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createRelease, projectRoot, runtimeZip } from './release.mjs';
 
-export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/background/personal-changes.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js', 'src/background/library-matching.js', 'src/lib/library-blocks.js', 'src/lib/library-export.js', 'src/lib/title-lookup.js', 'src/ui/library-pages.js', 'src/ui/library-rows.js'];
+export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/background/personal-changes.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js', 'src/background/library-matching.js', 'src/lib/library-blocks.js', 'src/lib/library-export.js', 'src/lib/title-lookup.js', 'src/ui/library-pages.js', 'src/ui/library-rows.js', 'src/ui/library-summary.js'];
 /** The one place where the background receives storage operations from its pages. */
 export const PERSONAL_OPERATIONS = 'createStorageMessageHandler(storageWriter, chrome.runtime)';
 /**
@@ -56,7 +56,7 @@ export const CONNECTIONS = {
   'src/lib/reading.js': [["if(Object.keys(value).length>1000)throw new Error('Too many reading orders.');", "if(Object.keys(value).length>10000)throw new Error('Too many reading orders.');"], [">100000)throw new Error('Reading orders contain too many entries.')", ">5000000)throw new Error('Reading orders contain too many entries.')"]],
   'src/lib/reminders.js': [[">100000)throw new Error('Too many reminder reviews.')", ">500000)throw new Error('Too many reminder reviews.')"]],
   'src/lib/legacy-backup.js': [['export function projectLegacyDatabase(database) {\n', "import { refuseTooLargeForOlder } from './library-records.js';\nexport function projectLegacyDatabase(database) {\n  refuseTooLargeForOlder(database);\n"]],
-  'src/ui/popup.js': [[`import { getCommittedLibraryView } from '../lib/storage.js';`, `import { getLibrarySummary as getCommittedLibraryView } from './library-pages.js';`]],
+  'src/ui/popup.js': [[`import { getCommittedLibraryView } from '../lib/storage.js';`, `import { getLibrarySummary as getCommittedLibraryView } from './library-summary.js';`]],
 };
 export function connected(path, text) {
   for (const [from, to, count = 1] of CONNECTIONS[path]) { const parts = text.split(from); if (parts.length !== count + 1) throw Error(`${path} no longer contains the expected text ${count} time(s), but ${parts.length - 1}: ${from.slice(0, 80)}`); text = parts.join(to); } return text;

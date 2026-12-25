@@ -148,13 +148,8 @@ export function followLibrary({ show, reload }) {
   follower = { again, gap }; return { check, state: () => shown && { generation: shown.generation, epoch: shown.epoch, waiting: shown.done.size } };
 }
 
-// --- Export and counts ------------------------------------------------------------------------
+// --- Export -----------------------------------------------------------------------------------
 
 export async function exportBackupBlob() {
   const pieces = await fromCurrent(async ({ storage }) => backupPieces((await storage.readLibrary()).library, await preferences())); return pieces ? new Blob(pieces, { type: 'application/json' }) : original.exportBackupBlob();
-}
-/** What the popup counts: titles and editions by media type, without reading a single title. */
-export async function getLibrarySummary() {
-  const counts = await fromCurrent(({ storage }) => storage.readCounts()); if (!counts) return counts === null ? getCommittedLibraryView() : counts;
-  const list = numbers => Object.entries(numbers).flatMap(([mediaType, count]) => Array.from({ length: count }, () => ({ mediaType }))); return { database: { providerItems: list(counts.items), canonicalItems: list(counts.editions), providerProfiles: counts.accounts } };
 }
