@@ -4,7 +4,7 @@
 const round = value => +value.toFixed(1), one = selector => document.querySelector(selector), wait = ms => new Promise(done => setTimeout(done, ms));
 /** After the browser has drawn: a message sent from the frame callback arrives once the frame is done. */
 const drawn = () => new Promise(done => requestAnimationFrame(() => { const { port1, port2 } = new MessageChannel(); port1.onmessage = () => done(performance.now()); port2.postMessage(0); }));
-const until = async test => { while (!test()) await wait(4); };
+const until = async test => { for (const from = performance.now(); !test(); await wait(4)) if (performance.now() - from > 120000) throw Error(`Waited too long: ${test}`); };
 const first = (async () => { if (!one('#library-items')) return null; await new Promise(done => { const look = () => one('#library-items').children.length && done(); new MutationObserver(look).observe(one('#library-items'), { childList: true }); look(); }); return drawn(); })();
 const complete = (async () => { if (!one('#library-load-status')) return null; await until(() => one('#library-load-status').hidden && one('#library-items').children.length); return drawn(); })();
 async function action(work) { await wait(30); const from = performance.now(); work(); return await drawn() - from; }
@@ -21,7 +21,9 @@ globalThis.bench = {
   async edit(count) {
     const times = []; await action(set('#search', 'a')); await action(set('#search', ''));
     for (let n = 0; n < count; n++) {
-      const at = n % 12, row = () => one('#library-items').children[at], entry = row().querySelector('details'); entry.open = true; await until(() => row().querySelector('.library-access-actions button')); [...row().querySelectorAll('button')].find(button => button.textContent === 'Change access').click(); await until(() => one('dialog[open]')); entry.open = false; await wait(40);
+      const at = n % 12, row = () => one('#library-items').children[at], details = () => row().querySelector('details');
+      // The released versions can draw the list once more after a change, which replaces the row: it is then opened again. This part is not measured.
+      await until(() => { if (one('dialog[open]')) return true; if (!details().open) details().open = true; [...row().querySelectorAll('.library-access-actions button')].find(button => button.textContent === 'Change access')?.click(); return one('dialog[open]'); }); details().open = false; await wait(40);
       const badge = () => row().querySelector('.library-compact-access')?.dataset.access, before = badge(), choice = one('dialog[open] select'), next = before === 'returned' ? 'owned' : 'returned'; for (const box of document.querySelectorAll('dialog[open] [data-access-record]')) if (!box.checked) box.click(); choice.value = next; choice.dispatchEvent(new Event('change', { bubbles: true }));
       const save = [...document.querySelectorAll('dialog[open] button')].find(button => button.textContent === 'Save'), from = performance.now(); save.click(); for (;;) { const now = await drawn(); if (badge() === next) { times.push(round(now - from)); break; } if (now - from > 60000) throw Error(`The change did not appear: ${document.querySelector('dialog')?.innerText ?? badge()}`); }
     }
