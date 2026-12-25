@@ -47,7 +47,7 @@ The order follows decision D11: the way back is proven before most of the other 
 - A reading change writes two records, independent of library size.
 - The edit targets in [Performance](performance.md) are met.
 
-**Status: implemented, waiting for review.** See the [milestone 3 record](../phase3b-personal-changes.md). The time until the change is visible in the real page needs milestone 4.
+**Status: accepted.** Results are in the [milestone 3 record](../phase3b-personal-changes.md). The time until a change is visible was measured in milestone 4.
 
 ## Milestone 4: reading
 
@@ -59,6 +59,8 @@ The order follows decision D11: the way back is proven before most of the other 
 - Search, filters, sorting and grouping give the same rows in the same order as today. The one accepted difference is the order of equal matches in Firefox.
 - Private windows work in Firefox.
 - Outdated or missing derived stores never produce a wrong "not owned".
+
+**Status: implemented, waiting for review.** Results, open targets and differences from the design are in the [milestone 4 record](../phase3b-reading.md).
 
 ## Milestone 5: scans, imports and jobs
 
@@ -73,7 +75,7 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 
 ## Milestone 6: activation
 
-**Content.** Automatic migration in the released extension, the messages and actions of milestone 2 in the real Settings page, support report, the call that deletes the previous copy when an account is removed. All parts are used together for the first time.
+**Content.** Automatic migration in the released extension, restore and clear from the real library page, the messages and actions of milestone 2 in the real Settings page, support report, the call that deletes the previous copy when an account is removed. All parts are used together for the first time.
 
 **Accepted when**
 

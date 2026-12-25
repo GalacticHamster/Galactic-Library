@@ -27,8 +27,8 @@ Part of the [Phase 3A design package](README.md).
 |---|---|---|---|
 | Information is lost in the split into records | Permanent loss | Reassembled library must equal the source before activation; previous copy | Low |
 | An operation keeps using the old storage | Lost or diverging change | After activation the old location holds only the marker, so such an operation fails visibly | Low |
-| Matching from indexes misses a title | Wrong "not owned" | Comparison with the complete matcher; complete path for cases not yet proven | Medium until contents and history are covered |
-| Comparing titles stays slow for large requests | Matching targets at 100,000 titles missed | Separate work item in milestone 4. A new worker is already much faster; small libraries with a running worker are not | Medium |
+| Matching from indexes misses a title | Wrong "not owned" | Comparison with the complete matcher; complete path if the records cannot be put together | Low. 60,000 altered titles without a difference, including contents and history ([milestone 4](../phase3b-reading.md#matching)) |
+| Comparing titles stays slow for large requests | Matching targets at 100,000 titles missed | Titles are prepared once in milestone 4 | Low, see the [measurements](../phase3b-reading.md#5-measurements) |
 | Many titles are connected through one common title | A title edit takes long | Limit of the affected set; above it, calculation in the background with a visible note | Low |
 | Browser removes the database | Library missing | `unlimitedStorage`, no silent empty library, previous copy in the old location, backups | Low |
 | Space is short | Migration not possible | Check before, old storage keeps working. Chrome does not tell extensions the real limit, so a refused write is handled as well | Users with a full disk stay on the slow path |
@@ -46,7 +46,7 @@ Part of the [Phase 3A design package](README.md).
 | How much free space does a migration need? | Answered in milestone 2: [about four times the size of the library](../phase3b-migration.md#7-space-and-memory) |
 | Are earlier batches safely stored when a later strict transaction completes, after a power loss? | Assumed from the documented behavior of both engines. The question no longer matters: milestone 2 writes **every** batch with strict durability, because this costs nothing measurable with larger batches |
 | How well does a real library compress? | The synthetic library repeats itself and compresses unusually well. Not answered in milestone 2, because it needs a real library. Too little space for the copy is handled either way |
-| Which candidate rule covers contents coverage and earlier ownership? | Milestone 4, before the index path is used for them |
+| Which candidate rule covers contents coverage and earlier ownership? | Answered in milestone 4: their own rules on the match blocks, tested with 6,709 and 3,976 matching titles |
 | How large are real title records? | The benchmark uses about 1 KB. A read-only size report in the development build could tell without exporting content |
 
 ## 4. Outside this phase

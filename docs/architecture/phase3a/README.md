@@ -1,6 +1,6 @@
 # Phase 3A: storage architecture and migration design
 
-**Status: approved.** The storage adapter, the migration and the personal changes exist but are not used by the released extension; see the records of [milestone 1](../phase3b-indexeddb-adapter.md), [milestone 2](../phase3b-migration.md) and [milestone 3](../phase3b-personal-changes.md). What still has to be shown before the release is in the [acceptance register](../phase3b-acceptance-register.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
+**Status: approved.** The storage adapter, the migration, personal changes and reading exist but are not used by the released extension; see the records of [milestone 1](../phase3b-indexeddb-adapter.md), [milestone 2](../phase3b-migration.md), [milestone 3](../phase3b-personal-changes.md) and [milestone 4](../phase3b-reading.md). What still has to be shown before the release is in the [acceptance register](../phase3b-acceptance-register.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
 
 ## Executive decision brief
 
@@ -20,7 +20,7 @@
 
 **What the new storage does not solve by itself**
 
-- **Matching many titles at once.** 500 titles against a library of 100,000 still take about a minute, instead of two and a half. In small libraries matching is about as fast as today, in Firefox sometimes slightly slower. The cause is title comparison, which needs its own work in milestone 4.
+- **Matching many titles at once.** 500 titles against a library of 100,000 still take about a minute, instead of two and a half. In small libraries matching is about as fast as today, in Firefox sometimes slightly slower. The cause is title comparison, which needed its own work: see the [milestone 4 record](../phase3b-reading.md#5-measurements).
 - **Restoring a backup** writes many records instead of one value. After optimization it is still slower than in 1.2.0. The [milestone 2 record](../phase3b-migration.md#6-restore-compared-with-released-versions) has the numbers and the approved exception.
 
 **Decisions.** All decisions are approved, some with conditions. The complete table is in [Risks and decisions](risks-and-decisions.md#1-decisions).

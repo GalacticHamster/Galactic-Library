@@ -34,6 +34,8 @@ Median and 95% are always reported, from at least 100 changes per run and three 
 
 Each target applies to both browsers. The prototype column gives the range over both. **No operation may be slower than in 1.2.0 (Required).** The only exception is a complete backup restore (D12). This includes every slowdown measured in 1.3.0. Targets other than those for single records are still proposals.
 
+**Results in the real pages** are in the [milestone 4 record](../phase3b-reading.md#targets). Reading, search, matching, export and visible changes reach these targets, except the start with 100,000 titles.
+
 | Operation | 1.3.0 in Chrome, 10,000 / 100,000 | Prototype, 10,000 / 100,000 | Target, median | Target, 95% |
 |---|---:|---:|---:|---:|
 | Reading, reminder, review, alias: end to end | 3.6 s / 45 s | 5–7 ms / 5–6 ms | 50 ms | 100 ms |

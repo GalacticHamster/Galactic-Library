@@ -101,6 +101,8 @@ This replaces the observation overlay and its journal, which exist only because 
 
 ### Library list, search and sorting
 
+**Changed in milestone 4:** the page reads all records once and keeps them, together with the list blocks. Reasons and cost are in the [milestone 4 record](../phase3b-reading.md#differences-from-the-design). The original design follows.
+
 The page loads the compact `blocks` once, then searches, filters and sorts in memory, and reads complete records only for the 50 titles it shows. Reading status, reminders and reviews are small and are joined from `userData`, so changing them never rewrites a block.
 
 Database cursors were rejected for the main list. The current search covers many fields, has six orders and combines seven kinds of filter, and results group several records into one row. No practical set of indexes covers that. See [Alternatives](alternatives.md).
@@ -112,6 +114,8 @@ A change notice carries the new revision and the changed references. The page re
 Extension pages read the database directly, which removes the 2 MiB message chunks. **Measured:** in a Firefox private window, extension pages cannot open the database (`InvalidStateError`), while the worker still answers messages. The same reading module therefore also runs in the worker, and the page falls back to it. This fallback is part of the first release, not a later addition.
 
 ### Companion matching
+
+**Changed in milestone 4:** all candidate rules use the match blocks, including those for contents and earlier ownership. `keys` is not needed for matching. Without blocks, titles are prepared from their records, and only if that is not possible is the complete library used.
 
 1. Exact keys of the requested titles are looked up in `keys`.
 2. Wider suggestions come from the title words in `blocks`, kept in memory while the worker lives. Titles alone rule out most of them before any record is read.

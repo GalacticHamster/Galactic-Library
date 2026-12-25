@@ -1,6 +1,6 @@
 # Phase 3B, milestone 3: personal changes
 
-**Status: implemented, waiting for review. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 2 record](phase3b-migration.md).
+**Status: accepted. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 2 record](phase3b-migration.md).
 
 ## 1. Summary
 
@@ -8,7 +8,7 @@
 - An ordinary change takes 5 to 15 ms, with 10,000 and with 100,000 titles. In the released 1.3.0 it takes 2.4 to 5.3 s in Chrome and 0.4 to 1.8 s in Firefox with 10,000 titles.
 - Both backends gave the same library, answer and error for 11,001 random operations.
 - After a move or a restore, ordinary changes work at once. Changes that can regroup editions wait for the lookup keys: 1 to 3 seconds with 10,000 titles, 20 to 27 with 100,000.
-- **Not possible yet:** the real library page cannot show a moved library. That is milestone 4, and with it the time until a change is visible.
+- **Added later:** the real library page shows a moved library since [milestone 4](phase3b-reading.md), which also measured the time until a change is visible.
 
 ## 2. What exists now
 
@@ -17,7 +17,6 @@
 | [personal-changes.js](../../src/background/personal-changes.js) | The operations, written once for both backends of the logical storage interface |
 | [indexeddb-library.js](../../src/background/indexeddb-library.js) | Regrouping of affected editions, lookup keys in small steps |
 | [development-storage.js](../../src/background/development-storage.js) | Sends each operation to the library that is current, and announces saved changes |
-| [library-delta.js](../../src/lib/library-delta.js) | Applies an answer to the library a page shows. No page uses it yet |
 
 Matching and ownership rules are unchanged. The ordinary package does not contain these files.
 
@@ -71,7 +70,7 @@ Keys are built for 100 titles at a time. With 1,000 at a time another change had
 
 **Damaged records.** A change to a damaged record is refused and the record is kept. A damaged neighbour is set aside with its content, and the change is saved. If one book of a selection of confirmed contents is damaged, the whole selection is refused.
 
-**Two limits differ.** The new storage enforces the limits of the complete validation when saving: 1,000 reading orders and 100,000 reminder reviews. The released operations accept 10,000 and 500,000, although such a library would then fail the complete validation.
+**Limits for reading orders and reminder reviews.** In this milestone the new storage enforced the lower limits of the complete validation. [Milestone 4](phase3b-reading.md#4-limits-for-reading-orders-and-reminder-reviews) found the cause of the difference and raised them to the limits of the released save operations.
 
 ## 4. Tests
 
@@ -175,7 +174,6 @@ A restore of 10,000 titles took 2.0 to 2.7 s in Chrome and 1.5 to 1.8 s in Firef
 
 ## 6. Limits
 
-- **The real library page was not used for a moved library,** because it cannot read one yet. Until then the time until a change is visible stays unmeasured. Milestone 4 needs: reading for the pages, and the pages applying `library-delta.js` and the notices.
 - **Power failure was not simulated.** Ending the background and killing the browser were.
 - **Synthetic libraries** with about 1 KB per title, one computer, headless browsers.
 - **Released code cannot be interrupted at the same points,** so interruption was tested for the new storage only.

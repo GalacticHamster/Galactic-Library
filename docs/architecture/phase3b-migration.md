@@ -251,7 +251,7 @@ Chrome reports a fixed 10 GB of free space to extensions without the permission 
 
 ### Waiting for later milestones
 
-- **After a move, the ordinary pages refuse the library** with their message for a newer format, because lists, edits, scans, matching and companion sharing still use the old storage. In the development build only the storage page works. Milestone 3 connected the personal changes in the background; the pages follow in milestone 4, scans and imports in milestone 5.
+- **After a move, the ordinary pages refuse the library** with their message for a newer format, because lists, edits, scans, matching and companion sharing still use the old storage. In the development build only the storage page works. Milestone 3 connected the personal changes in the background; [milestone 4](phase3b-reading.md) connected the pages and matching, scans and imports follow in milestone 5.
 - **Purchases from companions wait** in the companion while the library is in the new storage, and arrive after a return to 1.3.0. This was tested with Humble Library. Fanatical Library was not tested separately.
 - **"Editing, scanning, exporting and sharing keep working when a move fails"** holds because the old storage is untouched. Editing in the real Settings page after a failed move was tested in milestone 3. Scans, export and sharing after a failed move are in the [acceptance register](phase3b-acceptance-register.md).
 - **Deleting the previous copy when an account is removed** needs the account removal of milestone 5.

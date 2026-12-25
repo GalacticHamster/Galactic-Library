@@ -32,6 +32,7 @@ Start with the [project overview](../README.md) and [privacy policy](../PRIVACY.
 - [Phase 3B IndexedDB storage adapter](architecture/phase3b-indexeddb-adapter.md)
 - [Phase 3B migration, recovery, restore and way back](architecture/phase3b-migration.md)
 - [Phase 3B personal changes](architecture/phase3b-personal-changes.md)
+- [Phase 3B reading, search and matching](architecture/phase3b-reading.md)
 - [Phase 3B acceptance register](architecture/phase3b-acceptance-register.md)
 - [Maintenance backlog](development/maintenance-backlog.md)
 - [Provider profiles and sync reliability](architecture/sync-reliability.md)
