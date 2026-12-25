@@ -27,3 +27,19 @@ Accepted defects that do not block a release. Each entry stays open until its co
 - The same file, "PS-1 observed behavior": proves that nothing is lost, which actions do not help, and that one repair from either side recovers.
 - `node scripts/check-purchase-handoff-browser.mjs --pairing-race [--firefox]`: reproduces the collision between the installed extensions and recovers through the visible control. It fails when the collision can no longer be reproduced, so that this entry is reviewed.
 - The normal path is covered separately, by `--native-upgrade`, `--native` and `--automatic`. Those checks let automatic setup finish first and say nothing about PS-1.
+
+## PS-2: a disconnected companion is connected again automatically
+
+**Status:** open, needs a decision. Found while validating Galactic Library 1.3.1. Present in the finalized 1.3.0 and unchanged in 1.3.1.
+
+**Affected extensions.** Galactic Library with Humble Library or Fanatical Library. The behavior is in the shared `purchase-sync.js`.
+
+**Observed behavior.** Disconnecting removes the relationship in both extensions but leaves automatic sharing on. At its next discovery, for example when its background worker starts again, Galactic Library connects the two accounts again if each extension has exactly one saved account. A discovery within a minute of the previous one is skipped, so the connection sometimes stays removed for a while.
+
+**Effect.** No purchases are lost or assigned to another account. Sharing resumes although the person disconnected it.
+
+**How to stop sharing.** Turn off automatic sharing for the store in either extension. That choice is remembered.
+
+**Decision needed.** Either disconnecting also turns automatic sharing off, or the control explains that sharing resumes while automatic sharing is on.
+
+**Test.** The last step of `node scripts/check-purchase-handoff-browser.mjs --automatic` expects no relationship after disconnecting. It fails when Galactic Library discovers the companion before the check reads the state. Review it with the decision.
