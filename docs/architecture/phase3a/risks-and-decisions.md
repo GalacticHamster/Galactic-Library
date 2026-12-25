@@ -4,22 +4,22 @@ Part of the [Phase 3A design package](README.md).
 
 ## 1. Decisions
 
-"Approved" means approved by the project owner on 2026-12-24. An open decision is not treated as approved anywhere. The last column says when it is needed.
+"Approved" means approved by the project owner on 2026-12-24. An open decision is not treated as approved anywhere.
 
 | # | Decision | Recommendation | If decided differently | Status |
 |---|---|---|---|---|
-| D1 | Storage | Native IndexedDB, one record per title, compact rebuildable blocks for list and matching | [Alternatives](alternatives.md) | Approved in principle |
+| D1 | Storage | Native IndexedDB, one record per title, compact rebuildable blocks for list and matching | [Alternatives](alternatives.md) | Approved |
 | D2 | Activation | One marker replaces the old library in one write | A flag in the new database needs a repair for the state in between | Approved. No atomic write across both storage places is assumed; see [interruption points](migration-and-downgrade.md#8-interruption-points-across-both-storage-places) |
 | D3 | Previous library | One compressed copy for 30 days; can be exported or deleted earlier; removed by Clear, account removal, restore and preparation for an older version | Longer: more recovery time, but personal data and space for longer | Approved as default. Never a second authority; too little space is handled |
-| D4 | Way back | Prepare for 1.3.0 without loss, always from the current library; no new library information that format 14 cannot hold in this release | New information in the same release needs a list of losses and a second conversion | **Open.** Converting the current library is required. The rest is needed before milestone 2 |
+| D4 | Way back | Prepare for 1.3.0 without loss, always from the current library; no new library information that format 14 cannot hold in this release | New information in the same release needs a list of losses and a second conversion | Approved. The current library is converted, including every change after the move. Nothing that format 14 cannot hold becomes authoritative in this release |
 | D5 | Backup format | Unchanged file format, written in pieces; new archive format as a later milestone | Combined: two new formats and one more way back in one release | Approved |
-| D6 | When migration fails | Everything keeps working on the old storage; its code stays for one feature release | Read-only: less code, but editing depends on a successful migration | **Open.** Needed before milestone 2 |
-| D7 | Large imports | Additions become visible in steps, retirement of titles only at the end | All at once: readers wait for the whole import | **Open.** Needed before milestone 5 |
-| D8 | Order in Firefox | Identifier order, as in Chrome | Keep insertion order: an additional number per title and two rules | **Open.** The inactive adapter uses identifier order. Changing it is easy until milestone 2 writes real libraries |
-| D9 | Performance targets | As listed in [Performance](performance.md#2-targets) | | Preliminary targets for single records approved. The other targets are **open** and needed before milestone 6 |
-| D10 | Version | Galactic Library **1.4.0**; no change in Humble Library or Fanatical Library | 2.0.0 suggests a break that users should not notice | **Open.** Needed before milestone 6 |
+| D6 | When migration fails | Everything keeps working on the old storage, including edits, scans and companion sharing; its code stays for at least one feature release | Read-only: less code, but editing depends on a successful migration | Approved. The old code is removed only with evidence that migration and recovery are reliable, not because a date has passed |
+| D7 | Large imports | Additions become visible in steps, retirement of titles only at the end | All at once: readers wait for the whole import | Approved in direction. An incomplete scan must never retire titles early, weaken ownership or be reported as complete. It must stay resumable and consistent. Implemented in milestone 5 |
+| D8 | Order in Firefox | Identifier order, as in Chrome | Keep insertion order: an additional number per title and two rules | Approved. Equally ranked results may appear in a different order. Unintended changes to edition membership, ownership, matching decisions or chosen display titles are not acceptable |
+| D9 | Performance targets | As listed in [Performance](performance.md#2-targets) | | The preliminary targets for single records and the existing performance requirements stay. The remaining targets are finalized with evidence from the implementation |
+| D10 | Version | Galactic Library **1.4.0**; no change in Humble Library or Fanatical Library | 2.0.0 suggests a break that users should not notice | Approved |
 | D11 | Order of work | Adapter, then migration with recovery and way back, then the other milestones | Personal changes first: earlier results, later proof of the way back | Approved |
-| D12 | Restore speed | ~~Up to twice the time of 1.2.0~~ | | **Not approved.** Restore must not be slower than in 1.2.0. It is optimized and measured first; a specific exception is requested only with that result |
+| D12 | Restore speed | ~~Up to twice the time of 1.2.0~~ | | **Not approved.** Restore must not be slower than in 1.2.0. There is no general exception. A specific one is requested with the [measurements of milestone 2](../phase3b-migration.md#6-restore-compared-with-released-versions) and is **open** |
 
 ## 2. Risks
 
@@ -31,7 +31,8 @@ Part of the [Phase 3A design package](README.md).
 | Comparing titles stays slow for large requests | Matching targets at 100,000 titles missed | Separate work item in milestone 4. A new worker is already much faster; small libraries with a running worker are not | Medium |
 | Many titles are connected through one common title | A title edit takes long | Limit of the affected set; above it, calculation in the background with a visible note | Low |
 | Browser removes the database | Library missing | `unlimitedStorage`, no silent empty library, previous copy in the old location, backups | Low |
-| Space is short | Migration not possible | Check before, old storage keeps working | Users with a full disk stay on the slow path |
+| Space is short | Migration not possible | Check before, old storage keeps working. Chrome does not tell extensions the real limit, so a refused write is handled as well | Users with a full disk stay on the slow path |
+| Power fails directly after the library was switched | The marker may be lost, because Chrome writes extension storage to disk with a delay | The library found then is complete, the other one is offered in Settings | A preparation for an older version relies on the backup that it requires |
 | Worker stops during long work | Unfinished import or migration | Resumable steps | Low |
 | Old page blocks an upgrade of the database | Waiting | Connections close on request; clear message | Low |
 | Two storage implementations at the same time | More code and tests | One contract; removal one feature release later | Accepted for a limited time |
@@ -41,10 +42,10 @@ Part of the [Phase 3A design package](README.md).
 
 | Question | How and when it is answered |
 |---|---|
-| Is the database protected from automatic removal? | Answered in milestone 1. Chrome documents the protection for `unlimitedStorage`. Firefox needs a call to `navigator.storage.persist()`, which it grants without a question. Milestone 2 adds this call |
-| How much free space does a migration need? | Milestone 2, measured with full storage |
-| Are earlier batches safely stored when a later strict transaction completes, after a power loss? | Assumed from the documented behavior of both engines. Verification before activation reads through the database and does not prove it. Milestone 2 makes the last batch of every store strict, and a missing generation is detected at start |
-| How well does a real library compress? | The synthetic library repeats itself and compresses unusually well. Milestone 2 uses varied text |
+| Is the database protected from automatic removal? | Answered in milestone 1. Chrome documents the protection for `unlimitedStorage`. Firefox needs a call to `navigator.storage.persist()`, which it grants without a question. Milestone 2 makes this call. A refusal stops nothing |
+| How much free space does a migration need? | Answered in milestone 2: [about four times the size of the library](../phase3b-migration.md#7-space-and-memory) |
+| Are earlier batches safely stored when a later strict transaction completes, after a power loss? | Assumed from the documented behavior of both engines. The question no longer matters: milestone 2 writes **every** batch with strict durability, because this costs nothing measurable with larger batches |
+| How well does a real library compress? | The synthetic library repeats itself and compresses unusually well. Not answered in milestone 2, because it needs a real library. Too little space for the copy is handled either way |
 | Which candidate rule covers contents coverage and earlier ownership? | Milestone 4, before the index path is used for them |
 | How large are real title records? | The benchmark uses about 1 KB. A read-only size report in the development build could tell without exporting content |
 

@@ -34,7 +34,7 @@ Each complete library is a *generation*: a database named `galactic-library-<id>
 | `items` | `recordRef` | `id` (unique), account | Provider titles with entitlements, original evidence, provenance |
 | `userData` | `[kind, subject]` | subject | Reading states and orders, reminders, aliases, ownership reviews and proposals, contents reviews, matching decisions, edition separations, metadata reviews |
 | `history` | `[kind, id]` | subject | Provider history, metadata history |
-| `editions` | edition ID | member (one entry per title) | Edition groups and chosen display titles |
+| `editions` | edition ID | member (one entry per title) | Edition groups and chosen display titles. An edition that only repeats its single title is not stored but implied |
 | `feeds` | client, item | client | Companion reminders |
 | `work` | `[kind, id]` | | Scan leases, provider checks, uploads, staged scans, Kindle refresh, metadata jobs |
 | `quarantine` | store, key | | Records that could not be read or validated, exactly as found |

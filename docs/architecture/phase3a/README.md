@@ -1,6 +1,6 @@
 # Phase 3A: storage architecture and migration design
 
-**Status: approved in principle, with refinements of 2026-12-24. Several decisions are still open.** The storage adapter exists but is not used by the extension; see the [milestone 1 record](../phase3b-indexeddb-adapter.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
+**Status: approved.** The storage adapter and the migration exist but are not used by the released extension; see the records of [milestone 1](../phase3b-indexeddb-adapter.md) and [milestone 2](../phase3b-migration.md). One decision is open: the duration of a restore (D12). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
 
 ## Executive decision brief
 
@@ -21,9 +21,9 @@
 **What the new storage does not solve by itself**
 
 - **Matching many titles at once.** 500 titles against a library of 100,000 still take about a minute, instead of two and a half. In small libraries matching is about as fast as today, in Firefox sometimes slightly slower. The cause is title comparison, which needs its own work in milestone 4.
-- **Restoring a backup** writes many records instead of one value. It must still not become slower than in 1.2.0, which needs its own optimization and measurement in milestone 2.
+- **Restoring a backup** writes many records instead of one value. After optimization it is still slower than in 1.2.0. The [milestone 2 record](../phase3b-migration.md#6-restore-compared-with-released-versions) has the numbers and the requested exception.
 
-**Decisions.** The switch with one marker (D2), 30 days for the previous copy (D3), the unchanged backup format (D5) and the order of work (D11) are approved. A slower restore (D12) is not. D4, D6, D7, D8, D10 and parts of D9 are open. The complete table is in [Risks and decisions](risks-and-decisions.md#1-decisions).
+**Decisions.** All decisions except D12 are approved, some with conditions. The complete table is in [Risks and decisions](risks-and-decisions.md#1-decisions).
 
 ## Contents
 

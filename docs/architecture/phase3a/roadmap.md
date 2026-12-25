@@ -18,7 +18,7 @@ The order follows decision D11: the way back is proven before most of the other 
 - Every historical test library, split and reassembled, is identical.
 - No production code path uses the new backend.
 
-**Status: implemented, waiting for review.** Contracts, results and limits are in the [milestone 1 record](../phase3b-indexeddb-adapter.md).
+**Status: accepted.** Contracts, results and limits are in the [milestone 1 record](../phase3b-indexeddb-adapter.md).
 
 ## Milestone 2: migration, restore, clear and way back
 
@@ -33,6 +33,8 @@ The order follows decision D11: the way back is proven before most of the other 
 - Restoring a backup is not slower than in 1.2.0 (D12), measured with the finished path.
 - Firefox is asked to protect the database from automatic removal before the old copy is given up. A refusal does not stop the library from working and is shown in the diagnostics.
 - Every interruption point in [Migration](migration-and-downgrade.md#8-interruption-points-across-both-storage-places) is a test.
+
+**Status: implemented, waiting for review.** One criterion is not met: restore is slower than in 1.2.0. The [milestone 2 record](../phase3b-migration.md) contains the results and the request for a specific exception.
 
 ## Milestone 3: personal changes
 
@@ -69,7 +71,7 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 
 ## Milestone 6: activation
 
-**Content.** Automatic migration, progress and failure messages, support report, settings for the previous copy. All parts are used together for the first time.
+**Content.** Automatic migration in the released extension, the messages and actions of milestone 2 in the real Settings page, support report, the call that deletes the previous copy when an account is removed. All parts are used together for the first time.
 
 **Accepted when**
 
@@ -83,6 +85,6 @@ Coordinated candidate, complete release checks, manual acceptance with the real 
 
 ## After the release
 
-- Remove the single-value storage, the overlay and certificates one feature release later.
+- Remove the single-value storage, the overlay and certificates after at least one feature release, and only with evidence that migration and recovery are reliable (D6).
 - Backup in a new archive format, if approved, as its own milestone.
 - [PS-1](../../development/maintenance-backlog.md) stays a separate maintenance item of all three extensions.

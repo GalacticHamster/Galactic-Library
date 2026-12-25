@@ -51,7 +51,7 @@ Each target applies to both browsers. The prototype column gives the range over 
 | 1,000 new titles | not measured | 1.1–2.2 s / 1.9–4.0 s | 2 s / 4 s | 3 s / 6 s |
 | Longest single transaction | whole library | 1 to 4 s for 1,000 titles | 0.4 s | 0.8 s |
 | Export a backup | 1.4 s / 18 s | 0.2–0.5 s / 2.4–6.1 s | 1 s / 8 s | 2 s / 12 s |
-| Restore a backup | 2.4 s / 29 s | not built | 2.0 s / 22 s, the time of 1.2.0 | to be set with the finished path |
+| Restore a backup | 2.4 s / 29 s | see [milestone 2](../phase3b-migration.md#6-restore-compared-with-released-versions) | 2.0 s / 22 s, the time of 1.2.0. **Not met; exception requested** | open |
 
 **The matching targets at 100,000 titles, and those for 500 titles at any size, are not reached by the new storage alone.** See section 3.
 
@@ -113,7 +113,7 @@ Changing one title rewrites its block, which took 10 to 20 ms at every size. Blo
 - **Target for memory:** at most three times the library's JSON size while the old value is being read, and below 100 MB of additional memory afterwards. The prototype reached 767 MB at 100,000 titles, but it held a second copy only for the test. Reading the old single value cannot be avoided once.
 - **Space:** about 2 to 4 times the JSON size during migration. The compressed previous copy was 11 MB for a 93 MB library. Synthetic titles compress unusually well. **Assumed** for real libraries: a quarter to a third of the size.
 
-**Restore must not become slower than in 1.2.0** (2.0 s for 10,000 titles, 22 s for 100,000). An allowance of twice that time was proposed and not approved. One large write is replaced by many records, so this needs work in milestone 2: building lookup keys after activation, larger write groups without strict durability until the last step, and validating while the file is read. The [milestone 1 record](../phase3b-indexeddb-adapter.md#5-performance) shows the starting point.
+**Restore must not become slower than in 1.2.0** (2.0 s for 10,000 titles, 22 s for 100,000). An allowance of twice that time was proposed and not approved. One large write is replaced by many records. The [milestone 2 record](../phase3b-migration.md#5-writing-many-records) describes what was optimized and what remains.
 
 ## 6. Method
 
