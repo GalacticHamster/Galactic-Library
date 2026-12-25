@@ -1,5 +1,9 @@
 # Committed database validation certificate
 
+> Version 1.3.1 accepts more reading orders and reminder reviews than 1.3.0, and changes nothing else about a
+> validated library. A certificate from 1.3.0 therefore still proves the same result, and the validation version
+> stays the same.
+
 The worker may skip repeated full validation on a cold read only when the exact
 authoritative value has a matching protected session receipt. This is a
 cross-generation validation proof, not a cache of the library or matching output.

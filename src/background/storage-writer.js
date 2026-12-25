@@ -55,8 +55,8 @@ import { validateTitleAliases } from '../lib/title-aliases.js';
 import { keyObservationSummary, mergePurchaseOrigins, validatePurchaseOrigins, MAX_PURCHASE_ORIGINS, PurchaseOriginLimitError } from '../lib/purchase-origins.js';
 import { validateOwnershipReview, purchaseEvidence, purchaseCandidates } from '../lib/ownership-review.js';
 import { FEED_UPLOAD_KEY, validateEntitlementEntry } from '../lib/companion-entitlements.js';
-import { validateReadingState, validateReadingOrder, READING_MEDIA } from '../lib/reading.js';
-import { fanaticalKeyOrigins, libraryReminders } from '../lib/reminders.js';
+import { validateReadingState, validateReadingOrder, READING_MEDIA, READING_ORDER_LIMITS } from '../lib/reading.js';
+import { fanaticalKeyOrigins, libraryReminders, MAX_REMINDER_REVIEWS } from '../lib/reminders.js';
 import { date } from '../lib/validation.js';
 import { validateSyncHealth, snapshotDifferences, SYNC_FAILURE_CODES, providerScanDisplay } from '../lib/sync-health.js';
 import { PROVIDER_CHECKS_KEY, providerCheckDigest, validProviderChecks, providerCheckPatch, providerCheckBaseline, applyProviderChecks } from '../lib/provider-scan-checks.js';
@@ -3116,7 +3116,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
       if (!['dismissed', 'snoozed'].includes(action)) throw new Error('Invalid reminder action.');
       const deadline = date(until); if (action === 'snoozed' && (!deadline || Date.parse(deadline) <= Date.now() || Date.parse(deadline) > Date.now() + 366 * 86400000)) throw new Error('Snooze must end within the next year.');
       database.reminderReviews[ref] = { action, basis, until: action === 'snoozed' ? deadline : null, updatedAt: new Date().toISOString() };
-      if (Object.keys(database.reminderReviews).length > 500000) throw new Error('Too many reminder reviews.');
+      if (Object.keys(database.reminderReviews).length > MAX_REMINDER_REVIEWS) throw new Error('Too many reminder reviews.');
     }
     const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
     return compactDatabaseResult(saved, { reminderReviews: { [ref]: saved.reminderReviews[ref] ?? null } });
@@ -3162,7 +3162,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const active = new Set(Object.values(database.providerItems).filter(item => READING_MEDIA.includes(item.mediaType)).map(item => item.recordRef));
     if (order.recordRefs.some(itemRef => !active.has(itemRef) && !previous?.recordRefs.includes(itemRef))) throw new Error('New order entries must be current books or audiobooks.');
     const orderRef = ref ?? crypto.randomUUID(); database.readingOrders[orderRef] = order;
-    if (Object.keys(database.readingOrders).length > 10000) throw new Error('Too many reading orders.');
+    if (Object.keys(database.readingOrders).length > READING_ORDER_LIMITS.orders) throw new Error('Too many reading orders.');
     const saved = await persistDatabase(database, null, {}, null, { skipFullValidation: true });
     return activeResponseMode === 'delta' ? { format: MUTATION_DELTA_FORMAT, delta: { readingOrders: { [orderRef]: saved.readingOrders[orderRef] } }, orderRef } : { database: saved, orderRef };
   }

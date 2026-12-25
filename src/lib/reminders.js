@@ -2,10 +2,12 @@ import '../../shared/purchase-snapshot.js';
 import {object,text,date} from './validation.js';
 import {effectiveOwnershipRecord} from './ownership.js';
 
+// The same number applies when a review is saved and when the library is opened.
+export const MAX_REMINDER_REVIEWS=500000;
 export const REMINDER_KINDS=['activation','key-expiry','key-unavailable','access-expiry','temporary-access'];
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 export function validateReminderReviews(value={}){
-  object(value,'Reminder reviews');if(Object.keys(value).length>100000)throw new Error('Too many reminder reviews.');
+  object(value,'Reminder reviews');if(Object.keys(value).length>MAX_REMINDER_REVIEWS)throw new Error('Too many reminder reviews.');
   return Object.fromEntries(Object.entries(value).map(([id,entry])=>{
     const [ref,kind,...extra]=id.split(':');if(!uuid.test(ref)||!REMINDER_KINDS.includes(kind)||extra.length)throw new Error('Invalid reminder reference.');
     object(entry,'Reminder review');if(!['dismissed','snoozed'].includes(entry.action))throw new Error('Invalid reminder action.');

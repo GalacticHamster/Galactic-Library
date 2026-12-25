@@ -2,6 +2,8 @@ import {object,text,date} from './validation.js';
 import {effectiveOwnershipRecord} from './ownership.js';
 
 export const READING_MEDIA=['book','audiobook'];
+// What saving a reading order permits: 10,000 orders of up to 500 titles. A library may never hold more than it can open.
+export const READING_ORDER_LIMITS={orders:10000,entries:5000000};
 const uuid=/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu;
 export function validateReadingState(entry){
   object(entry,'Reading state');if(!uuid.test(entry.revisionRef)||!['unread','reading','completed'].includes(entry.status)||!['unknown','accessible','unavailable'].includes(entry.access)||typeof entry.downloaded!=='boolean')throw new Error('Invalid reading state.');
@@ -20,9 +22,9 @@ export function validateReadingOrder(entry){
   return {title,revisionRef:entry.revisionRef,recordRefs:[...entry.recordRefs],updatedAt};
 }
 export function validateReadingOrders(value={}){
-  object(value,'Reading orders');if(Object.keys(value).length>1000)throw new Error('Too many reading orders.');
+  object(value,'Reading orders');if(Object.keys(value).length>READING_ORDER_LIMITS.orders)throw new Error('Too many reading orders.');
   const result=Object.fromEntries(Object.entries(value).map(([ref,entry])=>{if(!uuid.test(ref))throw new Error('Invalid reading order reference.');return [ref,validateReadingOrder(entry)];}));
-  if(Object.values(result).reduce((sum,entry)=>sum+entry.recordRefs.length,0)>100000)throw new Error('Reading orders contain too many entries.');return result;
+  if(Object.values(result).reduce((sum,entry)=>sum+entry.recordRefs.length,0)>READING_ORDER_LIMITS.entries)throw new Error('Reading orders contain too many entries.');return result;
 }
 export function readingEvidence(item,database){
   const saved=database.readingStates?.[item.recordRef],effective=effectiveOwnershipRecord(item,database);
