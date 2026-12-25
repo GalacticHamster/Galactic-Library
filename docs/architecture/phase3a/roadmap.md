@@ -30,11 +30,11 @@ The order follows decision D11: the way back is proven before most of the other 
 - Libraries written by released 1.0.7, 1.1.0, 1.2.0 and 1.3.0 packages are moved without a difference.
 - Released 1.3.0 packages open, edit, scan, export and share a returned library, and a second update keeps those changes.
 - Space use and memory stay within the targets.
-- Restoring a backup is not slower than in 1.2.0 (D12), measured with the finished path.
+- Restoring a backup stays within the approved exception (D12), measured with the finished path.
 - Firefox is asked to protect the database from automatic removal before the old copy is given up. A refusal does not stop the library from working and is shown in the diagnostics.
 - Every interruption point in [Migration](migration-and-downgrade.md#8-interruption-points-across-both-storage-places) is a test.
 
-**Status: implemented, waiting for review.** One criterion is not met: restore is slower than in 1.2.0. The [milestone 2 record](../phase3b-migration.md) contains the results and the request for a specific exception.
+**Status: accepted.** Restore is slower than in 1.2.0, within a specific exception that was approved with the review. Results are in the [milestone 2 record](../phase3b-migration.md).
 
 ## Milestone 3: personal changes
 
@@ -47,9 +47,11 @@ The order follows decision D11: the way back is proven before most of the other 
 - A reading change writes two records, independent of library size.
 - The edit targets in [Performance](performance.md) are met.
 
+**Status: implemented, waiting for review.** See the [milestone 3 record](../phase3b-personal-changes.md). The time until the change is visible in the real page needs milestone 4.
+
 ## Milestone 4: reading
 
-**Content.** Library list from blocks, direct reading with a fallback through the worker, change notices, companion matching from indexes. A separate work item prepares titles once for the "possible match" comparison, because storage alone does not reach the [matching targets](performance.md#3-companion-matching).
+**Content.** The real pages apply the change notices and answers of milestone 3. Library list from blocks, direct reading with a fallback through the worker, change notices, companion matching from indexes. A separate work item prepares titles once for the "possible match" comparison, because storage alone does not reach the [matching targets](performance.md#3-companion-matching).
 
 **Accepted when**
 
@@ -81,7 +83,7 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 
 ## Milestone 7: release
 
-Coordinated candidate, complete release checks, manual acceptance with the real library by its owner, finalization. No new functions.
+Every entry of the [acceptance register](../phase3b-acceptance-register.md) is closed with evidence. Coordinated candidate, complete release checks, manual acceptance with the real library by its owner, finalization. No new functions.
 
 ## After the release
 

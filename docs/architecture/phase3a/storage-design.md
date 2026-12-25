@@ -43,7 +43,7 @@ Each complete library is a *generation*: a database named `galactic-library-<id>
 
 | Store | Key | Purpose |
 |---|---|---|
-| `keys` | `recordRef` | Exact lookup keys: title, base title, presentation title, ISBN, ASIN, Steam ID, work ID, alias. One index entry per key |
+| `keys` | `recordRef` | Exact lookup keys: title, base title, presentation title, ISBN, ASIN, Steam ID, work ID, alias. One index entry per key. Built after activation; the position reached is a row in `work`, and `meta` records completion. Until then nothing reads these keys |
 | `blocks` | number | 500 titles each: the compact columns the library list needs, plus wider title words for "possible match" suggestions |
 | `derivedState` | store | Matching policy version and revision that the store was built from |
 

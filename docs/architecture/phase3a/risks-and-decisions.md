@@ -19,7 +19,7 @@ Part of the [Phase 3A design package](README.md).
 | D9 | Performance targets | As listed in [Performance](performance.md#2-targets) | | The preliminary targets for single records and the existing performance requirements stay. The remaining targets are finalized with evidence from the implementation |
 | D10 | Version | Galactic Library **1.4.0**; no change in Humble Library or Fanatical Library | 2.0.0 suggests a break that users should not notice | Approved |
 | D11 | Order of work | Adapter, then migration with recovery and way back, then the other milestones | Personal changes first: earlier results, later proof of the way back | Approved |
-| D12 | Restore speed | ~~Up to twice the time of 1.2.0~~ | | **Not approved.** Restore must not be slower than in 1.2.0. There is no general exception. A specific one is requested with the [measurements of milestone 2](../phase3b-migration.md#6-restore-compared-with-released-versions) and is **open** |
+| D12 | Restore speed | A complete backup restore may take longer than in 1.2.0, up to a fixed ceiling | Packed records or another storage form only for restore: **not to be introduced** | **Approved as an exception for complete backup restore only:** up to 1.7 times the released 1.2.0 in Chrome, 4.5 times in Firefox. The [conditions](../phase3b-migration.md#approved-exception) apply |
 
 ## 2. Risks
 

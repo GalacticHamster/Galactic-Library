@@ -1,13 +1,13 @@
 # Phase 3B, milestone 2: migration, recovery, restore and way back
 
-**Status: implemented, waiting for review. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Migration, recovery and downgrade](phase3a/migration-and-downgrade.md), the previous step in the [milestone 1 record](phase3b-indexeddb-adapter.md).
+**Status: accepted. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Migration, recovery and downgrade](phase3a/migration-and-downgrade.md), the previous step in the [milestone 1 record](phase3b-indexeddb-adapter.md).
 
 ## 1. Summary
 
 - A library moves to the new storage by itself, completely, and can return to 1.3.0 with every later change. Both ways were tested with the released packages.
 - At every interruption point, one complete library is current afterwards, and the interrupted operation can be repeated.
 - Cleared or replaced data does not come back by itself.
-- **Not met:** in most measurements a restore is slower than in 1.2.0. Section 6 has the numbers and the requested exception.
+- In most measurements a restore is slower than in 1.2.0. An exception for this was approved with the review. Section 6 has the numbers and the conditions.
 
 ## 2. What exists now
 
@@ -182,13 +182,30 @@ Complete path, from the file's text to the confirmed library: transfer, reading,
 
 An earlier series of three runs on a busy computer gave higher values with the same order: 2.9, 4.3 and 3.8 s in Chrome, 2.0, 1.5 and 4.7 s in Firefox, over an existing library.
 
-The lookup keys follow in the background: 0.8–3.2 s at 10,000 titles and 17–37 s at 100,000. During that time changes to titles wait.
+The lookup keys follow in the background: 0.8–3.2 s at 10,000 titles and 17–37 s at 100,000. Only changes that can regroup editions wait for them. Since milestone 3 they are built in small steps, so that other changes are not held up.
 
-### Requested exception
+### Approved exception
 
-> A complete restore may take up to 1.7 times as long as in 1.2.0 in Chrome and up to 4.5 times as long in Firefox, comparing medians on the same computer. The request covers restore only.
+> A complete backup restore may take up to 1.7 times as long as in the released 1.2.0 in Chrome, and up to 4.5 times as long in Firefox.
 
-The highest measured ratios are 1.6 in Chrome and 4.0 in Firefox. The rest is room for variation between runs.
+Approved on 2026-12-24, with these conditions:
+
+- It covers **complete backup restore only**. All other performance requirements stay unchanged.
+- The numbers are ceilings for acceptance, not goals.
+- Medians are compared, with equivalent libraries in comparable environments.
+- No packed records and no other temporary storage form are introduced to make a restore faster.
+- Three times are reported separately: until the library is **active**, until **ordinary changes** work, and until the **lookup keys** are complete. The exception must not hide further waiting. The [milestone 3 record](phase3b-personal-changes.md#after-a-move-or-a-restore) has these times.
+
+**The highest ratios are 1.6 in Chrome and 4.0 in Firefox.** They follow from the medians in milliseconds, not from the rounded seconds in the tables:
+
+| 10,000 titles, median of five | 1.2.0 | New | Ratio |
+|---|---:|---:|---:|
+| Chrome, over an existing library | 2,139 ms | 2,542 ms | 1.19 |
+| Chrome, into an empty library | 1,542 ms | 2,402 ms | **1.56** |
+| Firefox, over an existing library | 741 ms | 2,987 ms | **4.03** |
+| Firefox, into an empty library | 824 ms | 1,872 ms | 2.27 |
+
+The rounded values 3.0 s and 0.7 s would give 4.3. That is a rounding error of the table, not a different result. The rest up to the ceilings is room for variation between runs.
 
 - **What it means at 10,000 titles:** 0.4 to 0.9 s more in Chrome, 1 to 2.3 s more in Firefox.
 - **What it means at 100,000 titles:** between 3 s less and 8 s more in Chrome, about 27 s more in Firefox.
@@ -234,8 +251,8 @@ Chrome reports a fixed 10 GB of free space to extensions without the permission 
 
 ### Waiting for later milestones
 
-- **After a move, the ordinary pages refuse the library** with their message for a newer format, because lists, edits, scans, matching and companion sharing still use the old storage. In the development build only the storage page works. Milestones 3 to 5 connect the rest.
+- **After a move, the ordinary pages refuse the library** with their message for a newer format, because lists, edits, scans, matching and companion sharing still use the old storage. In the development build only the storage page works. Milestone 3 connected the personal changes in the background; the pages follow in milestone 4, scans and imports in milestone 5.
 - **Purchases from companions wait** in the companion while the library is in the new storage, and arrive after a return to 1.3.0. This was tested with Humble Library. Fanatical Library was not tested separately.
-- **"Editing, scanning, exporting and sharing keep working when a move fails"** holds because the old storage is untouched. The return test covers these operations in the released 1.3.0, not after a failed move in particular.
+- **"Editing, scanning, exporting and sharing keep working when a move fails"** holds because the old storage is untouched. Editing in the real Settings page after a failed move was tested in milestone 3. Scans, export and sharing after a failed move are in the [acceptance register](phase3b-acceptance-register.md).
 - **Deleting the previous copy when an account is removed** needs the account removal of milestone 5.
 - **Messages and actions** exist on the development page only. The real Settings page follows in milestone 6.
