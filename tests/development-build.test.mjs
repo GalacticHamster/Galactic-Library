@@ -2,9 +2,9 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { DEVELOPMENT_MODULES, developmentFiles } from '../scripts/package-development.mjs';
+import { DEVELOPMENT_MODULES, PERSONAL_OPERATIONS, developmentFiles } from '../scripts/package-development.mjs';
 import { createRelease } from '../scripts/release.mjs';
-import { describeKept, describeProgress, describeProtection, describeState } from '../src/lib/library-status.js';
+import { describeIndexing, describeKept, describeProgress, describeProtection, describeState } from '../src/lib/library-status.js';
 
 for (const target of ['chrome', 'firefox']) test(`the ordinary ${target} package neither contains nor names the new storage`, async () => {
   const { files } = await createRelease(undefined, undefined, target), names = DEVELOPMENT_MODULES.map(path => path.split('/').at(-1));
@@ -17,7 +17,7 @@ test('the development build is marked and does not take the identity of the rele
     if (firefox) assert.notEqual(manifest.browser_specific_settings.gecko.id, JSON.parse(released.get('manifest.json')).browser_specific_settings.gecko.id);
     // Everything that is not part of the new storage stays as released.
     for (const [path, bytes] of released) if (!['manifest.json', 'src/background/service-worker.js'].includes(path)) assert.equal(files.get(path).equals(bytes), true, path);
-    assert.equal(files.get('src/background/service-worker.js').toString('utf8').startsWith(released.get('src/background/service-worker.js').toString('utf8')), true);
+    assert.equal(files.get('src/background/service-worker.js').toString('utf8').startsWith(released.get('src/background/service-worker.js').toString('utf8').replace(PERSONAL_OPERATIONS, 'createStorageMessageHandler(routePersonalChanges(storageWriter), chrome.runtime)')), true);
   }
 });
 
@@ -39,4 +39,9 @@ test('progress, kept data and a refused protection are described calmly', () => 
   assert.equal(describeProgress(null), null); assert.deepEqual(describeProgress({ phase: 'copying', done: 250, total: 1000 }), { text: 'Copying your library (25%)', share: 0.25 }); assert.equal(describeProgress({ phase: 'activating', done: null, total: null }).share, null);
   const kept = describeKept({ previous, leftovers: [{ generation: 'x', items: 1, activatedAt: previous.savedAt, until: previous.until }] }); assert.equal(kept.length, 2); assert.match(kept[0].text, /Later changes are not in it/); assert.match(kept[1].text, /1 title\. .*is not used.*deleted on/);
   assert.equal(describeProtection({ protected: true, status: 'active' }), ''); assert.match(describeProtection({ protected: false, status: 'active' }), /Save a backup/);
+});
+test('unfinished indexing says what works now and what waits', () => {
+  const lookup = { ready: false, done: 250, total: 1000, waiting: 0 }; assert.equal(describeIndexing({ status: 'active', lookup: { ...lookup, ready: true } }), ''); assert.equal(describeIndexing({ status: 'old', lookup }), ''); assert.equal(describeIndexing({ status: 'active' }), '');
+  assert.match(describeIndexing({ status: 'active', lookup }), /\(25%\)\. You can use and edit your library\./); assert.match(describeIndexing({ status: 'active', lookup: { ...lookup, waiting: 1 } }), /^Your change is waiting and is saved as soon as/);
+  assert.doesNotMatch(describeIndexing({ status: 'active', lookup }), /indexeddb|database|lookup|key|transaction|worker/iu);
 });

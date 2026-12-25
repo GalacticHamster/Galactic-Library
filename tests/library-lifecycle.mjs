@@ -9,7 +9,7 @@ import { accumulatedLibraries } from './storage-libraries.mjs';
 import { currentLibrary } from './downgrade-fixture.mjs';
 
 const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox'), name = firefox ? 'Firefox' : 'Chrome';
-export const NEW_MODULES = ['src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/lib/library-copy.js'];
+export const NEW_MODULES = ['src/background/library-lifecycle.js', 'src/background/personal-changes.js', 'src/background/library-repair.js', 'src/lib/library-copy.js'];
 /** The stored state of released versions as it was, including unfinished work. */
 export async function storedStates() {
   const read = version => JSON.parse(readFileSync(new URL(`./fixtures/upgrade/gl-${version}-accumulated.json`, import.meta.url), 'utf8')).stored;

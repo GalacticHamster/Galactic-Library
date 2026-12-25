@@ -46,5 +46,11 @@ export function describeKept(state) {
   for (const other of state.leftovers ?? []) kept.push({ kind: 'leftover', generation: other.generation, title: `Library used since ${day(other.activatedAt)}`, text: `${titles(other.items)}. This library is not used at the moment.${other.until ? ` It is deleted on ${day(other.until)}.` : ''}` });
   return kept;
 }
+/** While titles are being indexed after a move or restore: what works now, and what waits. Empty when finished. */
+export function describeIndexing({ status, lookup } = {}) {
+  if (status !== 'active' || !lookup || lookup.ready) return '';
+  const share = lookup.total ? ` (${Math.min(99, Math.floor(100 * lookup.done / lookup.total))}%)` : '';
+  return `${lookup.waiting ? 'Your change is waiting and is saved as soon as your titles are compared' : 'Your titles are still being compared with each other'}${share}. You can use and edit your library. Only joining or separating editions takes effect when this has finished.`;
+}
 /** A storage refusal of the browser is worth one calm sentence, not a warning. */
 export const describeProtection = state => (state.protected === false && state.status === 'active' ? 'Your browser may remove website and extension data when the computer is very low on space. Save a backup from time to time.' : '');

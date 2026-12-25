@@ -26,6 +26,8 @@ export { deleteLibraryDatabase, libraryDatabaseName, storageError, writeLibraryG
 
 const clone = value => (value === undefined ? null : structuredClone(value));
 const LOGICAL = Object.freeze({ accounts: 'accounts', providerItems: 'items', userData: 'userData', canonical: 'editions', history: 'history' });
+/** Not an error for the caller: the change is repeated when the keys are complete. */
+class LookupKeysMissing extends StorageInterfaceError { constructor() { super('storage-conflict', 'Your library is still being indexed. Try this change again in a moment.', { retryable: true }); } }
 const validation = message => fail('storage-validation', message);
 function userKey(key) {
   if (typeof key === 'string') { const at = key.indexOf(':'); key = at > 0 ? { kind: key.slice(0, at), ref: key.slice(at + 1) } : null; }
@@ -33,6 +35,11 @@ function userKey(key) {
   return { kind: key.kind, ref: key.ref };
 }
 const addressOf = (store, key) => `${store}\u0000${JSON.stringify(key)}`;
+/** These decisions keep two titles apart (editionBarriers in relationships.js). */
+const APART = new Set(['different', 'same', 'same-work']);
+const without = (value, ...names) => Object.fromEntries(Object.entries(value).filter(([name]) => !names.includes(name)));
+/** Everything about a title except what never decides which edition it belongs to. */
+const groupingView = item => ({ ...without(item, 'observedAt', 'updatedAt'), metadata: without(item.metadata ?? {}, 'purchaseOrigins') });
 const byId = (a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0);
 const sorted = entries => Object.fromEntries([...entries].sort(byId));
 
@@ -112,8 +119,34 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   }
   const editionById = async id => { const key = physicalKey('canonical', id), row = await read(['editions', 'items'], async tx => await answer(tx.objectStore('editions').get(key)) ?? await impliedEdition(tx, key) ?? undefined); return direct('editions', row); };
 
+  /**
+   * True when a change cannot move any title to another edition: titles of different editions are kept
+   * apart, a preferred title is chosen, or details of a title change that grouping does not use. The
+   * titles of the editions concerned then form the same editions again, whatever else is in the library,
+   * so the search for similar titles, and the lookup keys it needs, can be left out. Any doubt means false.
+   */
+  const staysInPlace = pending => (pending.accounts.size || pending.history.size ? Promise.resolve(false) : read(['meta', 'items', 'editions', 'userData'], async tx => {
+    const at = store => tx.objectStore(store);
+    if (await answer(at('meta').getKey('editionsLost')) !== undefined) return false;
+    for (const { kind, ref, row } of pending.userData.values()) {
+      if (kind === 'editionSeparations') return false;
+      if (kind !== 'manualMatchDecisions') continue;
+      const ids = row?.value?.itemIds; if (!APART.has(row?.value?.decision) || !Array.isArray(ids) || ids.length !== 2 || ids.join('\u0000') !== ref) return false;
+      const before = await answer(at('userData').get([kind, ref])); if (before && !(readable('userData', before) && APART.has(before.value.decision) && equalStoredJson(before.subjects, row.subjects))) return false;
+      const [left, right] = await Promise.all(ids.map(id => answer(at('items').index('id').get(id)))); if (!left || !right || left.id === right.id || !readable('items', left) || !readable('items', right)) return false;
+      const [one, other] = await Promise.all([left, right].map(async item => await answer(at('editions').index('member').getKey(item.id)) ?? `edition:${item.recordRef}`)); if (one === other) return false;
+    }
+    for (const [id, value] of pending.canonical) {
+      const before = value ? await answer(at('editions').get(id)) ?? await impliedEdition(tx, id) : null; if (!before || !readable('editions', before) || !equalStoredJson(without(before, 'displayTitlePreferences'), without(value, 'displayTitlePreferences'))) return false;
+    }
+    for (const [ref, value] of pending.providerItems) {
+      const before = value ? await answer(at('items').get(ref)) : null; if (!before || !readable('items', before) || !equalStoredJson(groupingView(before), groupingView(value))) return false;
+    }
+    return true;
+  }));
+
   /** Everything whose edition can change together with the given titles, found through indexes only. */
-  async function related(tx, pending, seeds, mediaChanged, setAside) {
+  async function related(tx, pending, seeds, mediaChanged, setAside, inPlace) {
     // After editions were lost, a title without one may have belonged to a group. Its former edition is then unknown.
     const certain = await answer(tx.objectStore('meta').getKey('editionsLost')) === undefined && ![...setAside].some(address => address.startsWith('editions\u0000')), implied = new Set();
     const items = tx.objectStore('items'), keys = tx.objectStore('keys'), editions = tx.objectStore('editions'), decisions = tx.objectStore('userData').index('subject');
@@ -146,7 +179,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
         if (broken && !aside && !pendingItems.has(ref)) damaged.push(['items', before]);
         const now = pendingItems.has(ref) ? pendingItems.get(ref) : broken ? null : before;
         if (now) current.set(ref, now);
-        const wanted = new Set([...(lookup?.keys ?? []).filter(key => !key.startsWith('id:')), ...(now ? groupingKeys(now) : [])]), ids = new Set([before?.id, now?.id].filter(id => typeof id === 'string'));
+        const wanted = new Set(inPlace ? [] : [...(lookup?.keys ?? []).filter(key => !key.startsWith('id:')), ...(now ? groupingKeys(now) : [])]), ids = new Set([before?.id, now?.id].filter(id => typeof id === 'string'));
         await Promise.all([
           ...[...wanted].filter(key => !seenKeys.has(key)).map(async key => { seenKeys.add(key); for (const other of [...await answer(keys.index('key').getAllKeys(key)), ...(pendingKeys.get(key) ?? [])]) if (!done.has(other)) waiting.add(other); }),
           ...[...ids].map(async id => {
@@ -174,9 +207,10 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
 
     const touchesTitles = regroup.length || pending.providerItems.size || pending.canonical.size || [...pending.userData.values()].some(entry => ['manualMatchDecisions', 'editionSeparations'].includes(entry.kind)) || [...aside.values()].some(([store]) => ['items', 'editions', 'userData'].includes(store));
     const needsAccounts = touchesTitles || pending.accounts.size || pending.history.size;
-    if (touchesTitles) await ensureLookupKeys();
+    const inPlace = Boolean(touchesTitles) && !aside.size && !regroup.length && await staysInPlace(pending);
+    if (touchesTitles && !inPlace && !await lookupKeysReady()) throw new LookupKeysMissing();
     const mini = createEmptyDatabase();
-    let accountData = null, scope = null, untouched = [];
+    let accountData = null, scope = null, untouched = [], editions = { before: new Map(), after: new Map() };
     const seeds = new Set([...pending.providerItems.keys(), ...regroup]), mediaChanged = new Set();
 
     await read(['meta', 'accounts', 'providers', 'items', 'keys', 'editions', 'userData', 'history', 'feeds'], async tx => {
@@ -225,7 +259,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       if (touchesTitles) {
         const changedIds = [...pending.userData.values()].filter(entry => entry.row && ['manualMatchDecisions', 'editionSeparations'].includes(entry.kind)).flatMap(entry => entry.row.subjects);
         await rowsById(changedIds); for (const [ref, item] of pending.providerItems) if (item && changedIds.includes(item.id)) seeds.add(ref);
-        scope = await related(tx, pending, seeds, mediaChanged, new Set(aside.keys()));
+        scope = await related(tx, pending, seeds, mediaChanged, new Set(aside.keys()), inPlace);
         for (const [ref, row] of scope.stored) if (!before.has(addressOf('items', ref))) remember('items', ref, row);
         for (const row of scope.editions.values()) if (!scope.implied.has(row.id) && !before.has(addressOf('editions', row.id))) remember('editions', row.id, row);
         for (const row of scope.decisions.values()) remember('userData', [row.kind, row.ref], row);
@@ -257,7 +291,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       }
       mini.providerHistory = sorted([...histories].map(([ref, row]) => [ref, row.value]));
       untouched = [...histories.values()].filter(row => !pending.history.has(row.ref)).map(row => ['history', row]);
-      if (pending.settings.has('ownershipPolicy')) mini.ownershipPolicy = pending.settings.get('ownershipPolicy');
+      if (pending.settings.has('ownershipPolicy')) { mini.ownershipPolicy = pending.settings.get('ownershipPolicy'); remember('meta', 'part:ownershipPolicy', await answer(at('meta').get('part:ownershipPolicy'))); }
     });
 
     if (scope?.damaged.length) return { again: scope.damaged };
@@ -310,6 +344,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
         if (!isPlainEdition(edition, valid.providerItems)) compare('editions', edition);
         else if (before.get(addressOf('editions', edition.id))) remove('editions', edition.id);
       }
+      editions = { before: scope.editions, after: new Map(Object.entries(valid.canonicalItems).filter(([id]) => !witnessEditions.has(id))) };
       for (const id of [...scope.editions.keys(), ...pending.canonical.keys()]) if (!Object.hasOwn(valid.canonicalItems, id) && before.get(addressOf('editions', id))) remove('editions', id);
     }
     for (const kind of new Set([...pending.userData.values()].map(entry => entry.kind))) for (const [ref, value] of Object.entries(valid[kind])) compare('userData', userRow(kind, ref, value), row => row.value);
@@ -320,47 +355,75 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       for (const [provider, state] of Object.entries(valid.providers)) { remember('providers', provider, accountData.providers.get(provider)); compare('providers', providerRow(provider, state)); }
       if (!accountData.excluded.size && !equalStoredJson(valid.legacyProfileNamespaces, accountData.spaces)) set('meta', { key: 'part:legacyProfileNamespaces', value: valid.legacyProfileNamespaces });
     }
-    if (pending.settings.has('ownershipPolicy')) set('meta', { key: 'part:ownershipPolicy', value: valid.ownershipPolicy });
+    if (pending.settings.has('ownershipPolicy')) compare('meta', { key: 'part:ownershipPolicy', value: valid.ownershipPolicy });
     // Replacing or removing a damaged record keeps the original.
     for (const address of new Set([...writes.keys(), ...deletes.keys()])) { const old = before.get(address), store = address.split('\u0000')[0]; if (old && ['items', 'accounts', 'editions', 'userData', 'history'].includes(store) && !readable(store, old) && !quarantine.has(address)) setAside(store, old, 'Damaged record was replaced'); }
     // The validator can move a decision to its normal key; that place may be taken.
     const unknown = [...writes].filter(([address, [store]]) => (store === 'userData' || store === 'items') && !before.has(address));
     if (unknown.length) await read(['userData', 'items'], tx => Promise.all(unknown.map(async ([, [store, row]]) => remember(store, primary(store)(row), await answer(tx.objectStore(store).get(primary(store)(row)))))));
-    return { writes, deletes, before, quarantine, usesKeys: Boolean(touchesTitles), affected: scope?.current.size ?? 0 };
+    return { writes, deletes, before, quarantine, editions, usesKeys: Boolean(touchesTitles) && !inPlace, affected: scope?.current.size ?? 0 };
   }
 
   /**
-   * One step of building the lookup keys. The position is saved with the keys, so the work can
-   * stop at any time. Title changes wait for the end, so no change can fall behind the position.
+   * One step of building the lookup keys. The position is saved with the keys, so the work can stop at
+   * any time and continue in another background. Titles are read separately from the short write, and
+   * nothing here touches the stores of ordinary changes, so those are saved meanwhile. Changes that
+   * could alter a key wait for the end; no change can fall behind the position.
    */
-  const lookupReady = row => row?.version === LOOKUP_KEYS_VERSION && !row.building;
-  const buildLookupKeys = (limit = 2500) => run(['items', 'keys', 'meta'], 'readwrite', async tx => {
-    const meta = tx.objectStore('meta'), saved = await answer(meta.get('lookupKeys'));
-    if (lookupReady(saved)) return { done: true, built: 0 };
-    const resumed = saved?.version === LOOKUP_KEYS_VERSION && typeof saved.after === 'string';
-    if (!resumed) tx.objectStore('keys').clear();
-    const group = await answer(tx.objectStore('items').getAll(resumed ? Range.lowerBound(saved.after, true) : null, limit)), done = group.length < limit;
-    for (const item of group) if (readable('items', item)) tx.objectStore('keys').put(keyRow(item));
-    meta.put(done ? { key: 'lookupKeys', version: LOOKUP_KEYS_VERSION } : { key: 'lookupKeys', version: LOOKUP_KEYS_VERSION, building: true, after: group.at(-1).recordRef });
-    return { done, built: group.length };
-  });
+  const LOOKUP_WORK = ['lookup', 'keys', 0, 0], lookupReady = row => row?.version === LOOKUP_KEYS_VERSION && !row.building;
+  const lookupPosition = (after, done) => ({ kind: LOOKUP_WORK[0], id: LOOKUP_WORK[1], batch: LOOKUP_WORK[2], part: LOOKUP_WORK[3], version: LOOKUP_KEYS_VERSION, after, done });
+  const lookupKeysReady = async () => lookupReady(await read('meta', tx => answer(tx.objectStore('meta').get('lookupKeys'))));
+  async function buildLookupKeys(limit = 100) {
+    let { ready, position } = await read(['meta', 'work'], async tx => ({ ready: lookupReady(await answer(tx.objectStore('meta').get('lookupKeys'))), position: await answer(tx.objectStore('work').get(LOOKUP_WORK)) }));
+    if (ready) return { done: true, built: 0 };
+    if (position?.version !== LOOKUP_KEYS_VERSION) {
+      position = lookupPosition(null, 0);
+      if (await run(['meta', 'keys', 'work'], 'readwrite', async tx => {
+        if (lookupReady(await answer(tx.objectStore('meta').get('lookupKeys')))) return true;
+        const other = await answer(tx.objectStore('work').get(LOOKUP_WORK)); if (other?.version === LOOKUP_KEYS_VERSION) { position = other; return false; }
+        tx.objectStore('keys').clear(); tx.objectStore('work').put(position); return false;
+      })) return { done: true, built: 0 };
+    }
+    const group = await read('items', tx => answer(tx.objectStore('items').getAll(position.after === null ? null : Range.lowerBound(position.after, true), limit))), last = group.length < limit, rows = group.filter(item => readable('items', item)).map(keyRow);
+    return run(last ? ['meta', 'keys', 'work'] : ['keys', 'work'], 'readwrite', async tx => {
+      // Another background may have continued from the same position. Its result stands.
+      const now = await answer(tx.objectStore('work').get(LOOKUP_WORK)); if (now?.after !== position.after || now.version !== LOOKUP_KEYS_VERSION) return { done: false, built: 0 };
+      for (const row of rows) tx.objectStore('keys').put(row);
+      if (last) { tx.objectStore('work').delete(LOOKUP_WORK); tx.objectStore('meta').put({ key: 'lookupKeys', version: LOOKUP_KEYS_VERSION }); } else tx.objectStore('work').put(lookupPosition(group.at(-1).recordRef, position.done + group.length));
+      return { done: last, built: group.length };
+    });
+  }
+  /** Everyone who needs the keys waits for the same work. */
+  let finishing = null;
+  const finishLookupKeys = () => finishing ??= (async () => { let built = 0; for (;;) { const step = await buildLookupKeys(); built += step.built; if (step.done) return { built }; } })().finally(() => { finishing = null; });
   /** Lookup keys that are missing, unfinished or built by other rules are completed before they are trusted. */
-  async function ensureLookupKeys() {
-    if (lookupReady(await read('meta', tx => answer(tx.objectStore('meta').get('lookupKeys'))))) return;
-    while (!(await buildLookupKeys()).done);
+  const ensureLookupKeys = async () => { if (!await lookupKeysReady()) await finishLookupKeys(); };
+  /**
+   * A change that needs unfinished keys leaves the queue, so that other changes are not held up, waits
+   * for the keys, and is then prepared again from the current library. Nothing was saved before that.
+   */
+  let waitingForKeys = 0;
+  async function changing(work) {
+    for (let tries = 0; ; tries++) try { return await exclusive(work); }
+    catch (error) {
+      if (!(error instanceof LookupKeysMissing) || tries > 4) throw error;
+      waitingForKeys++; try { await finishLookupKeys(); } finally { waitingForKeys--; }
+    }
   }
 
   // --- Saving a change ----------------------------------------------------------------
 
-  async function commit(pending, base, extra) {
-    const libraryChanged = ['accounts', 'providerItems', 'userData', 'canonical', 'history', 'settings'].some(store => pending[store].size) || extra.aside.size > 0 || extra.regroup?.length > 0;
-    let plan = { writes: new Map(), deletes: new Map(), before: new Map(), quarantine: new Map(), affected: 0 };
-    if (libraryChanged) for (const aside = new Map(extra.aside); ;) {
-      plan = await prepare(pending, aside, extra.regroup);
-      if (!plan.again) break;
+  /** Damaged neighbours are set aside one round after the other until the rest is sound. */
+  async function planChange(pending, first = new Map(), regroup = []) {
+    for (const aside = new Map(first); ;) {
+      const plan = await prepare(pending, aside, regroup); if (!plan.again) return plan;
       const known = aside.size; for (const [store, row] of plan.again) aside.set(addressOf(store, primary(store)(row)), [store, row]);
       if (aside.size === known) fail('storage-corrupt', 'Damaged records next to this change could not be set aside.');
     }
+  }
+  async function commit(pending, base, extra) {
+    const libraryChanged = ['accounts', 'providerItems', 'userData', 'canonical', 'history', 'settings'].some(store => pending[store].size) || extra.aside.size > 0 || extra.regroup?.length > 0;
+    const plan = libraryChanged ? extra.plan ?? await planChange(pending, extra.aside, extra.regroup) : { writes: new Map(), deletes: new Map(), before: new Map(), quarantine: new Map(), affected: 0 };
     for (const [key, value] of pending.meta) { const address = addressOf('meta', `app:${key}`); if (value === undefined) plan.deletes.set(address, ['meta', `app:${key}`]); else plan.writes.set(address, ['meta', { key: `app:${key}`, value }]); }
     const totals = structuredClone(base.totals), touched = new Set([...plan.writes.values(), ...plan.deletes.values()].map(([store]) => store));
     for (const address of new Set([...plan.writes.keys(), ...plan.deletes.keys()])) { const [store] = plan.writes.get(address) ?? plan.deletes.get(address); countRow(totals, store, plan.before.get(address), -1); countRow(totals, store, plan.writes.get(address)?.[1], 1); }
@@ -399,7 +462,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       const now = revisionOf(base);
       if (Number.isSafeInteger(expected.epoch) && expected.epoch !== now.epoch || typeof expected.digest === 'string' && expected.digest && expected.digest !== now.digest) fail('storage-conflict', 'The library was changed in the meantime.', { retryable: true });
     }
-    const pending = emptyChange(), pendingRefs = new Map(), settings = new Map(), staged = new Map(), finishedScans = new Set();
+    let planned = null; const pending = emptyChange(), pendingRefs = new Map(), settings = new Map(), staged = new Map(), finishedScans = new Set();
     let open = true;
     const guard = store => { if (!open) fail('storage-aborted', 'This transaction has already finished.'); if (!allowed.has(store)) validation(`Store "${store}" was not declared in transaction.`); };
     const library = store => LOGICAL[store] ?? validation(`Store "${store}" is not available in a library transaction.`);
@@ -410,10 +473,10 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       if (store === 'meta') return Promise.all(keys.map(async key => { metaKey(key); const local = external.has(key) ? settings : pending.meta; if (local.has(key)) return clone(local.get(key)); return external.has(key) ? readSetting(key) : clone((await read('meta', tx => answer(tx.objectStore('meta').get(`app:${key}`))))?.value ?? null); }));
       if (store === 'settings') return Promise.all(keys.map(async key => (key !== 'ownershipPolicy' ? null : pending.settings.has(key) ? clone(pending.settings.get(key)) : (await read('meta', tx => answer(tx.objectStore('meta').get('part:ownershipPolicy'))))?.value ?? null)));
       const physical = library(store), rows = store === 'canonical' ? await Promise.all(keys.map(key => (pending.canonical.has(key) ? undefined : editionById(key)))) : await read(physical, tx => Promise.all(keys.map(key => (pending[store].has(pendingKey(store, key)) ? undefined : answer(tx.objectStore(physical).get(physicalKey(store, key)))))));
-      return keys.map((key, index) => (pending[store].has(pendingKey(store, key)) ? visible(store, pending[store].get(pendingKey(store, key))) : clone(shown(physical, direct(physical, rows[index])) ?? undefined)));
+      return keys.map((key, index) => (pending[store].has(pendingKey(store, key)) ? visible(store, pending[store].get(pendingKey(store, key))) : clone(shown(physical, direct(physical, rows[index] ?? undefined)) ?? undefined)));
     }
     async function putMany(store, values) {
-      guard(store);
+      guard(store); planned = null;
       if (store === 'meta') { for (const value of values) (external.has(metaKey(value?.key)) ? settings : pending.meta).set(value.key, clone(value.value)); return; }
       if (store === 'settings') { for (const value of values) { if (value?.key !== 'ownershipPolicy') validation('Only settings key "ownershipPolicy" is writable in a library transaction.'); pending.settings.set(value.key, clone(value.value)); } return; }
       library(store);
@@ -444,7 +507,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       put: (store, value) => putMany(store, [value]),
       putMany,
       async delete(store, key) {
-        guard(store);
+        guard(store); planned = null;
         if (store === 'meta') { (external.has(metaKey(key)) ? settings : pending.meta).set(key, undefined); return; }
         if (store === 'settings') validation('Library settings cannot be deleted.');
         library(store);
@@ -460,6 +523,29 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
         for (const [key, value] of pending[store]) { if (value) rows.set(key, value); else rows.delete(key); }
         return [...rows].map(([ref, row]) => (store === 'history' ? { ref, ...clone(row.value) } : clone(row)));
       },
+      // --- Beyond the logical interface: related records through an index, and the result of a change ---
+      /** Titles by their identity. `null` where there is none. */
+      async itemsById(ids) {
+        guard('providerItems'); const usual = ids.map(id => typeof id === 'string' && id), changed = new Map([...pending.providerItems.values()].filter(Boolean).map(item => [item.id, item]));
+        const rows = await read('items', inner => Promise.all(usual.map(id => (id ? answer(inner.objectStore('items').index('id').get(id)) : undefined))));
+        return rows.map((row, index) => (changed.has(usual[index]) ? clone(changed.get(usual[index])) : row && pending.providerItems.has(row.recordRef) ? null : direct('items', row)));
+      },
+      /** The saved edition each title belongs to, also when it is the only member. */
+      async editionsOf(ids) {
+        guard('canonical');
+        return read(['items', 'editions'], inner => Promise.all(ids.map(async id => {
+          if (typeof id !== 'string') return null; const row = await answer(inner.objectStore('editions').index('member').get(id)); if (row) return direct('editions', row);
+          const ref = await answer(inner.objectStore('items').index('id').getKey(id)); return ref === undefined ? null : impliedEdition(inner, `edition:${ref}`);
+        })));
+      },
+      /** The reminders of a companion with this reference, each with the head of its list. */
+      async feedEntries(ref) {
+        guard('userData'); if (typeof ref !== 'string' || !ref) return [];
+        const pairs = await read('feeds', async inner => Promise.all((await answer(inner.objectStore('feeds').index('ref').getAll(ref))).map(async row => [row, await answer(inner.objectStore('feeds').get([row.client, '']))])));
+        return pairs.filter(([row, head]) => head && usable('feeds', row) && usable('feeds', head)).map(([row, head]) => [row.client, { ...head.value, entries: [row.value] }]);
+      },
+      /** The editions around the change before it and after it, as they will be saved. */
+      async editionChanges() { guard('canonical'); planned ??= await planChange(pending); return { before: clone(planned.editions.before), after: clone(planned.editions.after) }; },
       async stageBatch(scan, rows) { guard('syncStaging'); if (typeof scan !== 'string' || !scan) validation('stageBatch requires a scanId.'); staged.set(scan, [...(staged.get(scan) ?? []), ...rows.map(clone)]); },
       async commitStagedScan(scan) { guard('syncStaging'); guard('providerItems'); const rows = await stagedRows(scan); if (rows.length) await putMany('providerItems', rows); staged.delete(scan); finishedScans.add(scan); },
       async abortStagedScan(scan) { guard('syncStaging'); staged.delete(scan); finishedScans.add(scan); },
@@ -478,7 +564,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       try { if (removed.length) await area.remove(removed); else await area.set(saved); } catch (error) { throw storageError(error); }
       return { result, revision: revisionOf(base) };
     }
-    const { state } = await commit(pending, base, { staged, finishedScans, aside: new Map() });
+    const { state } = await commit(pending, base, { staged, finishedScans, aside: new Map(), plan: planned });
     return { result, revision: revisionOf(state) };
   }
 
@@ -533,7 +619,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       const unknown = spec.stores.find(store => !LOGICAL_STORES.includes(store));
       if (unknown !== undefined) return Promise.reject(new StorageInterfaceError('storage-validation', `Unknown logical store: ${unknown}`));
       if (typeof work !== 'function') return Promise.reject(new StorageInterfaceError('storage-validation', 'Transaction work callback must be a function.'));
-      return exclusive(() => transaction(spec, work));
+      return changing(() => transaction(spec, work));
     },
 
     // --- Beyond the logical interface: whole-library steps for migration, backup and maintenance ---
@@ -550,7 +636,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
      */
     checkRecords({ store = 'items', after = null, limit = 200 } = {}) {
       if (!['items', 'editions', 'userData', 'history'].includes(store)) return Promise.reject(new StorageInterfaceError('storage-validation', `Store "${store}" cannot be checked in steps.`));
-      return exclusive(async () => {
+      return changing(async () => {
         // Editions that disappeared are noticed by their number; a single title has none by design.
         if (store === 'items' && after === null) await run(['meta', 'editions'], 'readwrite', async tx => {
           const state = await readState(tx), stored = await answer(tx.objectStore('editions').count());
@@ -568,7 +654,9 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       });
     },
     /** Builds the lookup keys in the background after a migration or restore. Safe to stop and repeat. */
-    buildLookupKeys,
+    buildLookupKeys, finishLookupKeys,
+    /** What a page can show while the keys are unfinished. */
+    lookupState: () => read(['meta', 'work'], async tx => { const meta = tx.objectStore('meta'), ready = lookupReady(await answer(meta.get('lookupKeys'))), total = (await readState(tx)).totals.items; return { ready, done: ready ? total : (await answer(tx.objectStore('work').get(LOOKUP_WORK)))?.done ?? 0, total, waiting: waitingForKeys }; }),
     listQuarantine: (limit = 100) => read('quarantine', tx => answer(tx.objectStore('quarantine').getAll(null, limit))),
     async close() { const current = opening; opening = null; (await current?.catch(() => null))?.close(); },
   });

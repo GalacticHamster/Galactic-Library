@@ -27,6 +27,7 @@ import { StorageInterfaceError } from '../lib/storage-interface.js';
 import { BACKUP_RESTORE_CHUNK_BYTES, createBackup, parseBackup, parseBackupPreferences } from '../lib/storage.js';
 import { validateSyncHealth } from '../lib/sync-health.js';
 import { UI_PREFERENCES_KEY, validateUiPreferences } from '../lib/ui-preferences.js';
+import { createPersonalChanges } from './personal-changes.js';
 import { createIndexedDbStoreAdapter } from './indexeddb-library.js';
 import { deleteLibraryDatabase, generationState, libraryDatabaseName, listLibraryGenerations, loadLibraryGeneration, sealLibraryGeneration, setAsideInGeneration, storageError, verifyLibraryGeneration } from './library-database.js';
 import { salvageLibrary } from './library-repair.js';
@@ -62,7 +63,7 @@ export function libraryKind(value) {
   return 'unknown';
 }
 
-export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.indexedDB, writer, appVersion = () => null, now = () => Date.now(), storageManager = globalThis.navigator?.storage, locks = globalThis.navigator?.locks, keepAlive = () => {}, onProgress = () => {}, onPurchaseSyncInvalidated = () => {}, deletePatience = 5000 }) {
+export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.indexedDB, writer, appVersion = () => null, now = () => Date.now(), storageManager = globalThis.navigator?.storage, locks = globalThis.navigator?.locks, keepAlive = () => {}, onProgress = () => {}, onPurchaseSyncInvalidated = () => {}, onChanged = () => {}, deletePatience = 5000 }) {
   const read = async (...keys) => area.get(Object.fromEntries(keys.map(key => [key, null])));
   const at = () => new Date(now()).toISOString();
   let busy = null, progress = null, session = null, adapter = null;
@@ -94,7 +95,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   }
   async function dropAdapter() { const open = adapter; adapter = null; await open?.value.close(); }
   function activeAdapter(generation) {
-    if (adapter?.generation !== generation) { adapter?.value.close(); adapter = { generation, value: createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area, runExclusive: writer.runExclusive }) }; }
+    if (adapter?.generation !== generation) { adapter?.value.close(); adapter = { generation, value: createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area, runExclusive: writer.runExclusive, onCommitted: onChanged }) }; }
     return adapter.value;
   }
 
@@ -181,7 +182,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     const saved = await read(DATABASE_STORAGE_KEY, DOWNGRADE_STORAGE_KEY, ...Object.values(LIFECYCLE_KEYS)), value = saved[DATABASE_STORAGE_KEY], kind = libraryKind(value), copy = saved[PREVIOUS], info = saved[INFO];
     const out = { kind, progress, busy, previous: copy ? { savedAt: copy.savedAt, items: copy.items, bytes: copy.content.length, until: new Date(Date.parse(copy.savedAt) + KEEP_DAYS * DAY).toISOString() } : null, protected: info?.persisted ?? null, leftovers: [] };
     if (saved[CLEARING]) return { ...out, status: 'clearing' };
-    if (kind === 'marker') { const found = await probe(value.generation); Object.assign(out, { status: found.status, generation: value.generation, activatedAt: value.activatedAt, ...(found.message ? { message: found.message } : {}), ...(found.state ? { items: found.state.totals.items, revision: found.state.revision } : {}) }); }
+    if (kind === 'marker') { const found = await probe(value.generation); Object.assign(out, { status: found.status, generation: value.generation, activatedAt: value.activatedAt, ...(found.message ? { message: found.message } : {}), ...(found.state ? { items: found.state.totals.items, revision: found.state.revision } : {}) }); if (found.status === 'active') out.lookup = await activeAdapter(value.generation).lookupState().catch(() => null); }
     else if (kind === 'library') Object.assign(out, saved[DOWNGRADE_STORAGE_KEY] ? { status: 'prepared-legacy' } : saved[RETURNED] ? { status: saved[RETURNED].cleanup?.length ? 'prepared-unfinished' : 'prepared', preparedAt: saved[RETURNED].preparedAt } : { status: 'old' }, { items: Object.keys(value.providerItems ?? {}).length, migration: saved[MIGRATION] ? { failures: saved[MIGRATION].failures ?? 0, error: saved[MIGRATION].error ?? null } : null });
     else out.status = kind === 'none' ? 'empty' : kind;
     for (const generation of await listLibraryGenerations(factory) ?? []) if (generation !== out.generation && generation !== saved[MIGRATION]?.generation && !info?.cleanup?.includes(generation) && !saved[RETURNED]?.cleanup?.includes(generation)) try { const { state: other } = await otherState(generation); // Its time starts only when there is a working library again.
@@ -491,12 +492,20 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   /** An older version ran since the preparation, so its purpose is fulfilled. */
   const olderVersionRan = async () => { await tryTo(() => area.remove([RETURNED])); };
 
-  /** The lookup keys are built after a move or restore. Title changes wait for them; everything else works meanwhile. */
+  /** The lookup keys are built after a move or restore. Changes that can regroup titles wait for them; everything else works meanwhile. */
   async function finishLookupKeys() {
     const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); if (libraryKind(value) !== 'marker') return { built: 0 };
-    const open = activeAdapter(value.generation); let built = 0; for (;;) { const step = await open.buildLookupKeys(); built += step.built; if (step.done) return { built }; }
+    return activeAdapter(value.generation).finishLookupKeys();
   }
   async function openLibrary() { const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); return libraryKind(value) === 'marker' ? activeAdapter(value.generation) : null; }
+  /**
+   * Personal changes on the current library when it is in the new storage, otherwise `null`. Asked before
+   * every change, so the small note beside the library is read first; the library key itself decides.
+   */
+  async function personalChanges() {
+    if (!(await read(INFO))[INFO]?.generation) return null; const storage = await openLibrary(); if (!storage) return null;
+    if (adapter?.value === storage) return adapter.changes ??= createPersonalChanges({ storage, area }); return createPersonalChanges({ storage, area });
+  }
 
-  return Object.freeze({ start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, close: dropAdapter, progress: () => progress });
+  return Object.freeze({ start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
 }

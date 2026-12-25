@@ -4,7 +4,7 @@
 import { DEVELOPMENT_STORAGE_MESSAGE } from '../background/development-storage.js';
 import { createLibraryLifecycle } from '../background/library-lifecycle.js';
 import { libraryStorageArea } from '../background/private-storage.js';
-import { describeKept, describeProgress, describeProtection, describeState } from '../lib/library-status.js';
+import { describeIndexing, describeKept, describeProgress, describeProtection, describeState } from '../lib/library-status.js';
 
 const element = id => document.getElementById(id), YES = { confirmed: true };
 async function call(operation, ...args) {
@@ -51,7 +51,7 @@ async function refresh() {
   let state; try { state = await call('state'); } catch (error) { element('state-title').textContent = 'Galactic Library does not answer'; element('state-text').textContent = error.message; return; }
   const running = describeProgress(state.progress); element('progress').hidden = !running; if (running) { element('progress-text').textContent = running.text; if (running.share === null) element('progress-bar').removeAttribute('value'); else element('progress-bar').value = running.share; }
   const { progress: _progress, ...rest } = state, next = JSON.stringify(rest); if (working || next === shown) return; shown = next;
-  const now = describeState(state), kept = describeKept(state); document.body.dataset.status = state.status; element('state-title').textContent = now.title; element('state-text').textContent = now.text; element('protection').textContent = describeProtection(state);
+  const now = describeState(state), kept = describeKept(state); document.body.dataset.status = state.status; element('state-title').textContent = now.title; element('state-text').textContent = now.text; element('protection').textContent = [describeIndexing(state), describeProtection(state)].filter(Boolean).join(' ');
   element('actions').replaceChildren(...(state.busy ? [] : now.actions.map(name => button(actions[name][0], actions[name][1], name))));
   element('kept').hidden = !kept.length; element('kept-list').replaceChildren(...kept.map(entry => { const card = document.createElement('article'), title = document.createElement('h3'), text = document.createElement('p'), controls = document.createElement('div'); card.className = 'tool-card'; title.textContent = entry.title; text.textContent = entry.text; controls.className = 'actions'; controls.append(...Object.entries(keptActions[entry.kind]).map(([label, work]) => button(label, () => work(entry)))); card.append(title, text, controls); return card; }));
 }

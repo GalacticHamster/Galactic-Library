@@ -26,6 +26,8 @@
     "test:storage:lifecycle": "node --test tests/development-build.test.mjs && node tests/library-lifecycle.mjs",
     "test:storage:lifecycle:firefox": "node tests/library-lifecycle.mjs --firefox",
     "test:storage:interruptions": "node tests/library-interruptions.mjs",
-    "test:storage:interruptions:firefox": "node tests/library-interruptions.mjs --firefox"
+    "test:storage:interruptions:firefox": "node tests/library-interruptions.mjs --firefox",
+    "test:storage:changes": "node tests/personal-changes.mjs && node tests/personal-changes-background.mjs",
+    "test:storage:changes:firefox": "node tests/personal-changes.mjs --firefox && node tests/personal-changes-background.mjs --firefox"
   }
 }

@@ -7,7 +7,9 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createRelease, projectRoot, runtimeZip } from './release.mjs';
 
-export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js'];
+export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/background/personal-changes.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-delta.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js'];
+/** The one place where the background receives storage operations from its pages. */
+export const PERSONAL_OPERATIONS = 'createStorageMessageHandler(storageWriter, chrome.runtime)';
 const VERSION = '1.4.0', PAGE = 'library-storage.html';
 /** `sameIdentity` keeps the identity of the released add-on, for upgrade and downgrade tests in one disposable profile. */
 export async function developmentFiles({ firefox = false, sameIdentity = false } = {}) {
@@ -16,7 +18,8 @@ export async function developmentFiles({ firefox = false, sameIdentity = false }
   const manifest = JSON.parse(files.get('manifest.json')); manifest.version = VERSION; manifest.name = 'Galactic Library (storage development)'; if (manifest.permissions && !manifest.permissions.includes('unlimitedStorage')) manifest.permissions.push('unlimitedStorage');
   if (firefox && !sameIdentity) manifest.browser_specific_settings.gecko.id = 'galactic-library-storage-development@example.invalid';
   files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
-  const worker = 'src/background/service-worker.js'; files.set(worker, Buffer.from(`${files.get(worker).toString('utf8')}\n// Development build only.\nimport { registerDevelopmentStorage } from './development-storage.js';\nregisterDevelopmentStorage({ writer: storageWriter, area: privateArea, ready: storageReady, onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events) });\n`));
+  const worker = 'src/background/service-worker.js', source = files.get(worker).toString('utf8').split(PERSONAL_OPERATIONS); if (source.length !== 2) throw Error('The background no longer registers its storage operations as expected.');
+  files.set(worker, Buffer.from(`${source.join(PERSONAL_OPERATIONS.replace('storageWriter', 'routePersonalChanges(storageWriter)'))}\n// Development build only.\nimport { registerDevelopmentStorage, routePersonalChanges } from './development-storage.js';\nregisterDevelopmentStorage({ writer: storageWriter, area: privateArea, ready: storageReady, onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events) });\n`));
   return files;
 }
 export const developmentZip = async options => runtimeZip(await developmentFiles(options));
