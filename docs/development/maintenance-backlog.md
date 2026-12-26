@@ -30,7 +30,7 @@ Accepted defects that do not block a release. Each entry stays open until its co
 
 ## PS-2: a disconnected companion is connected again automatically
 
-**Status:** open, needs a decision. Found while validating Galactic Library 1.3.1. Present in the finalized 1.3.0 and unchanged in 1.3.1.
+**Status:** open. The expected behavior is decided; the correction is deferred. Present in the finalized Galactic Library 1.3.0 and 1.3.1. Consider correcting it together with PS-1 in one later maintenance release for reliable companion connections.
 
 **Affected extensions.** Galactic Library with Humble Library or Fanatical Library. The behavior is in the shared `purchase-sync.js`.
 
@@ -38,8 +38,13 @@ Accepted defects that do not block a release. Each entry stays open until its co
 
 **Effect.** No purchases are lost or assigned to another account. Sharing resumes although the person disconnected it.
 
-**How to stop sharing.** Turn off automatic sharing for the store in either extension. That choice is remembered.
+**Expected behavior.** Disconnecting also turns automatic sharing off for that companion, and that choice is saved. The extensions do not connect again by themselves, whether after a restart, an update, a new discovery or a restored backup. Sharing resumes only after the person connects the companion again. Purchases that were already shared stay.
 
-**Decision needed.** Either disconnecting also turns automatic sharing off, or the control explains that sharing resumes while automatic sharing is on.
+**How to stop sharing until then.** Turn off automatic sharing for the store in either extension. That choice is remembered.
 
-**Test.** The last step of `node scripts/check-purchase-handoff-browser.mjs --automatic` expects no relationship after disconnecting. It fails when Galactic Library discovers the companion before the check reads the state. Review it with the decision.
+**Reproduction evidence.**
+
+- The last step of `node scripts/check-purchase-handoff-browser.mjs --automatic` disconnects the companion and expects no relationship. In Chrome it failed in 3 of 10 runs with 1.3.1 and in none of 8 with 1.3.0. The sharing code is the same in both.
+- Run in a controlled order, the released 1.3.0 code connects the two accounts again at the first discovery that is not skipped. The difference between the runs is therefore only whether that discovery happens before the check reads the state.
+
+**Notes for the correction.** The disconnect choice must be saved in the same step as the removed relationship. An older companion can still ask to connect; that request must not undo the choice. Legacy disconnected states from before the opt-out model are not explicit choices and keep their current treatment. The correction needs mixed-version checks, and the check above must pass repeatedly in both browsers.
