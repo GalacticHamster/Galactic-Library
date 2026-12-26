@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import '../shared/purchase-snapshot.js';
 import '../shared/purchase-sync.js';
 import { createStorageWriter } from '../src/background/storage-writer.js';
+import { connectionSteps } from '../src/background/library-service.js';
 import { createEmptyDatabase, normalizeProviderItem, validateDatabase } from '../src/lib/models.js';
 import { createValidationCertificates, createPersistentCertificateArea, VALIDATION_CERTIFICATE_KEY } from '../src/lib/validation-certificate.js';
 import { registerCommittedSnapshot } from '../src/lib/committed-snapshot.js';
@@ -70,7 +71,7 @@ function seedDatabase() {
 
 test('F-P1-04 negative control reproduces uncoordinated galacticPurchaseSync resurrection, and unified runExclusive prevents it', async () => {
   const sw = await readFile(join(ROOT, 'src/background/service-worker.js'), 'utf8');
-  assert.match(sw, /serialize:\s*work\s*=>\s*storageWriter\.runExclusive\(work\)/u);
+  assert.match(sw, /serialize:\s*connectionSteps\(storageWriter\)/u);
 
   async function runRestoreRace(coordinated) {
     const db = seedDatabase();
@@ -108,7 +109,7 @@ test('F-P1-04 negative control reproduces uncoordinated galacticPurchaseSync res
       service: { request: async () => ({}), resolvePeer: async () => 'a'.repeat(32), authorize: async () => true, local: async () => ({}) },
       role: 'gl',
       catalog: async () => [],
-      serialize: coordinated ? work => writer.runExclusive(work) : null
+      serialize: coordinated ? connectionSteps(writer) : null
     });
 
     // Start coordinator.mark('humble') — it reads galacticPurchaseSync and pauses before writing.
@@ -159,7 +160,7 @@ test('F-P1-04 unified coordination serializes clearDatabase and syncSetSharing a
     service: { request: async () => ({}), resolvePeer: async () => 'a'.repeat(32), authorize: async () => true, local: async () => ({}) },
     role: 'gl',
     catalog: async () => [],
-    serialize: work => writer.runExclusive(work)
+    serialize: connectionSteps(writer)
   });
 
   // Hold the exclusive queue briefly and confirm read-only getQueryDatabase returns immediately without waiting.
