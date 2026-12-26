@@ -60,7 +60,7 @@ The order follows decision D11: the way back is proven before most of the other 
 - Private windows work in Firefox.
 - Outdated or missing derived stores never produce a wrong "not owned".
 
-**Status: implemented, waiting for review.** Results, open targets and differences from the design are in the [milestone 4 record](../phase3b-reading.md).
+**Status: accepted.** Results, open targets and differences from the design are in the [milestone 4 record](../phase3b-reading.md).
 
 ## Milestone 5: scans, imports and jobs
 
@@ -72,6 +72,8 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 - Stopping the worker after each transaction of a large import gives the complete result after a restart, and never retires a title too early.
 - Account continuity, second-scan retirement and purchase-sharing tests pass unchanged on both backends.
 - The observation overlay is not needed on the new backend.
+
+**Status: implemented, waiting for review.** Results, transaction rules and open findings are in the [milestone 5 record](../phase3b-scans-and-jobs.md).
 
 ## Milestone 6: activation
 

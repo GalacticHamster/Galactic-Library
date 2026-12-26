@@ -1,6 +1,6 @@
 # Phase 3B, milestone 4: reading, search and matching
 
-**Status: implemented, waiting for review. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 3 record](phase3b-personal-changes.md).
+**Status: accepted. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 3 record](phase3b-personal-changes.md).
 
 ## 1. Summary
 
@@ -8,8 +8,8 @@
 - **A change is visible in the real page within 100 ms** in 95% of cases, up to 100,000 titles in both browsers. The page is not reloaded.
 - **Matching found no difference** from the complete calculation, and 500 titles take less than a second at every size instead of up to a minute.
 - **Target missed:** the start with 100,000 titles takes 2.2 to 2.4 s in the median, the target is 2 s.
-- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. Both need a decision, see [Measurements](#targets).
-- **A defect of the released versions was found:** they save more reading orders and reminder reviews than they can open again. The new storage opens them.
+- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. The review moved both to milestone 6, see [Measurements](#targets).
+- **A defect of the released versions was found:** they save more reading orders and reminder reviews than their complete check accepts. The new storage opens them. A correction of the released line, 1.3.1, is prepared.
 
 ## 2. What exists now
 
@@ -58,7 +58,7 @@ After the move, an operation that is not connected yet is refused and changes no
 
 ### Differences from the design
 
-- **The page keeps complete records, not only blocks.** The design was to load 50 records per page of the list. Details, Comic Coverage and the reviews need many more, and reading them later made every step slower. The cost is memory: see [Measurements](#5-measurements).
+- **The page keeps complete records, not only blocks.** The design was to load 50 records per page of the list. Details, Comic Coverage and the reviews need many more, and reading them later made every step slower. The cost was examined in milestone 5: see [Memory](#memory).
 - **Matching does not use the lookup keys.** Its numbers are in the blocks, which are loaded once per background. The lookup keys serve changes that regroup editions.
 
 ## 3. Behavior worth knowing
@@ -88,7 +88,7 @@ Nothing waits for the blocks. **Joining and separating editions still waits for 
 
 ### Pages that cannot open the database
 
-In a private window of Firefox a page cannot open the database. It then reads through the background, in parts of at most 500,000 characters, and shows the same. After each change it reads everything again, because it does not know which revision it shows.
+In a private window of Firefox a page cannot open the database. It then reads through the background, in parts of at most 500,000 characters, and shows the same. Since milestone 5 it follows a change by asking the background for the changed records only. Before, it read everything again after each change.
 
 ### Damaged records
 
@@ -96,9 +96,9 @@ A page shows the library without records that cannot be read, and says so. Nothi
 
 ## 4. Limits for reading orders and reminder reviews
 
-**The released versions 1.2.0 and 1.3.0 have a defect.** They save up to 10,000 reading orders and 500,000 reminder reviews, but open a library with at most 1,000 and 100,000.
+**The released versions 1.2.0 and 1.3.0 have a defect.** They save up to 10,000 reading orders and 500,000 reminder reviews, but their complete check accepts at most 1,000 and 100,000.
 
-| | Save | Open, edit, export, restore |
+| | Save | Complete check |
 |---|---:|---:|
 | Reading orders | 10,000 | 1,000 |
 | Entries in all reading orders | not limited | 100,000 |
@@ -106,11 +106,11 @@ A page shows the library without records that cannot be read, and says so. Nothi
 
 **Origin.** The lower numbers are from 1 October 2026, when every save ran the complete check. On 19 December 2026 saving a personal change stopped running the complete check and received its own, higher limits. The complete check kept the old ones. No reason in the code, the tests or the notes makes the lower numbers necessary: they protect neither correctness nor security, and the measured libraries at the higher limits stay small (8 MB with 10,000 orders, 35 MB with 250,000 reviews).
 
-**Effect in 1.2.0 and 1.3.0.** After the 1,001st reading order the library can no longer be opened, changed or exported. The message is "Too many reading orders." The data itself stays complete.
+**Effect in 1.2.0 and 1.3.0.** After the 1,001st reading order, scans, matching decisions and export fail at once. The library itself still opens, and ordinary personal changes still work, while its saved confirmation of the last complete check applies. It is lost when the browser restarts or the extension is updated; from then on the library cannot be opened. The message is "Too many reading orders." The data itself stays complete.
 
 **Resolution in the new storage.** The complete check accepts what saving accepts, and up to 5,000,000 entries in reading orders, which is the product of the two existing save limits (10,000 orders with 500 titles). No limit became lower, and nothing is discarded.
 
-**Way back.** 1.3.0 could not open such a library. Preparing for an older version and the backup for older versions are therefore refused with a message that names the number, and nothing is changed. An ordinary backup above the lower numbers is complete, but only the new version can restore it.
+**Way back.** 1.3.0 may not open such a library. Preparing for 1.3.0 and the backup for older versions are therefore refused with a message that names the number, and nothing is changed. Since milestone 5 the preparation offers version 1.3.1 instead, which opens it. An ordinary backup above the lower numbers is complete, but only 1.3.1 and the new version can restore it.
 
 | Tested in Chrome and Firefox: open before and after the move, change, export, restore, prepare for 1.3.0 | Result |
 |---|---|
@@ -119,7 +119,7 @@ A page shows the library without records that cannot be read, and says so. Nothi
 | 10,000 orders | Everything works, one more order is refused as before, preparation refused |
 | 250,000 reviews | Everything works, preparation refused |
 
-**Not decided here:** whether the released line gets a small correction for the same defect.
+**Correction of the released line.** Version 1.3.1 changes only these limits. Libraries prepared by the development build with 5,000 orders or 150,000 reviews opened, could be edited and matched in its candidate, and could be updated again, in both browsers. See the [milestone 5 record](phase3b-scans-and-jobs.md).
 
 ## 5. Measurements
 
@@ -241,7 +241,7 @@ Private memory of the whole browser after ten starts of the page. It includes th
 | Chrome, new / 1.3.0 | 0.5 / 0.4 GB | 0.8 / 0.6 GB | 1.2 / 1.1 GB | 2.2 / 1.4 GB |
 | Firefox, new / 1.3.0 | 1.0 / 1.0 GB | 1.3 / 1.4 GB | 2.4 / 2.1 GB | 1.9 / 2.6 GB |
 
-In Chrome the page itself holds about 1 GB with 100,000 titles, against 0.4 GB in 1.3.0. **More memory in the page is the price for complete records and prepared search data.** The background no longer holds the library.
+In Chrome the page itself used about 1 GB with 100,000 titles, against 0.4 GB in 1.3.0. **Milestone 5 found that most of this was memory the browser had not yet freed**, not data the page keeps: see [Memory in the milestone 5 record](phase3b-scans-and-jobs.md#memory). The background no longer holds the library.
 
 ## 6. Tests
 
