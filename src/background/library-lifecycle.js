@@ -88,6 +88,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    * so the stored value is read before anything is reported.
    */
   async function decide(updates, decided, failure) {
+    // Forgotten before and after: a look at the library during this write may have seen either state.
+    const forget = () => { decisions++; notCurrent = null; }; forget();
     try { await area.set(updates); return; }
     catch (error) {
       let stored; try { stored = (await read(DATABASE_STORAGE_KEY))[DATABASE_STORAGE_KEY]; }
@@ -95,7 +97,16 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
       if (decided(stored)) return;
       const reason = storageError(error);
       stop(reason.code === 'storage-quota' ? 'space' : 'not-saved', failure, { cause: error });
-    }
+    } finally { forget(); }
+  }
+  /**
+   * The database a note still names although the library key holds a complete library again, for example after
+   * a restore with the older controls. Remembered here, so that not every operation reads that library to find out.
+   */
+  let notCurrent = null, decisions = 0;
+  async function openNoted() {
+    const generation = (await read(INFO))[INFO]?.generation; if (!generation || generation === notCurrent) return null;
+    const before = decisions, storage = await openLibrary(); if (!storage && before === decisions) notCurrent = generation; return storage;
   }
   async function dropAdapter() { const open = adapter; adapter = null; await open?.value.close(); }
   function activeAdapter(generation) {
@@ -512,12 +523,12 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    * every change, so the small note beside the library is read first; the library key itself decides.
    */
   async function personalChanges() {
-    if (!(await read(INFO))[INFO]?.generation) return null; const storage = await openLibrary(); if (!storage) return null;
+    const storage = await openNoted(); if (!storage) return null;
     if (adapter?.value === storage) return adapter.changes ??= createPersonalChanges({ storage, area }); return createPersonalChanges({ storage, area });
   }
 
   /** The current library when it is in the new storage, otherwise `null`. The small note is read first. */
-  const currentStorage = async () => ((await read(INFO))[INFO]?.generation ? openLibrary() : null);
+  const currentStorage = openNoted;
   /** Matching, status and reminders from the current library when it is in the new storage, otherwise `null`. */
   async function matching() {
     const storage = await currentStorage(); if (!storage) return null;

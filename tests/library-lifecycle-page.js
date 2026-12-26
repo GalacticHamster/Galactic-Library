@@ -213,6 +213,11 @@ const groups = {
     await process.life.migrate({ automatic: true }); same(await current(process), other, 'and is the one that is moved'); assert.equal((await process.life.state()).leftovers.length, 1);
     same(validateDatabase((await process.life.exportLeftover(former)).database).providerItems, base.providerItems, 'the leftover can be exported'); await refuses(process.life.restoreLeftover(former), 'needs-confirmation');
     await process.life.restoreLeftover(former, YES); same(await current(process), base, 'and restored when asked'); assert.equal((await databases()).length, 1);
+    // Restored with the older controls while the background runs: found once, not read again for every operation, and moved again when asked.
+    { const one = await moved(stored); await real.set({ [KEY]: json(other) }); const { get } = one.area; let reads = 0; one.area.get = keys => { if (JSON.stringify(keys).includes(KEY)) reads++; return get(keys); };
+      for (let round = 0; round < 3; round++) for (const ask of ['personalChanges', 'matching', 'operations', 'currentStorage']) assert.equal(await one.life[ask](), null, 'the restored library decides at once');
+      assert.equal(reads, 1, 'the complete library is read once'); const asked = []; let moving = true; const during = (async () => { while (moving) { asked.push(await one.life.currentStorage()); await new Promise(done => setTimeout(done)); } })();
+      await one.life.migrate(); moving = false; await during; assert.ok(await one.life.currentStorage(), 'the moved library is found again'); assert.ok(await one.life.operations()); same(await current(one), other, 'and is the restored one'); }
     // It disappears by itself after its time, and at once when asked.
     const again = async () => { const one = await moved(stored), generation = (await real.get({ [KEY]: null }))[KEY].generation; await one.life.close(); await real.set({ [KEY]: json(other) }); const next = boot(); await next.life.start(); return generation; };
     await again(); process = boot({ now: () => Date.now() + (KEEP_DAYS - 1) * DAY }); await process.life.start(); assert.equal((await databases()).length, 1, 'kept until then'); process = boot({ now: () => Date.now() + (KEEP_DAYS + 1) * DAY }); await process.life.start(); assert.deepEqual(await databases(), []); same(await current(process), other, 'nothing else changed');
