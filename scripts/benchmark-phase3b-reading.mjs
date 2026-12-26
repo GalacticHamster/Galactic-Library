@@ -3,7 +3,7 @@
 // The real library page, the popup and comparisons of the development build or of a released package:
 // start, search, filters, sorting, pages, a change until it is visible, comparisons, memory and the time
 // while lookup data is still built. Synthetic library and disposable profile only; never packaged.
-//   node scripts/benchmark-phase3b-reading.mjs [--firefox] [--size=10000] [--subject=next|1.3.0|1.2.0] [--count=20] [--starts=5] [--parts=start,browse,edit,match,indexing,export] [--out=file.json]
+//   node scripts/benchmark-phase3b-reading.mjs [--firefox] [--size=10000] [--subject=next|1.3.0|1.2.0] [--count=20] [--starts=5] [--parts=start,browse,edit,match,indexing,export,memory] [--out=file.json]
 import { execFileSync } from 'node:child_process';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -43,7 +43,8 @@ const note = label => { if (process.argv.includes('--detail')) console.error(`${
 const summary = all => { const s = [...all].sort((a, b) => a - b), at = share => s[Math.min(s.length - 1, Math.max(0, Math.ceil(s.length * share) - 1))]; return { n: s.length, median: at(0.5), p95: at(0.95), max: s.at(-1) }; };
 const browser = await extensionBrowser({ files, firefox, geckoId: 'galactic-library@galactichamster.com' }), report = { browser: await browser.version(), subject, size };
 /** Private memory of the disposable browser with all its processes. */
-const memory = () => { const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.PrivatePageCount)" }'], { windowsHide: true, encoding: 'utf8' }).trim().split(/\r?\n/u).map(line => line.split(' ').map(Number)), own = new Set([browser.pid]); for (let grown = true; grown;) { grown = false; for (const [id, parent] of list) if (own.has(parent) && !own.has(id)) { own.add(id); grown = true; } } return Math.round(list.filter(([id]) => own.has(id)).reduce((sum, [, , bytes]) => sum + bytes, 0) / 1048576); };
+const memory = () => { const list = execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.PrivatePageCount) $($_.PeakPageFileUsage)" }'], { windowsHide: true, encoding: 'utf8' }).trim().split(/\r?\n/u).map(line => line.split(' ').map(Number)), own = new Set([browser.pid]); for (let grown = true; grown;) { grown = false; for (const [id, parent] of list) if (own.has(parent) && !own.has(id)) { own.add(id); grown = true; } } memory.last = list.filter(([id]) => own.has(id)); return Math.round(memory.last.reduce((sum, [, , bytes]) => sum + bytes, 0) / 1048576); };
+memory.peak = () => Math.round(Math.max(...memory.last.map(([, , , peak]) => peak)) / 1024);
 try {
   note('fixture and browser'); let evaluate = await browser.open(PAGE); await evaluate('return await place();'); note('placed');
   if (next) {
@@ -67,6 +68,13 @@ try {
   note('edited');
   if (parts.includes('export')) { const times = []; for (let n = 0; n < Math.min(starts, 5); n++) times.push(await evaluate('return await bench.export();')); report.export = summary(times); }
   note('exported');
+  if (parts.includes('memory')) {
+    // Several library pages at once: private memory after a rest, the largest process ever since the start of the pages, and the retained heap of a page (Chrome).
+    await browser.stop(); await browser.start(); evaluate = await browser.open(PAGE); await pause(2000); await evaluate(`const own = await chrome.tabs.getCurrent(); for (const tab of await chrome.tabs.query({})) if (tab.id !== own.id) await chrome.tabs.remove(tab.id).catch(() => {}); return true;`); await pause(8000); const pages = [{ pages: 0, totalMB: memory(), peakMB: memory.peak() }];
+    for (let n = 1; n <= 3; n++) { const ms = await evaluate(`const from = performance.now(), tab = await chrome.tabs.create({ url: chrome.runtime.getURL('options.html'), active: true }); for (;;) { const view = chrome.extension.getViews({ type: 'tab' }).filter(view => view !== window && view.document.querySelector('#library-items')?.children.length && view.document.querySelector('#library-load-status').hidden); if (view.length >= ${n}) break; if (performance.now() - from > 120000) throw Error('The page did not open.'); await new Promise(done => setTimeout(done, 25)); } return Math.round(performance.now() - from);`); await pause(8000); pages.push({ pages: n, ms, totalMB: memory(), peakMB: memory.peak() }); }
+    report.memory = { pages }; evaluate = await browser.open('options.html'); await evaluate('return await bench.start();');
+    if (!firefox) { await browser.send('HeapProfiler.enable'); await browser.send('HeapProfiler.collectGarbage'); await pause(500); report.memory.retainedHeapMB = Math.round((await browser.send('Runtime.getHeapUsage')).usedSize / 1048576); }
+  }
   if (parts.includes('match')) {
     evaluate = await browser.open(PAGE); const wake = [], cold = []; for (let n = 0; n < starts; n++) { await browser.stopBackground(); await pause(200); wake.push(await evaluate('return await bench.wake();')); await browser.stopBackground(); await pause(200); cold.push(...await evaluate(`return await bench.match(20,1,${n * 20});`)); }
     report.match = { newBackground: summary(wake), cold20: summary(cold), warm20: summary(await evaluate(`return await bench.match(20,${count},100);`)), warm500: summary(await evaluate(`return await bench.match(500,${Math.min(count, size > 20000 && !next ? 1 : 3)});`)) }; report.memoryAfterMatchMB = memory(); if (next) report.match.stages = await evaluate('return await stages();');
