@@ -18,6 +18,8 @@ export const DEVELOPMENT_STORAGE_MESSAGE = 'GL_DEVELOPMENT_STORAGE', LIBRARY_COU
  * Saving the same value again names nothing, but its revision is sent, so that no page waits for it.
  */
 export const LIBRARY_CHANGED_MESSAGE = 'GL_LIBRARY_CHANGED', MAX_NAMED_CHANGES = 1000;
+/** Single records for a page that cannot open the database itself (a private window in Firefox). */
+export const LIBRARY_RECORDS_MESSAGE = 'GL_LIBRARY_RECORDS'; const RECORD_READS = ['getRevision', 'readRecords', 'listCompanionFeeds'];
 const OPERATIONS = ['state', 'migrate', 'beginRestore', 'appendRestore', 'checkRestore', 'restore', 'currentToken', 'clear', 'deletePrevious', 'restorePrevious', 'restoreLeftover', 'deleteLeftover', 'previewRepair', 'repair', 'prepareForOlderVersion', 'finishPreparation', 'cancelPreparation', 'start', 'finishLookupKeys'];
 /** Versions before 1.4.0 cannot read the new storage. */
 export const isOlder = version => { const [major = 0, minor = 0] = String(version ?? '').split('.').map(Number); return major < 1 || major === 1 && minor < 4; };
@@ -96,6 +98,10 @@ export function registerDevelopmentStorage({ writer, area, ready, onPurchaseSync
   runtime.onMessage.addListener((request, sender, respond) => {
     if (request?.type !== LIBRARY_COUNTS_MESSAGE || sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL('popup.html'))) return undefined;
     current.started.then(() => life.currentStorage()).then(storage => storage?.readCounts()).then(counts => respond({ counts: counts ?? null }), () => respond({ counts: null })); return true;
+  });
+  runtime.onMessage.addListener((request, sender, respond) => {
+    if (request?.type !== LIBRARY_RECORDS_MESSAGE || sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL('')) || !RECORD_READS.includes(request.read)) return undefined;
+    current.started.then(() => life.currentStorage()).then(storage => storage?.[request.read](...(request.names ? [request.names] : []))).then(value => respond({ value: value ?? null }), () => respond({ value: null })); return true;
   });
   runtime.onMessage.addListener((request, sender, respond) => {
     if (request?.type !== DEVELOPMENT_STORAGE_MESSAGE) return undefined;

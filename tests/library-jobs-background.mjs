@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Scans, imports, purchases and metadata in the background of a development build (Phase 3B, milestone 5):
+// together with personal changes, matching and open library pages; with the background ended and the browser
+// killed during a large import; with a full storage; and in the old storage after a move that failed.
+// Synthetic data and disposable profiles only. Parts run in parallel, each in its own browser.
+//   node tests/library-jobs-background.mjs [--firefox] [--only=together,ended,full,failed]
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { setTimeout as pause } from 'node:timers/promises';
+import { extensionBrowser } from './helpers/extension-browser.mjs';
+import { benchmarkLibrary } from './helpers/benchmark-library.mjs';
+import { developmentFiles } from '../scripts/package-development.mjs';
+import { validateDatabase } from '../src/lib/models.js';
+
+const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox'), name = firefox ? 'Firefox' : 'Chrome', only = option('only', 'together,ended,full,failed').split(','), started = Date.now(), PAGE = 'library-storage.html', geckoId = 'galactic-library-storage-development@example.invalid'; let failed = 0, ran = 0;
+const local = path => readFile(new URL(path, import.meta.url)), files = await developmentFiles({ firefox }), append = (path, code) => files.set(path, Buffer.concat([files.get(path), Buffer.from('\n'), Buffer.from(code)]));
+for (const [label, size, seed] of [['small', 300, 1], ['large', 2000, 2]]) files.set(`test-${label}.json`, Buffer.from(JSON.stringify(validateDatabase(await benchmarkLibrary(size, seed)))));
+files.set('personal.js', await local('./personal-changes-background-page.js')); files.set('jobs.js', await local('./library-jobs-background-page.js'));
+files.set(PAGE, Buffer.from('<!doctype html><meta charset="utf-8"><title>Jobs</title><script type="module" src="jobs.js"></script>'));
+append('src/ui/options.js', "Object.defineProperty(globalThis,'testDatabase',{get:()=>database});\n"); append('src/background/service-worker.js', await local('../scripts/benchmark-phase3b/jobs-worker.js'));
+const report = async (label, work) => { ran++; try { console.log(`PASS ${name}: ${label} ${JSON.stringify(await work() ?? {})}`); } catch (error) { failed++; console.error(`FAIL ${name}: ${label}\n${error.stack.slice(0, 1800)}`); } };
+async function withBrowser(work, change = value => value) { const browser = await extensionBrowser({ files: change(new Map(files)), firefox, geckoId }); try { await work(browser); } finally { await browser.dispose(); } }
+const patched = (path, from, to) => all => { const parts = all.get(path).toString('utf8').split(from); assert.equal(parts.length, 2, path); all.set(path, Buffer.from(parts.join(to))); return all; };
+const REFUSE = patched('src/background/library-database.js', 'export function openDatabase(factory, name, create) {', `// Test only: the database refuses writes after a number of them, while a note says so.
+{ const { put } = IDBObjectStore.prototype; let left = Infinity; chrome.storage.onChanged.addListener(changes => { if (changes['test-refuse']) left = changes['test-refuse'].newValue ?? Infinity; }); IDBObjectStore.prototype.put = function (...args) { if (this.transaction.db.name.startsWith('galactic-library-') && this.transaction.db.name !== 'galactic-library-private' && left-- <= 0) throw new DOMException('Synthetic full disk', 'QuotaExceededError'); return Reflect.apply(put, this, args); }; }
+export function openDatabase(factory, name, create) {`);
+const FAILED_MOVE = patched('src/background/library-lifecycle.js', "report('activating'); const activatedAt = at();\n        await decide({ ...retired", "if (!(await area.get({ 'test-allow': 0 }))['test-allow']) throw new DOMException('Synthetic full disk', 'QuotaExceededError'); report('activating'); const activatedAt = at();\n        await decide({ ...retired");
+const ready = "await call('migrate');await call('finishLookupKeys');await job('prepare');await job('full','gog');await job('full','epic');";
+
+const parts = {
+  together: () => withBrowser(browser => report('a large import, quick scans, purchases, metadata, personal changes, matching and two open pages at once', async () => {
+    const evaluate = await browser.open(PAGE); await evaluate(`await place('large');${ready}await openPages(2);return true;`);
+    const out = await evaluate(`const before=(await stored()).library;startChanges(['alias','reading','correction','join']);let done=false;const seen={visible:[],matched:0},big=job('full','epic',1500).finally(()=>{done=true;});
+      const loop=async(work,wait)=>{let count=0;do{await work();count++;await new Promise(go=>setTimeout(go,wait));}while(!done);return count;};
+      const counts=await Promise.all([loop(()=>job('quick','gog'),20),loop(()=>job('purchase'),20),loop(()=>job('metadata'),20),loop(async()=>{const reply=await chrome.runtime.sendMessage({type:'MATCH_ITEMS',items:Object.values(before.providerItems).filter(item=>['game','book'].includes(item.mediaType)).slice(0,50).map((item,n)=>({requestId:'r'+n,title:item.title,mediaType:item.mediaType}))});if(!reply.ok||reply.results.some(row=>row.owned===undefined))throw Error('matching: '+JSON.stringify(reply).slice(0,300));seen.matched+=reply.results.length;seen.visible.push((await call('state')).items);},30),big]);
+      const changes=await stopChanges(),found=await check(),after=(await stored()).library,items=Object.values(after.providerItems),ids=new Set(items.map(item=>item.id)),old=Object.values(before.providerItems);
+      return {counts:counts.slice(0,4),changes,found,seen:{matched:seen.matched,growing:new Set(seen.visible).size},ids:ids.size===items.length,lost:old.filter(item=>!ids.has(item.id)).length,arrived:items.filter(item=>item.provider==='epic'&&item.providerItemId.startsWith('new-')).length,gog:items.filter(item=>item.provider==='gog'&&item.providerItemId.startsWith('new-')).length,bought:items.filter(item=>item.title.startsWith('Bought ')).length,history:Object.keys(after.providerHistory).length-Object.keys(before.providerHistory).length,recorded:Object.values(after.providerProfiles).filter(entry=>['gog','epic','fanatical'].includes(entry.provider)).map(entry=>entry.state.recordCount-items.filter(item=>item.profileId===entry.profileId).length),pages:await pagesEqual()};`);
+    const [quick, bought] = out.counts; assert.deepEqual(out.changes.refused, []); assert.equal(out.found.place, 'new'); assert.equal(out.ids, true); assert.equal(out.lost, 0); assert.equal(out.arrived, 1500); assert.equal(out.gog, quick * 3); assert.equal(out.bought, bought); assert.equal(out.history, 0); assert.ok(out.recorded.every(value => value === 0), JSON.stringify(out.recorded)); assert.equal(out.pages, 2); assert.ok(out.found.confirmed > 5);
+    return { quickScans: quick, purchases: bought, metadata: out.counts[2], matched: out.seen.matched, sizesSeen: out.seen.growing, personal: out.found.confirmed, titles: out.found.items };
+  })),
+  ended: () => withBrowser(browser => report('the background ended and the browser killed during a large import', async () => {
+    let evaluate = await browser.open(PAGE); await evaluate(`await place('large');${ready}return true;`); const rounds = []; let total = 0;
+    for (let round = 0; round < 6; round++) {
+      const tag = round * 10000, before = await evaluate(`await patient(()=>job('prepare'));return Object.keys((await stored()).library.providerItems).length;`);
+      // The number continues, so that every round brings titles of its own.
+      await evaluate(`await job('from',${tag});globalThis.big=job('full','epic',1200).then(()=>'done',error=>'no answer');return true;`); await pause(250 + round * 170);
+      if (round % 3 === 2) { await browser.stop({ kill: true }); await browser.start(); evaluate = await browser.open(PAGE); } else { await browser.stopBackground(); }
+      // Nothing is asked again: the next start of the background alone completes what was received.
+      const found = await evaluate(`await patient(()=>call('state'));let last=-1,same=0;for(let n=0;n<150&&same<6;n++){await new Promise(go=>setTimeout(go,200));const now=Object.keys((await stored()).library.providerItems).length;same=now===last?same+1:0;last=now;}const {library}=await stored(),items=Object.values(library.providerItems),epic=Object.values(library.providerProfiles).find(entry=>entry.provider==='epic');const {place}=await check();return {place,arrived:items.filter(item=>/^new-/.test(item.providerItemId)&&item.provider==='epic'&&Number(item.providerItemId.slice(4))>${tag}).length,total:items.length,unique:new Set(items.map(item=>item.id)).size,recorded:epic.state.recordCount-items.filter(item=>item.profileId===epic.profileId).length,history:Object.keys(library.providerHistory).length,status:epic.state.syncHealth.status};`);
+      assert.equal(found.place, 'new'); assert.equal(found.total, found.unique); assert.equal(found.recorded, 0); assert.ok([0, 1200].includes(found.arrived), `all titles or none: ${JSON.stringify(found)}`); assert.equal(found.total, before + found.arrived, 'nothing else changed'); total += found.arrived; rounds.push([found.arrived, found.status]);
+    }
+    assert.ok(total > 0, 'at least one plan was continued'); return { rounds };
+  })),
+  full: () => withBrowser(browser => report('a full storage during a large import', async () => {
+    const evaluate = await browser.open(PAGE), out = await evaluate(`await place('small');${ready}const before=Object.keys((await stored()).library.providerItems).length;const found=[];for(const left of [0,3,600,1100]){await chrome.storage.local.set({'test-refuse':left});await new Promise(go=>setTimeout(go,150));let error='';try{await job('full','epic',600);}catch(reason){error=reason.message.split('\\n')[0];}await chrome.storage.local.remove('test-refuse');await new Promise(go=>setTimeout(go,150));const {place}=await check();const during=Object.keys((await stored()).library.providerItems).length;await job('prepare');await job('from',(found.length+1)*10000);await job('full','epic',0);const {library}=await stored(),items=Object.values(library.providerItems);found.push({left,error,place,more:during-before,unique:new Set(items.map(item=>item.id)).size===items.length,history:Object.keys(library.providerHistory).length});}return {before,found};`);
+    for (const row of out.found) { assert.equal(row.error, row.left < 100 ? 'There is not enough storage space. Nothing was changed.' : 'There is not enough storage space to finish this import. What was received is kept. Free some space, then scan again.'); assert.equal(row.place, 'new'); assert.equal(row.unique, true); assert.equal(row.history, 0, 'nothing was retired'); } return out;
+  }), REFUSE),
+  failed: () => withBrowser(browser => report('scans, imports, purchases, metadata, matching and export after a move that failed', async () => {
+    let evaluate = await browser.open(PAGE); const work = `const jobs=async()=>{await job('prepare');await job('from',${1});await job('full','gog');await job('full','epic',300);await job('quick','gog');await job('purchase');await job('metadata');};const about=async()=>{const {place,library}=await stored(),items=Object.values(library.providerItems),bought=items.find(item=>item.title.startsWith('Bought ')),reply=await chrome.runtime.sendMessage({type:'MATCH_ITEMS',items:[{requestId:'a',title:bought.title,mediaType:'game'}]}),{createBackup}=await import('./src/lib/storage.js');createBackup(library);return {place,titles:items.length,fresh:items.filter(item=>item.providerItemId.startsWith('new-')).length,owned:reply.results?.[0]?.owned,enriched:Object.keys(library.enrichmentHistory).length+items.filter(item=>item.metadata.enrichments?.length||item.metadata.googleBooks).length,accounts:Object.values(library.providerProfiles).filter(entry=>['gog','epic'].includes(entry.provider)).map(entry=>entry.state.syncHealth?.status)};};`;
+    await evaluate(`await place('small');for(let n=0;n<3;n++)try{await call('migrate');throw Error('moved');}catch(error){if(error.message==='moved')throw error;}return true;`);
+    const old = await evaluate(`${work}await jobs();return await about();`); assert.equal(old.place, 'old'); assert.equal(old.fresh, 303); assert.equal(old.owned, true); assert.deepEqual(old.accounts, ['succeeded', 'succeeded']);
+    await browser.stopBackground(); evaluate = await browser.open(PAGE); const kept = await evaluate(`${work}const before=await patient(about);const saved=JSON.stringify(sortedLibrary((await stored()).library));await area.set({'test-allow':1});await patient(()=>call('migrate'));const same=JSON.stringify(sortedLibrary((await stored()).library))===saved;return {before,same,after:await about()};`);
+    assert.deepEqual(kept.before, old); assert.equal(kept.same, true); assert.deepEqual(kept.after, { ...old, place: 'new' }); return old;
+  }), FAILED_MOVE),
+};
+const queue = Object.keys(parts).filter(part => only.includes(part)); await Promise.all([0, 1, 2].map(async () => { for (let part; (part = queue.shift());) await parts[part](); }));
+if (!ran) { failed++; console.log('FAIL Nothing was checked.'); } console.log(`${failed ? failed + ' failed' : 'All passed'} in ${Math.round((Date.now() - started) / 1000)} s.`); if (failed) process.exitCode = 1;

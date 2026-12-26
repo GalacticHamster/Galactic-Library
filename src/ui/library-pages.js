@@ -5,7 +5,7 @@
  * lib/storage.js has the same name and the same results here.
  *
  * - A page reads the library directly from its database, in one consistent view, and asks the background
- *   only when it cannot see that database (private windows in Firefox).
+ *   when it cannot see that database (private windows in Firefox), also for the records that changed.
  * - A saved change arrives as its few changed records. Changes of other pages are named in a notice and
  *   read one by one. Only when a notice was missed, or another library became current, is everything read again.
  * - Before the move to the new storage, every call goes to the existing operations.
@@ -68,9 +68,20 @@ let shown = null, pending = 0, idle = [];
 const own = async work => { pending++; try { return await work(); } finally { if (!--pending) { const waiting = idle; idle = []; for (const go of waiting) go(); } } };
 const settled = () => (pending ? new Promise(done => idle.push(done)) : null);
 
+/** The few reads that follow a change, for a page that cannot open the database. */
+const remote = Object.fromEntries(['getRevision', 'readRecords', 'listCompanionFeeds'].map(read => [read, async names => { const answer = await chrome.runtime.sendMessage({ type: 'GL_LIBRARY_RECORDS', read, names }); if (!answer?.value) throw Error('The background did not answer.'); return answer.value; }]));
+/**
+ * The complete library from the background. When nothing changed while it was read, its revision is known
+ * and later changes are taken over record by record. Otherwise the next change reads everything again.
+ */
+async function throughBackground(diagnosticLookupId) {
+  shown = null; const before = await remote.getRevision().catch(() => null), view = await original.getCommittedLibraryView(diagnosticLookupId), after = before && await remote.getRevision().catch(() => null), generation = generationIn(after);
+  if (generation && generation === generationIn(before) && after.epoch === before.epoch) { reader = { generation, storage: remote }; shown = { generation, epoch: after.epoch, database: view.database, seen: new Map(), done: new Set() }; }
+  return view;
+}
 export async function getCommittedLibraryView(diagnosticLookupId = null) {
   const view = await fromCurrent(async ({ generation, storage }) => ({ generation, ...await storage.readView() }));
-  if (!view) { shown = null; return original.getCommittedLibraryView(diagnosticLookupId); }
+  if (!view) return throughBackground(diagnosticLookupId);
   const database = usePrepared(libraryForPages(view.library), view.entries); shown = { generation: view.generation, epoch: view.revision.epoch, database, seen: new Map(), done: new Set() };
   return { database, preferences: await preferences(), ...(view.damaged ? { libraryHealth: { kind: 'damaged-records', text: DAMAGED_TEXT } } : {}) };
 }

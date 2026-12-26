@@ -23,6 +23,7 @@ import { HISTORY_KINDS, SEEN, USER_KINDS, createAssembler, historyRow, keyRow, p
 import { providerItemKey, rebuildCanonicalItems, validateDatabase } from '../lib/models.js';
 import { profileCounts, profileDependencies, removeProfileData } from '../lib/profile-management.js';
 import { providerCheckDigest } from '../lib/provider-scan-checks.js';
+import { StorageInterfaceError } from '../lib/storage-interface.js';
 import { validateSyncHealth } from '../lib/sync-health.js';
 import { createStorageWriter } from './storage-writer.js';
 import { eachRow, primary } from './library-database.js';
@@ -387,6 +388,8 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
     await storage.exclusively(() => storage.saveResult({ work: [['put', { kind: PLAN, id: provider, batch: 0, part: 0, ...header }]] }));
   }
 
+  /** The received titles are saved and the import continues by itself, so "nothing was changed" would be wrong. */
+  const unfinishedImport = error => { if (error?.code !== 'storage-quota') throw error; throw new StorageInterfaceError('storage-quota', 'There is not enough storage space to finish this import. What was received is kept. Free some space, then scan again.', { cause: error, retryable: true }); };
   async function commitScan(args, options) {
     const [provider, values, details, snapshot, scanToken, tabId = null, includeResult = false, fingerprint = null] = args;
     const answered = async (held, receipt) => { const loaded = held?.outcome.database ?? (await load(storage, area, { accounts: [receipt.profileId] })).base; if (!includeResult) return loaded; return held ? { ...held.result, database: loaded } : { database: loaded, scanResult: repeatedResult(loaded, provider, receipt.profileId, values) }; };
@@ -395,14 +398,14 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
     const same = receipt => { if (receipt.requestDigest !== digest) throw Error('This scan already completed with different results. Start a fresh scan.'); };
     const repeated = await known(); if (repeated && (await storage.getAccount(repeated.profileId))?.state.syncHealth?.attemptRef === repeated.attemptRef) { same(repeated); return { result: await answered(null, repeated), saved: null }; }
     const unfinished = await readPlan(provider);
-    if (unfinished?.scanToken === scanToken) { same(unfinished.receipt); const saved = await carryOut(provider), receipt = await known(); if (!receipt) throw Error(SUPERSEDED); return { result: await answered(null, receipt), saved }; }
+    if (unfinished?.scanToken === scanToken) { same(unfinished.receipt); const saved = await carryOut(provider).catch(unfinishedImport), receipt = await known(); if (!receipt) throw Error(SUPERSEDED); return { result: await answered(null, receipt), saved }; }
     if (provider === 'amazon-games') return commitWholeScan(args, options, digest);
 
     const scope = await scanScope(args), held = await calculate('commitProviderScan', args, scope, options); held.outcome = held.results();
     const scan = held.loaded.work[SCANS_KEY][provider], { changes, final } = planScan(held, provider, scan, scope), work = new Map(held.outcome.work); work.delete(SCANS_KEY);
     const header = { scanToken, profileId: scan.profileId, final, work: [...work], receipt: { scanToken, tabId, mode: details.syncMode, profileId: scan.profileId, attemptRef: scan.attemptRef, requestDigest: digest, finishedAt: new Date().toISOString() } };
     await before(held); let saved;
-    if (changes.length <= GROUP) saved = await storage.exclusively(() => finishScan(provider, header, changes)); else { await writePlan(provider, header, changes); saved = await carryOut(provider); }
+    if (changes.length <= GROUP) saved = await storage.exclusively(() => finishScan(provider, header, changes)); else { await writePlan(provider, header, changes); saved = await carryOut(provider).catch(unfinishedImport); }
     if (!saved) throw Error(SUPERSEDED); await afterwards(held); return { result: await answered(held), saved };
   }
   /** Amazon Games can combine titles that decisions of the whole library refer to, so it is saved as a whole. */
