@@ -369,3 +369,30 @@ for(const provider of ['humble','fanatical']){
   }
  });
 }
+
+// Known defect PS-3 (docs/development/maintenance-backlog.md): a purchase that is saved in the companion while
+// Galactic Library renews the connection after a restore. Found with the installed extensions; forced here.
+async function renewalRace(provider){
+ const f=fixture(provider,{gl:[row(1,provider)],companion:[row(1,provider)]}),{gl,companion}=f.nodes;await gl.coordinator.discover(provider);assert.equal((await f.drain()).status,'synced');
+ // What a restore does with the saved relationship, in every version.
+ const {patch}=await Y.restorationPatch({get:async()=>structuredClone(gl.saved)},{[provider]:[gl.accountId]});gl.saved={...gl.saved,...patch};let once=false;
+ gl.intercept=async(_,m)=>{if(once||m.type!==Y.PREFIX+'ACCEPT')return;once=true;companion.records.push(row(2,provider));};
+ await gl.coordinator.discover(provider,undefined,true);gl.intercept=null;assert(once,'a purchase was saved during the renewal');await f.drain();
+ return {...f,state:side=>f.nodes[side].saved[Y.KEY][provider],ids:side=>f.nodes[side].records.map(r=>r.providerItemId).sort()};
+}
+for(const provider of ['humble','fanatical']){
+ test('PS-3 known failure: '+provider+' a purchase during the renewal after a restore should not end the connection',{todo:'PS-3: needs a shared purchase-sync correction, together with PS-1 and PS-2'},async()=>{
+  const f=await renewalRace(provider);try{await f.nodes.gl.coordinator.discover(provider,undefined,true);await f.drain();assert.equal(f.state('gl').status,'synced');assert.deepEqual(f.ids('gl'),f.ids('companion'));}finally{f.dispose();}
+ });
+ test('PS-3 observed behavior: '+provider+' sharing stops, nothing is lost, and Repair connection recovers it',async()=>{
+  const f=await renewalRace(provider);try{
+   for(const name of ['gl','companion']){f.start(name);await f.nodes[name].coordinator.startup();}await f.nodes.gl.coordinator.discover(provider,undefined,true);await f.drain();
+   assert.equal(f.state('gl').status,'attention');assert.equal(f.state('gl').previouslyConfirmed,true);assert.notEqual(f.state('gl').id,f.state('companion').id);assert.deepEqual(f.ids('gl'),[row(1,provider).providerItemId]);assert.equal(f.ids('companion').length,2);
+   // A person repairs it later, when the attempts from the restart have ended.
+   await new Promise(done=>setTimeout(done,50));
+   const c=await f.nodes.gl.coordinator.local({action:'syncChoices',provider}),[local]=c.accounts,[remote]=c.remoteAccounts;
+   await f.nodes.gl.coordinator.local({action:'syncRepair',provider,peerId:c.peerId,localId:local.stableId,remoteId:remote.stableId,confirmed:true,sameAccount:true,expectedId:c.state.id,expectedRemoteId:c.remoteRelationshipId,localFingerprint:local.fingerprint,remoteFingerprint:remote.fingerprint});
+   assert.equal((await f.drain()).status,'synced');assert.deepEqual(f.ids('gl'),f.ids('companion'));
+  }finally{f.dispose();}
+ });
+}

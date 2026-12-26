@@ -4,6 +4,8 @@
 // back to a released version and is updated again. The companion stays installed throughout; a purchase saved
 // there in every phase must arrive exactly once. Released packages, disposable profile, synthetic data only.
 //   node scripts/check-phase3b-sharing-browser.mjs [--companion=fanatical|humble|humble,fanatical] [--older=1.3.0] [--firefox]
+//   --restores=20 only repeats a restore with purchases before and after it, and counts the failures. With
+//   GL_RUNTIME_PACKAGE this also measures a released version.
 // GL_RUNTIME_PACKAGE, HB_RUNTIME_PACKAGE and FAN_RUNTIME_PACKAGE test other archives. The released companions are used unchanged.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
@@ -27,10 +29,10 @@ async function buy(title) {
     await open(provider); await evaluate(`const key='${fan ? 'fanaticalLibraryItems' : 'libraryItems'}',saved=await chrome.storage.local.get({[key]:[]});await chrome.storage.local.set({[key]:[...saved[key],${JSON.stringify(item)}]});return true;`);
   }
 }
-async function arrived(label) {
+async function arrived(label, seconds = 90) {
   await open('gl', 'options.html'); const states = {};
   for (const provider of providers) {
-    await until(`${label}: ${provider} purchases`, `const S=await import('./src/lib/storage.js');const titles=Object.values((await S.getDatabase()).providerItems).filter(i=>i.provider==='${provider}').map(i=>i.title);return ${JSON.stringify(bought)}.every(title=>titles.includes(title));`, 90);
+    await until(`${label}: ${provider} purchases`, `const S=await import('./src/lib/storage.js');const titles=Object.values((await S.getDatabase()).providerItems).filter(i=>i.provider==='${provider}').map(i=>i.title);return ${JSON.stringify(bought)}.every(title=>titles.includes(title));`, seconds);
     const { state, titles, history } = await until(`${label}: ${provider} settled`, `const s=(await chrome.runtime.sendMessage({type:'GH_PURCHASE_ACTION',action:'syncState',provider:'${provider}'})).state;if(s?.status!=='synced'||s.pending)return null;const S=await import('./src/lib/storage.js'),d=await S.getDatabase();return {state:{id:s.id,localId:s.localId},titles:Object.values(d.providerItems).filter(i=>i.provider==='${provider}').map(i=>i.title).sort(),history:Object.keys(d.providerHistory).length};`, 90);
     assert.deepEqual(titles, [...bought].sort(), `${label}: every purchase once`); assert.equal(history, 0); states[provider] = state;
   }
@@ -46,6 +48,20 @@ try {
     await open(provider); await evaluate(`await chrome.runtime.sendMessage({type:'${provider === 'fanatical' ? 'FANATICAL_STORE' : 'HCL_STORE'}',operation:'patch',args:[{galacticLibraryExtensionId:${JSON.stringify(lab.extensions.gl.id)}}]});return true;`);
   }
   await buy('Bought with 1.3.0'); const first = await arrived('released version');
+  const restores = Number(option('restores', '0')); if (restores) {
+    await install('gl', 'next', 'options.html'); await until('library', `return document.querySelector('#library-load-status').hidden`, 60); let missing = 0;
+    for (let n = 0; n < restores; n++) {
+      await open('gl', 'options.html'); const text = await evaluate(`${HELP}return await backup();`); await buy(`Round ${n}, after the backup`); await arrived(`round ${n}, before`); await open('gl', 'options.html');
+      await evaluate(`${HELP}const text=${JSON.stringify(text)},{restoreToken}=await S.beginBackupRestore({totalBytes:new TextEncoder().encode(text).length});for(let at=0,i=0;at<text.length;at+=1e6,i++)await S.appendBackupRestoreChunk(restoreToken,i,text.slice(at,at+1e6));await S.commitBackupRestore(restoreToken,{confirmed:true,expectedDigest:(await S.getLibraryRevisionDigest()).digest});return true;`); await buy(`Round ${n}, after the restore`);
+      try { await arrived(`round ${n}, after`, 30); } catch (error) {
+        missing++; console.log(`MISSING in round ${n}: ${error.message.slice(0, 90)}`);
+        for (const role of ['gl', ...providers]) { await open(role); console.log(role, await evaluate(`const all=await chrome.storage.local.get(null);const {libraryStorageArea}=await import('./src/background/private-storage.js').catch(()=>({}));const own=libraryStorageArea?await libraryStorageArea(chrome,indexedDB).get(null):all;return JSON.stringify({at:new Date().toISOString(),sync:own.galacticPurchaseSync??all.galacticPurchaseSync,sharing:own.galacticPurchaseSharing??all.galacticPurchaseSharing}).slice(0,1800);`)); }
+        // Whether it recovers by itself, and how long that takes.
+        const since = Date.now(); console.log(await arrived(`round ${n}, later`, 150).then(() => `recovered after another ${Math.round((Date.now() - since) / 1000)} s`, () => 'did not recover in 150 s')); break;
+      }
+    }
+    console.log(`${missing} of ${restores} restores lost the connection.`); throw Object.assign(Error('repeated'), { finished: true });
+  }
   await buy('Bought before the move'); await install('gl', 'next', 'options.html'); await until('move', `${HELP}return (await call('state')).status==='active';`, 60); let state = await arrived('waiting purchase after the move'); assert.deepEqual(state, first, 'the same connection and account');
   await buy('Bought with the new storage'); await arrived('new storage');
   // A backup is restored; a later purchase that the backup does not hold comes from the companion again.
@@ -56,4 +72,4 @@ try {
   assert.equal(await install('gl', 'older', 'options.html'), older); await arrived(`back in ${older}`); await buy(`Bought with ${older} again`); await arrived(`used in ${older}`);
   await install('gl', 'next', 'options.html'); await until('second move', `${HELP}const s=await call('state');if(s.status==='old')await call('migrate').catch(()=>{});return (await call('state')).status==='active';`, 60); await buy('Bought after the second update'); await arrived('updated again');
   console.log(`All passed in ${Math.round((Date.now() - started) / 1000)} s.`);
-} catch (error) { console.error(`FAIL ${firefox ? 'Firefox' : 'Chrome'} ${label}\n${error.stack.slice(0, 1500)}`); process.exitCode = 1; } finally { await lab.dispose(); }
+} catch (error) { if (!error.finished) { console.error(`FAIL ${firefox ? 'Firefox' : 'Chrome'} ${label}\n${error.stack.slice(0, 1500)}`); process.exitCode = 1; } } finally { await lab.dispose(); }

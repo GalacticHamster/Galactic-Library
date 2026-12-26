@@ -48,3 +48,21 @@ Accepted defects that do not block a release. Each entry stays open until its co
 - Run in a controlled order, the released 1.3.0 code connects the two accounts again at the first discovery that is not skipped. The difference between the runs is therefore only whether that discovery happens before the check reads the state.
 
 **Notes for the correction.** The disconnect choice must be saved in the same step as the removed relationship. An older companion can still ask to connect; that request must not undo the choice. Legacy disconnected states from before the opt-out model are not explicit choices and keep their current treatment. The correction needs mixed-version checks, and the check above must pass repeatedly in both browsers.
+
+## PS-3: a purchase saved while the connection is renewed after a restore stops purchase sharing
+**Status:** open. Found during Phase 3B milestone 6. Present in the finalized Galactic Library 1.3.0 and 1.3.1, Humble Library 1.3.0 and Fanatical Library 1.2.0, which all carry the same `purchase-sync.js`. Consider it together with PS-1 and PS-2.
+
+**Trigger.** Restoring a backup in Galactic Library renews the connection to each companion by itself. That takes well under a second. If the companion saves a purchase in exactly that moment, it refuses the offer because its saved purchases have changed.
+
+**Observed behavior.** Galactic Library keeps its new, unaccepted relationship and the companion its former one. The next attempt compares the two, reports "The purchase-sync account relationship changed. Repair the connection." and stops. Waiting and restarting do not help.
+
+**Effect.** Saved purchases, accounts and reviews are unchanged in both extensions. New purchases are not shared until the connection is repaired.
+
+**Recovery.** Open the purchase connection, then **Advanced: accounts and diagnostics**, and choose **Repair connection**. All purchases are shared again, including those saved meanwhile.
+
+**Evidence.**
+
+- `tests/purchase-sync.test.mjs`, "PS-3 observed behavior" and "PS-3 known failure" (marked `todo`), force the order with the unchanged sharing code.
+- `node scripts/check-phase3b-sharing-browser.mjs --companion=humble,fanatical --restores=15` saves a purchase directly after each restore. In Chrome it failed in 1 of 28 restores with the new storage and in none of 30 with 1.3.1. One earlier run with the new storage failed in the same step. The storage of the library is not involved, but a restore returns sooner there, so the script reaches the short interval more often.
+
+**Proposed correction.** When the setup of a renewal was not accepted and the companion still holds exactly the relationship that it should replace, for the same two accounts, the next discovery should start the renewal again with current data instead of comparing the two identities.
