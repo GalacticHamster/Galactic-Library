@@ -39,7 +39,7 @@ const target = async operation => {
 export function routeOperations(writer) {
   const reading = async (operation, args, timing, options) => { const storage = await (await lifecycle())?.currentStorage(); return storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options); };
   const routed = async (operation, args, timing, options) => {
-    const found = await target(operation); if (found) { const end = timing?.begin?.('storage_write'); try { return await found(args, options); } finally { end?.(); } }
+    const found = await target(operation); if (found) { const end = timing?.begin?.('storage_write'); try { return await (await lifecycle()).awake(() => found(args, options)); } finally { end?.(); } }
     // The existing storage may hold the current library while a library that was moved earlier is still kept.
     const life = operation === 'removeProviderProfile' ? await lifecycle() : null; await life?.forgetAccount(args[0], 'before');
     try { const answer = await writer.execute(operation, args, timing, options); await life?.forgetAccount(args[0], 'after'); return answer; }
@@ -93,7 +93,7 @@ export function registerDevelopmentStorage({ writer, area, ready, onPurchaseSync
     // Nothing waits for the lookup keys except the changes that need them.
     void steps.then(() => life.finishLookupKeys()).catch(() => { /* continued by the next change that needs them, or the next start */ }); return steps; };
   runtime.onInstalled.addListener(({ reason, previousVersion }) => { if (reason === 'update' && isOlder(previousVersion)) { steps = steps.catch(() => {}).then(() => life.olderVersionRan()); void move(); } });
-  void move().then(async () => { await (await life.operations())?.resume(); }).catch(() => { /* continued at the next start or by the next scan */ });
+  void move().then(async () => { await life.awake(async () => (await life.operations())?.resume()); }).catch(() => { /* continued at the next start or by the next scan */ });
   // The numbers in the popup. Without an answer the popup counts the titles itself.
   runtime.onMessage.addListener((request, sender, respond) => {
     if (request?.type !== LIBRARY_COUNTS_MESSAGE || sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL('popup.html'))) return undefined;

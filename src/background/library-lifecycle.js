@@ -72,13 +72,18 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   const at = () => new Date(now()).toISOString();
   let busy = null, progress = null, session = null, adapter = null;
 
-  // One lifecycle step at a time. The browser would end an idle background in the middle of long work.
+  /** The browser would end a background in the middle of long work: Firefox after 30 seconds without a call to the browser. */
+  async function awake(work) {
+    const timer = setInterval(() => { try { keepAlive(); } catch { /* only a hint to the browser */ } }, 10000);
+    try { return await work(); } finally { clearInterval(timer); }
+  }
+  // One lifecycle step at a time.
   async function alone(name, work) {
     const occupied = () => stop('busy', 'Another library operation is still running. Wait for it to finish.'); if (busy) occupied();
-    busy = name; const timer = setInterval(() => { try { keepAlive(); } catch { /* only a hint to the browser */ } }, 20000);
+    busy = name;
     // The browser may run two backgrounds for a moment, for example during an update. Its lock ends with the background that holds it.
-    try { return await (locks ? locks.request('galactic-library-lifecycle', name === 'start' ? {} : { ifAvailable: true }, lock => (lock ? work() : occupied())) : work()); }
-    finally { clearInterval(timer); busy = null; progress = null; }
+    try { return await awake(() => (locks ? locks.request('galactic-library-lifecycle', name === 'start' ? {} : { ifAvailable: true }, lock => (lock ? work() : occupied())) : work())); }
+    finally { busy = null; progress = null; }
   }
   const report = (phase, done = null, total = null) => { progress = { operation: busy, phase, done, total }; try { onProgress(progress); } catch { /* a listener cannot stop the work */ } };
   const tryTo = async work => { try { await work(); return true; } catch { return false; } };
@@ -516,7 +521,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   async function finishLookupKeys() {
     const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); if (libraryKind(value) !== 'marker') return { built: 0 };
     // Browsing and matching gain most, so their blocks come first. A failure there holds nothing else up.
-    const storage = activeAdapter(value.generation); await storage.finishBlocks().catch(() => {}); return storage.finishLookupKeys();
+    const storage = activeAdapter(value.generation); return awake(async () => { await storage.finishBlocks().catch(() => {}); return storage.finishLookupKeys(); });
   }
   async function openLibrary() { const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); return libraryKind(value) === 'marker' ? activeAdapter(value.generation) : null; }
   /**
@@ -570,5 +575,5 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (removed.length) await area.set({ [PROFILE_HINTS]: null }); await area.remove([FORGETTING]);
   }
 
-  return Object.freeze({ operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
+  return Object.freeze({ awake, operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
 }
