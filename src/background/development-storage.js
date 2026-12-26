@@ -8,6 +8,8 @@ import { createLibraryLifecycle } from './library-lifecycle.js';
 import { PERSONAL_CHANGES } from './personal-changes.js';
 import { createLegacyBackup } from '../lib/legacy-backup.js';
 import { backupPieces, libraryForPages } from '../lib/library-export.js';
+import { STORAGE_OPERATIONS } from '../lib/storage-protocol.js';
+import { SCANS_KEY } from './library-operations.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences } from '../lib/ui-preferences.js';
 
 export const DEVELOPMENT_STORAGE_MESSAGE = 'GL_DEVELOPMENT_STORAGE', LIBRARY_COUNTS_MESSAGE = 'GL_LIBRARY_COUNTS', DEVELOPMENT_PAGE = 'library-storage.html';
@@ -21,21 +23,41 @@ const OPERATIONS = ['state', 'migrate', 'beginRestore', 'appendRestore', 'checkR
 export const isOlder = version => { const [major = 0, minor = 0] = String(version ?? '').split('.').map(Number); return major < 1 || major === 1 && minor < 4; };
 
 let current = null;
+const lifecycle = async () => { await current?.started; return current?.life ?? null; };
+/** Whether the library was moved while an operation waited in the queue of the existing storage, which then refused it. */
+const target = async operation => {
+  const life = await lifecycle(); if (!life) return null;
+  if (PERSONAL_CHANGES.includes(operation)) { const changes = await life.personalChanges(); return changes && ((args) => changes.execute(operation, args)); }
+  const operations = await life.operations(); return operations?.operations.includes(operation) ? (args, options) => operations.execute(operation, args, { page: Boolean(options.senderContext) }) : null;
+};
 /**
- * Personal changes go to the library that is current when they are made: the new storage after the move,
- * the existing operations before it. All other operations stay with the existing storage.
+ * Every operation goes to the library that is current when it is made: the new storage after the move, the
+ * existing storage before it. Settings that never belonged to the library stay with the existing writer.
  */
-export function routePersonalChanges(writer) {
-  const target = async () => { await current?.started; return (await current?.life.personalChanges()) ?? null; };
+export function routeOperations(writer) {
+  const reading = async (operation, args, timing, options) => { const storage = await (await lifecycle())?.currentStorage(); return storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options); };
   const routed = async (operation, args, timing, options) => {
-    const changes = await target(); if (changes) return changes.execute(operation, args);
-    try { return await writer.execute(operation, args, timing, options); }
-    // The library moved while this change waited in the queue. The existing storage refused it, so nothing was saved.
-    catch (error) { const moved = await target().catch(() => null); if (!moved) throw error; return moved.execute(operation, args); }
+    const found = await target(operation); if (found) { const end = timing?.begin?.('storage_write'); try { return await found(args, options); } finally { end?.(); } }
+    // The existing storage may hold the current library while a library that was moved earlier is still kept.
+    const life = operation === 'removeProviderProfile' ? await lifecycle() : null; await life?.forgetAccount(args[0], 'before');
+    try { const answer = await writer.execute(operation, args, timing, options); await life?.forgetAccount(args[0], 'after'); return answer; }
+    catch (error) { const moved = await target(operation).catch(() => null); if (!moved) throw error; return moved(args, options); }
   };
-  const reading = async (operation, args, timing, options) => { await current?.started; const storage = await current?.life.currentStorage(); return storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options); };
-  return { ...writer, execute: (operation, args = [], timing = null, options = {}) => (READS.includes(operation) ? reading(operation, args, timing, options) : PERSONAL_CHANGES.includes(operation) ? routed(operation, args, timing, options) : writer.execute(operation, args, timing, options)) };
+  const execute = (operation, args = [], timing = null, options = {}) => (READS.includes(operation) ? reading(operation, args, timing, options) : routed(operation, args, timing, options));
+  const operations = async () => (await lifecycle())?.operations();
+  return Object.freeze({
+    ...writer, ...Object.fromEntries(STORAGE_OPERATIONS.map(name => [name, (...args) => execute(name, args)])), execute,
+    async getQueryDatabase(options) { const storage = await (await lifecycle())?.currentStorage(); return storage ? (await storage.readLibrary()).library : writer.getQueryDatabase(options); },
+    async getProviderDatabase(provider, options) { return await (await operations())?.providerLibrary(provider) ?? writer.getProviderDatabase(provider, options); },
+    /** The accounts, and the titles of the selected account of one store. */
+    async providerLibrary(provider) { return await (await operations())?.providerLibrary(provider) ?? writer.execute('getDatabase'); },
+    async purchaseLibrary() { return await (await operations())?.purchaseLibrary() ?? writer.getQueryDatabase(); },
+    /** The scans that are running now, from the place where the current library keeps them. */
+    async runningScans() { const work = await (await operations())?.readWork(); return (work ?? await current.area.get({ [SCANS_KEY]: {} }))[SCANS_KEY] ?? {}; },
+  });
 }
+/** Purchase sharing needs the Humble and Fanatical accounts only. */
+export const purchaseWriter = writer => ({ ...writer, getQueryDatabase: () => writer.purchaseLibrary() });
 
 /** The answer to a request that only reads, or `null` while the existing storage is current. */
 export async function answerFromRecords(request, options = { cacheImmutableRecords: true, cacheCommittedProjection: true }) { await current?.started; return (await (await current?.life.matching())?.handle(request, options)) ?? null; }
@@ -60,16 +82,16 @@ async function readForPage(area, storage, operation, [first, second], owner) {
   const chunk = read.text.slice(second * PART, (second + 1) * PART), done = (second + 1) * PART >= read.text.length; read.expires = Date.now() + READ_MS; if (done) reads.delete(first); return { chunk, index: second, done };
 }
 
-export function registerDevelopmentStorage({ writer, area, ready, onPurchaseSyncInvalidated }) {
-  const { runtime } = chrome, announce = ({ revision, changed }) => { runtime.sendMessage({ type: LIBRARY_CHANGED_MESSAGE, revision, changed: changed.length > MAX_NAMED_CHANGES ? null : changed }).catch(() => { /* no page is open */ }); };
-  const life = createLibraryLifecycle({ area, writer, onPurchaseSyncInvalidated, onChanged: announce, appVersion: () => runtime.getManifest().version, keepAlive: () => { void runtime.getPlatformInfo(); } });
+export function registerDevelopmentStorage({ writer, area, ready, onPurchaseSyncInvalidated, onPurchases = () => {} }) {
+  const { runtime } = chrome, announce = ({ revision, changed }, providers) => { if (providers?.has('humble') || providers?.has('fanatical')) Promise.resolve().then(onPurchases).catch(() => {}); runtime.sendMessage({ type: LIBRARY_CHANGED_MESSAGE, revision, changed: changed.length > MAX_NAMED_CHANGES ? null : changed }).catch(() => { /* no page is open */ }); };
+  const life = createLibraryLifecycle({ area, writer, onPurchaseSyncInvalidated, onChanged: announce, onWork: keys => { runtime.sendMessage({ type: 'GL_PRIVATE_STORAGE_CHANGED', keys }).catch(() => {}); }, importSessionArea: chrome.storage.session, appVersion: () => runtime.getManifest().version, keepAlive: () => { void runtime.getPlatformInfo(); } });
   // The browser reports an update shortly after the start. Both lead to the same steps, one after the other.
   let steps = Promise.resolve(ready).then(() => life.start()); current = { life, writer, area, started: steps.catch(() => {}) };
   const move = () => { steps = steps.catch(() => {}).then(() => life.migrate({ automatic: true })).catch(() => { /* kept in the state and shown there */ });
     // Nothing waits for the lookup keys except the changes that need them.
     void steps.then(() => life.finishLookupKeys()).catch(() => { /* continued by the next change that needs them, or the next start */ }); return steps; };
   runtime.onInstalled.addListener(({ reason, previousVersion }) => { if (reason === 'update' && isOlder(previousVersion)) { steps = steps.catch(() => {}).then(() => life.olderVersionRan()); void move(); } });
-  void move();
+  void move().then(async () => { await (await life.operations())?.resume(); }).catch(() => { /* continued at the next start or by the next scan */ });
   // The numbers in the popup. Without an answer the popup counts the titles itself.
   runtime.onMessage.addListener((request, sender, respond) => {
     if (request?.type !== LIBRARY_COUNTS_MESSAGE || sender.id !== runtime.id || !sender.url?.startsWith(runtime.getURL('popup.html'))) return undefined;

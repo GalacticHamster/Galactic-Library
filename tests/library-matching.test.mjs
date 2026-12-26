@@ -22,7 +22,7 @@ export function storageOf(library, { size = 40, damage = () => {} } = {}) {
   const items = [...stores.items.values()].sort((a, b) => (a.recordRef < b.recordRef ? -1 : 1)), rows = [];
   for (let at = 0; at < items.length; at += size) { const row = packBlock('match', at ? items[at].recordRef : '', items.slice(at, at + size).map(item => matchEntry({ item, aliases: library.titleAliases[item.recordRef] ?? null, review: library.contentReviews[item.id] ?? null }))); rows.push({ ...row, opened: openBlock(row) }); }
   damage(rows); const cache = { sequence: 1, rows, past: {}, decided: {} };
-  return { matchBlocks: async () => cache, readMany: async requests => Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([name, work]) => [name, await work(tx, value => value, kind => kind)]))), readLibrary: async () => ({ library: structuredClone(library), damaged: [] }), listCompanionFeeds: async () => [] };
+  return { matchBlocks: async () => cache, readMany: async requests => Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([name, work]) => [name, await work(tx, value => value, kind => kind, rows => rows)]))), readLibrary: async () => ({ library: structuredClone(library), damaged: [] }), listCompanionFeeds: async () => [] };
 }
 const complete = library => registerCommittedSnapshot(Object.freeze(structuredClone(library)));
 const ask = (library, request) => handleExternalApiRequestAsync(library, request, { appVersion: '1.4.0', cacheImmutableRecords: true, cacheCommittedProjection: true });

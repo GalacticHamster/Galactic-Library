@@ -75,11 +75,11 @@ export function createLibraryMatching(storage, { onTiming = () => {} } = {}) {
 
   /** The small library for some requests, from one moment. `known` keeps records that were read already. */
   function smallLibrary({ refs, earlier, coverage }, { sequence, saved, known }) {
-    return storage.readMany({ library: async (tx, answer) => {
+    return storage.readMany({ library: async (tx, answer, _range, dated) => {
       const at = name => tx.objectStore(name), [state, policy, accounts, providers] = await Promise.all([answer(at('meta').get('library')), answer(at('meta').get('part:ownershipPolicy')), answer(at('accounts').getAll()), answer(at('providers').getAll())]);
       if (state.sequence !== sequence) throw new Changed();
       const items = new Map(), editions = new Map(), idToRef = known.ids;
-      const loadRef = async ref => { let item = known.items.get(ref); if (item === undefined) { const row = await answer(at('items').get(ref)); item = row !== undefined && readable('items', row) ? Object.freeze(row) : null; known.items.set(ref, item); if (item) idToRef.set(item.id, ref); } if (item) items.set(item.id, item); return item; };
+      const loadRef = async ref => { let item = known.items.get(ref); if (item === undefined) { const row = await answer(at('items').get(ref)); item = row !== undefined && readable('items', row) ? Object.freeze((await dated([row]))[0]) : null; known.items.set(ref, item); if (item) idToRef.set(item.id, ref); } if (item) items.set(item.id, item); return item; };
       const loadId = async id => { if (items.has(id)) return; let ref = idToRef.get(id); if (ref === undefined) { ref = await answer(at('items').index('id').getKey(id)) ?? null; idToRef.set(id, ref); } if (ref !== null) await loadRef(ref); };
       const found = (await Promise.all(refs.map(loadRef))).filter(Boolean);
       // Titles connected by decisions, over any number of steps.
@@ -145,11 +145,11 @@ export function createLibraryMatching(storage, { onTiming = () => {} } = {}) {
     for (let tries = 0; tries < 5; tries++) {
       const { rows, sequence } = await storage.matchBlocks({ pause: rest }), refs = rows.flatMap(({ opened }) => opened.refs.filter((_, index) => opened.info[index][0] === '!'));
       try {
-        const [base, feeds, { read }] = await Promise.all([accountsOnly(), storage.listCompanionFeeds(), storage.readMany({ read: async (tx, answer, range) => {
+        const [base, feeds, { read }] = await Promise.all([accountsOnly(), storage.listCompanionFeeds(), storage.readMany({ read: async (tx, answer, range, dated) => {
           if ((await answer(tx.objectStore('meta').get('library'))).sequence !== sequence) throw new Changed();
           const all = async kind => (await answer(tx.objectStore('userData').getAll(range(kind)))).filter(row => readable('userData', row)), [reviews, dismissed] = await Promise.all([all('ownershipReviews'), all('reminderReviews')]);
-          const items = (await Promise.all([...new Set([...refs, ...reviews.map(row => row.ref)])].map(ref => answer(tx.objectStore('items').get(ref))))).filter(item => item !== undefined && readable('items', item));
-          return { providerItems: Object.fromEntries(items.map(item => [item.id, item])), ownershipReviews: Object.fromEntries(reviews.map(row => [row.ref, row.value])), reminderReviews: Object.fromEntries(dismissed.map(row => [row.ref, row.value])) };
+          const items = (await Promise.all([...new Set([...refs, ...reviews.map(row => row.ref)])].map(ref => answer(tx.objectStore('items').get(ref))))).filter(item => item !== undefined && readable('items', item)), current = await dated(items);
+          return { providerItems: Object.fromEntries(current.map(item => [item.id, item])), ownershipReviews: Object.fromEntries(reviews.map(row => [row.ref, row.value])), reminderReviews: Object.fromEntries(dismissed.map(row => [row.ref, row.value])) };
         } }, ['meta', 'items', 'userData'])]);
         return { ...base, ...read, companionFeeds: Object.fromEntries(feeds.map(({ id, ...feed }) => [id, feed])) };
       } catch (error) { if (!(error instanceof Changed)) break; }

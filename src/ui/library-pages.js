@@ -22,6 +22,7 @@ import { MUTATION_DELTA_FORMAT } from '../lib/mutation-delta.js';
 import * as original from '../lib/storage.js';
 import { backupPieces, libraryForPages, profileForPages } from '../lib/library-export.js';
 import { UI_PREFERENCES_KEY, defaultUiPreferences, validateUiPreferences } from '../lib/ui-preferences.js';
+import { SEEN, withSeen } from '../lib/library-records.js';
 import { applyLibraryChanges, editionsOf, recordsByRef, usePrepared } from './library-rows.js';
 export * from '../lib/storage.js';
 
@@ -89,25 +90,36 @@ function take(epoch, delta, at = epoch) {
 export function applyMutationDelta(database, response) {
   if (!shown || response?.format !== MUTATION_DELTA_FORMAT || !response.revision) return applyLibraryChanges(database, response);
   if (generationIn(response.revision) !== shown.generation) { follower?.again(); return shown.database; }
-  take(response.revision.epoch, response.delta); follower?.gap(); return shown.database;
+  if (Object.hasOwn(response, 'changed') && !Object.hasOwn(response, 'at')) { follower?.again(); return shown.database; }
+  take(response.revision.epoch, response.delta, response.at); follower?.gap(); return shown.database;
+}
+/** Scans, imports and jobs name their changed records; the page reads them from the database. */
+async function withRecords(answer) {
+  if (answer?.format !== MUTATION_DELTA_FORMAT || !Object.hasOwn(answer, 'changed') || !shown || generationIn(answer.revision) !== shown.generation) return answer;
+  const from = shown, found = answer.changed && await changedRecords(answer.changed); return found && shown === from ? { ...answer, delta: found.delta, at: found.at } : answer;
 }
 const applied = async (name, answer) => {
+  if (name === 'commitEnrichmentBatch') return { ...answer, database: await applied('', answer.database) };
   if (answer?.format !== MUTATION_DELTA_FORMAT) return answer;
+  if (Object.hasOwn(answer, 'changed')) { const full = await withRecords(answer); if (full === answer) return (await getCommittedLibraryView()).database; answer = full; }
   const database = shown ? applyMutationDelta(shown.database, answer) : (await getCommittedLibraryView()).database; return name === 'confirmContentsSuggestions' ? { ...answer, database } : database;
 };
 // Operations that answer with the complete library today. With the new storage the answer is short and is applied here.
-const personal = Object.fromEntries(PERSONAL_CHANGES.map(name => [name, (...args) => own(async () => applied(name, await original[name](...args)))]));
+const JOBS = ['cancelProviderScan', 'selectProviderProfile', 'renameProviderProfile', 'removeProviderProfile', 'resetProviderProfileBaseline', 'removeCompanionFeed', 'commitEnrichmentBatch', 'saveOpenLibraryEnrichment', 'saveEnrichmentReview', 'dismissEnrichmentReview', 'undoEnrichmentSelection', 'applyReviewedEnrichments', 'dismissEnrichmentReviews', 'undoEnrichmentSelections', 'importPurchaseEvidence', 'refreshPurchaseEvidence', 'applyPurchaseEvidence', 'dismissPurchaseEvidence', 'saveGoogleBooksEnrichments', 'saveGoogleBooksGenreHints'];
+const personal = Object.fromEntries([...PERSONAL_CHANGES, ...JOBS].map(name => [name, (...args) => own(async () => applied(name, await original[name](...args)))]));
 export const {
   saveReadingState, removeReadingState, saveReadingOrder, removeReadingOrder, saveReminderReview, saveOwnershipPolicy, saveOwnershipReview, removeOwnershipReview, saveOwnershipCorrections, saveTitleAliases, savePreferredDisplayTitle,
   saveManualMatchDecision, removeManualMatchDecision, separateEdition, undoEditionSeparation, saveContentReview, confirmContentsSuggestions, removeContentReview, saveCoverageResolutions, saveCoverageReferenceDecision, saveComicCoverageMerge, removeComicCoverageMerge,
+  cancelProviderScan, selectProviderProfile, renameProviderProfile, removeProviderProfile, resetProviderProfileBaseline, removeCompanionFeed, commitEnrichmentBatch, saveOpenLibraryEnrichment, saveEnrichmentReview, dismissEnrichmentReview, undoEnrichmentSelection, applyReviewedEnrichments,
+  dismissEnrichmentReviews, undoEnrichmentSelections, importPurchaseEvidence, refreshPurchaseEvidence, applyPurchaseEvidence, dismissPurchaseEvidence, saveGoogleBooksEnrichments, saveGoogleBooksGenreHints,
 } = personal;
-export const compactStorage = Object.freeze({ ...original.compactStorage, ...Object.fromEntries(PERSONAL_CHANGES.map(name => [name, (...args) => own(() => original.compactStorage[name](...args))])) });
+export const compactStorage = Object.freeze({ ...original.compactStorage, ...Object.fromEntries([...PERSONAL_CHANGES, ...JOBS].map(name => [name, (...args) => own(async () => withRecords(await original.compactStorage[name](...args)))])) });
 
 // --- Changes of other pages and of the background -----------------------------------------------
 
 /** The changed records in the form of an answer, or `null` when only the complete library tells the difference. */
 async function changedRecords(names) {
-  if (names.some(([store, key]) => !['items', 'accounts', 'providers', 'editions', 'userData', 'history'].includes(store) && !(store === 'meta' && String(key).startsWith('part:')))) return null;
+  if (names.some(([store, key]) => !['items', 'accounts', 'providers', 'editions', 'userData', 'history', 'feeds'].includes(store) && !(store === 'meta' && (key === 'members' || /^(?:part|seen):/u.test(key))))) return null;
   // When an edition goes, its titles stand alone again: their editions follow from the titles themselves.
   const { database } = shown, wanted = [...names], listed = new Set(names.map(name => JSON.stringify(name)));
   for (const [store, key] of names) if (store === 'editions') for (const id of database.canonicalItems[key]?.providerItemIds ?? []) { const ref = database.providerItems[id]?.recordRef, name = ['items', ref]; if (ref && !listed.has(JSON.stringify(name))) { listed.add(JSON.stringify(name)); wanted.push(name); } }
@@ -117,8 +129,13 @@ async function changedRecords(names) {
     const row = rows[index];
     if (store === 'items') { const old = recordsByRef(database, [key])[0]; if (old && old.id !== row?.id) put('providerItems', old.id, null); if (row) put('providerItems', row.id, row); }
     else if (store === 'accounts') put('providerProfiles', key, row); else if (store === 'providers') put('providers', key, row?.state ?? null);
-    else if (store === 'editions') put('canonicalItems', key, row); else if (store === 'meta') delta[key.slice(5)] = row?.value ?? {}; else put(key[0], key[1], row?.value ?? null);
+    else if (store === 'editions') put('canonicalItems', key, row); else if (store === 'feeds' || key === 'members') return;
+    // Unchanged titles only have a new date. The page calculates it as the database does.
+    else if (store === 'meta' && key.startsWith(SEEN)) { if (row) for (const item of Object.values(database.providerItems)) if (item.profileId === key.slice(SEEN.length)) { const now = withSeen(item, row); if (now !== item && !delta.providerItems?.[item.id]) put('providerItems', item.id, now); } }
+    else if (store === 'meta') delta[key.slice(5)] = row?.value ?? {}; else put(key[0], key[1], row?.value ?? null);
   });
+  const clients = new Set(names.filter(([store]) => store === 'feeds').map(([, key]) => key[0]));
+  if (clients.size) { const feeds = new Map((await reader.storage.listCompanionFeeds()).map(({ id, ...feed }) => [id, feed])); for (const client of clients) put('companionFeeds', client, feeds.get(client) ?? null); }
   for (const edition of implied) put('canonicalItems', edition.id, edition);
   // A title belongs to one edition. What it belonged to before is replaced or gone.
   const editions = delta.canonicalItems ?? {}, moved = Object.values(editions).filter(Boolean).flatMap(edition => edition.providerItemIds), gone = Object.entries(delta.providerItems ?? {}).filter(([, item]) => !item).map(([id]) => id);

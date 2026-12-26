@@ -7,15 +7,23 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { createRelease, projectRoot, runtimeZip } from './release.mjs';
 
-export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/background/personal-changes.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js', 'src/background/library-matching.js', 'src/lib/library-blocks.js', 'src/lib/library-export.js', 'src/lib/title-lookup.js', 'src/ui/library-pages.js', 'src/ui/library-rows.js', 'src/ui/library-summary.js'];
-/** The one place where the background receives storage operations from its pages. */
-export const PERSONAL_OPERATIONS = 'createStorageMessageHandler(storageWriter, chrome.runtime)';
+export const DEVELOPMENT_MODULES = ['src/background/development-storage.js', 'src/background/indexeddb-library.js', 'src/background/library-database.js', 'src/background/library-lifecycle.js', 'src/background/library-repair.js', 'src/background/personal-changes.js', 'src/lib/library-check.js', 'src/lib/library-copy.js', 'src/lib/library-records.js', 'src/lib/library-status.js', 'src/ui/library-storage.js', 'src/background/library-matching.js', 'src/background/library-operations.js', 'src/lib/library-blocks.js', 'src/lib/library-export.js', 'src/lib/title-lookup.js', 'src/ui/library-pages.js', 'src/ui/library-rows.js', 'src/ui/library-summary.js'];
 /**
  * Where the packaged pages and the background meet the new storage. Every text must exist exactly once
  * (or `count` times), so a change of the packaged file is noticed when the development build is made.
  */
 export const CONNECTIONS = {
   'src/background/service-worker.js': [
+    // Every operation of pages, stores, companions and jobs goes to the library that is current.
+    ['const storageWriter = createStorageWriter(privateArea,', 'const existingWriter = createStorageWriter(privateArea,'],
+    ['downgradeSettleMs: 400 });', 'downgradeSettleMs: 400 });\nconst storageWriter = routeOperations(existingWriter);'],
+    // Purchase sharing reads two stores, and a store page reads its own account, not the library.
+    ['createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: storageWriter })', 'createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: purchaseWriter(storageWriter) })'],
+    ['purchaseAccounts(await storageWriter.getQueryDatabase(), provider)', 'purchaseAccounts(await storageWriter.purchaseLibrary(), provider)'],
+    ['Boolean((await privateArea.get({ galacticLibraryProviderScans: {} })).galacticLibraryProviderScans[provider])', 'Boolean((await storageWriter.runningScans())[provider])'],
+    ['committedIdentityView(database ?? await storageWriter.getQueryDatabase())', 'committedIdentityView(database ?? await storageWriter.purchaseLibrary())'],
+    [': getDatabase()).then(database => ({ database }))', ': storageWriter.providerLibrary(request.provider)).then(database => ({ database }))'],
+    ["storageWriter.execute('getDatabase', [], timing)", "storageWriter.providerLibrary('kindle')"],
     // Library comparisons of the own pages and of companions, and the reminder notice.
     [`storageWriter.getQueryDatabase()
       .then(database => handleExternalApiRequestAsync(database, { ...request, apiVersion: request.apiVersion ?? 1 }, { cacheImmutableRecords: true, cacheCommittedProjection: true })).then(sendResponse)`, `answerFromRecords({ ...request, apiVersion: request.apiVersion ?? 1 }).then(found => found ?? storageWriter.getQueryDatabase()
@@ -61,6 +69,12 @@ export const CONNECTIONS = {
 export function connected(path, text) {
   for (const [from, to, count = 1] of CONNECTIONS[path]) { const parts = text.split(from); if (parts.length !== count + 1) throw Error(`${path} no longer contains the expected text ${count} time(s), but ${parts.length - 1}: ${from.slice(0, 80)}`); text = parts.join(to); } return text;
 }
+/** Added to the background of the development build. */
+export const WORKER_END = `
+// Development build only.
+import { answerFromRecords, purchaseWriter, registerDevelopmentStorage, reminderSource, routeOperations } from './development-storage.js';
+registerDevelopmentStorage({ writer: existingWriter, area: privateArea, ready: storageReady, onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), onPurchases: () => observePurchaseSync() });
+`;
 const VERSION = '1.4.0', PAGE = 'library-storage.html';
 /** `sameIdentity` keeps the identity of the released add-on, for upgrade and downgrade tests in one disposable profile. */
 export async function developmentFiles({ firefox = false, sameIdentity = false } = {}) {
@@ -69,8 +83,7 @@ export async function developmentFiles({ firefox = false, sameIdentity = false }
   const manifest = JSON.parse(files.get('manifest.json')); manifest.version = VERSION; manifest.name = 'Galactic Library (storage development)'; if (manifest.permissions && !manifest.permissions.includes('unlimitedStorage')) manifest.permissions.push('unlimitedStorage');
   if (firefox && !sameIdentity) manifest.browser_specific_settings.gecko.id = 'galactic-library-storage-development@example.invalid';
   files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
-  const worker = 'src/background/service-worker.js', source = connected(worker, files.get(worker).toString('utf8').replace(/\r\n?/gu, '\n')).split(PERSONAL_OPERATIONS); if (source.length !== 2) throw Error('The background no longer registers its storage operations as expected.');
-  files.set(worker, Buffer.from(`${source.join(PERSONAL_OPERATIONS.replace('storageWriter', 'routePersonalChanges(storageWriter)'))}\n// Development build only.\nimport { answerFromRecords, registerDevelopmentStorage, reminderSource, routePersonalChanges } from './development-storage.js';\nregisterDevelopmentStorage({ writer: storageWriter, area: privateArea, ready: storageReady, onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events) });\n`));
+  const worker = 'src/background/service-worker.js'; files.set(worker, Buffer.from(connected(worker, files.get(worker).toString('utf8').replace(/\r\n?/gu, '\n')) + WORKER_END));
   for (const path of Object.keys(CONNECTIONS)) if (path !== worker) files.set(path, Buffer.from(connected(path, files.get(path).toString('utf8').replace(/\r\n?/gu, '\n'))));
   return files;
 }

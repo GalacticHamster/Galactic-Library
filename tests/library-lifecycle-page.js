@@ -11,11 +11,14 @@ import { unpackLibrary } from '../src/lib/library-copy.js';
 import { equalStoredJson } from '../src/lib/data-equality.js';
 import { validateDatabase } from '../src/lib/models.js';
 import { createBackup, parseBackup } from '../src/lib/storage.js';
+import { createIndexedDbStoreAdapter } from '../src/background/indexeddb-library.js';
+import { completeProviderSnapshot, completedScope } from '../src/lib/provider-snapshot.js';
+import { PROVIDER_SOURCES } from '../src/lib/metadata-validation.js';
 
 const real = libraryStorageArea(chrome, indexedDB), KEY = 'galacticLibraryDatabase', DAY = 864e5, PRIVATE = 'galactic-library-private';
 const load = async name => (await fetch(`/tests/${name}.json`)).json();
 const copy = value => structuredClone(value), json = value => JSON.parse(JSON.stringify(value));
-const { info: INFO, migration: MIGRATION, previous: PREVIOUS, returned: RETURNED, clearing: CLEARING } = LIFECYCLE_KEYS;
+const { info: INFO, migration: MIGRATION, previous: PREVIOUS, returned: RETURNED, clearing: CLEARING, forgetting: FORGETTING } = LIFECYCLE_KEYS;
 
 // --- A background that can stop, or be refused a write, at any single step ---------------------
 
@@ -166,6 +169,41 @@ const groups = {
       } catch (error) { throw Error(`${label}: ${error.message}\n${outcome.error?.message ?? 'finished'}\n${error.stack}`); }
     }
     return { steps, cases, before: returned, after: decided };
+  },
+  /** An account that is removed also leaves the copy of the previous library and a library that is only kept, wherever the background ends. */
+  async forgetting({ modes = ['reject', 'lost', 'crash-before', 'crash-after'] } = {}) {
+    const stored = (await prepare()).current, base = json(await (await fresh(stored)).writer.execute('getDatabase')), account = Object.values(base.providerProfiles).find(entry => Object.values(base.providerItems).some(item => item.profileId === entry.profileId)), { profileId } = account;
+    // One library was moved, an older version saved one again, and that one was moved as well: a current library, a copy, and a library that is only kept.
+    const setup = async () => { const first = await moved(stored); await first.life.close(); await real.set({ [KEY]: base }); const next = boot(); await next.life.start(); await next.life.migrate(); assert.equal((await databases()).length, 2); await endAll(); };
+    const run = async process => { const operations = await process.life.operations(), { dependencyStamp } = await operations.execute('previewProviderProfileRemoval', [profileId]); await operations.execute('removeProviderProfile', [profileId, dependencyStamp, true]); };
+    const places = async process => { const value = await real.get(null), copied = value[PREVIOUS] ? JSON.stringify(await unpackLibrary(value[PREVIOUS])).includes(profileId) : false, kept = []; for (const generation of await databases()) if (generation !== value[KEY].generation) { const adapter = createIndexedDbStoreAdapter({ indexedDB, generation, settingsArea: real }); try { kept.push(JSON.stringify((await adapter.readLibrary()).library).includes(profileId)); } finally { await adapter.close(); } } return { current: JSON.stringify(await current(process)).includes(profileId), copied, kept: kept.some(Boolean), note: Boolean(value[FORGETTING]) }; };
+    await setup(); const counting = boot(); await counting.life.start(); counting.own.count = 0; await run(counting); const steps = counting.own.count; assert.deepEqual(await places(counting), { current: false, copied: false, kept: false, note: false }); assert.ok((await counting.life.state()).previous, 'the copy stays, without the account'); let before = 0, after = 0;
+    for (const mode of modes) for (let step = 1; step <= steps; step++) {
+      await setup(); const process = boot({ plan: { step, mode } }); await run(process).catch(() => {}); await endAll(); const next = boot(); await next.life.start(); const found = await places(next), about = `step ${step} of ${steps}, ${mode}: ${JSON.stringify(found)}`;
+      if (found.current) { before++; assert.deepEqual(found, { current: true, copied: true, kept: true, note: false }, about); await run(next); assert.deepEqual(await places(next), { current: false, copied: false, kept: false, note: false }, about); } else { after++; assert.deepEqual(found, { current: false, copied: false, kept: false, note: false }, about); }
+      const last = boot(); await last.life.start(); assert.equal((await places(last)).current, false, about);
+    }
+    return { steps, cases: before + after, before, after };
+  },
+  /** Unfinished work when the library is repaired or prepared for an older version. */
+  async jobs() {
+    const stored = (await prepare()).current, SCANS = 'galacticLibraryProviderScans', titles = 900;
+    const interrupted = async () => {
+      const first = await moved(stored), operations = await first.life.operations(), library = await current(first), account = Object.values(library.providerProfiles).find(entry => entry.provider === 'steam' && library.providers.steam.activeProfileId === entry.profileId); const scan = await operations.execute('beginProviderScan', ['steam', account.nickname, 'full', false, 1, account.profileId]);
+      const values = Array.from({ length: titles }, (_, n) => ({ provider: 'steam', providerItemId: String(900000 + n), title: `Imported ${n}`, mediaType: 'game', ownership: 'owned', metadata: { source: PROVIDER_SOURCES.steam, steamAppId: String(900000 + n) } })), at = new Date().toISOString(), args = ['steam', values, { syncMode: 'full', fullSyncAt: at }, completeProviderSnapshot('steam', values, [completedScope('library', titles, titles, 'reported-count')]), scan.scanToken, 1]; await endAll();
+      return { args, before: Object.keys(library.providerItems).length };
+    };
+    const planned = async process => (await (await process.life.openLibrary()).readMany({ rows: (tx, answer) => answer(tx.objectStore('work').getAllKeys()) }, ['work'])).rows.filter(key => key[0] === 'import').length;
+    // The background ends when the whole result is saved as a plan and some titles have arrived.
+    const { args, before } = await interrupted(); let step = 3, process; for (;; step++) { process = boot({ plan: { step, mode: 'crash-after' } }); await (await process.life.operations()).execute('commitProviderScan', structuredClone(args)).then(() => { throw Error('It did not stop.'); }, () => {}); await endAll(); process = boot(); await process.life.start(); if (await planned(process) && Object.keys((await current(process)).providerItems).length > before) break; }
+    const between = Object.keys((await current(process)).providerItems).length; assert.ok(between < before + titles);
+    // Preparing for an older version first finishes what was completely received.
+    const text = json(await current(process)); await refuses(send(process.life, createBackup(text)).then(token => process.life.prepareForOlderVersion(token, YES)), 'backup-mismatch'); assert.equal(await planned(process), 0); const complete = json(await current(process)); assert.equal(Object.values(complete.providerItems).filter(item => item.title.startsWith('Imported ')).length, titles); assert.equal(complete.providers.steam.syncHealth.status, 'succeeded');
+    await process.life.prepareForOlderVersion(await send(process.life, createBackup(complete)), YES); const value = await real.get(null); assert.equal(libraryKind(value[KEY]), 'library'); assert.deepEqual(value[SCANS] ?? {}, {}); same(await current(process), complete, 'and the older version finds it');
+    // A repair keeps the state of a paused job and gives nothing back from an older state.
+    process = await moved(stored); let operations = await process.life.operations(); const job = await operations.execute('startGoogleBooksEnrichmentJob', []); await process.life.close(); await damageTitle((await real.get({ [KEY]: null }))[KEY].generation); await endAll(); process = boot(); await process.life.start(); const { expected } = await process.life.previewRepair(); await process.life.repair({ ...YES, expected }); operations = await process.life.operations(); same(await operations.execute('getGoogleBooksEnrichmentJob', []), job, 'the job is still there');
+    // A running scan is not interrupted by the preparation.
+    process = await moved(stored); operations = await process.life.operations(); const now = await current(process), steam = now.providerProfiles[now.providers.steam.activeProfileId]; await operations.execute('beginProviderScan', ['steam', steam.nickname, 'full', false, 1, steam.profileId]); await refuses(send(process.life, createBackup(json(await current(process)))).then(token => process.life.prepareForOlderVersion(token, YES)), 'active-work'); return { step, between: between - before };
   },
   /** Data that must never come back by itself. */
   async leftovers() {

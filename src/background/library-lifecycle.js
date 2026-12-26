@@ -31,6 +31,7 @@ import { refuseTooLargeForOlder } from '../lib/library-records.js';
 import { createLibraryMatching } from './library-matching.js';
 import { createPersonalChanges } from './personal-changes.js';
 import { createIndexedDbStoreAdapter } from './indexeddb-library.js';
+import { SCANS_KEY as SCANS, WORK_KEYS, createLibraryOperations, readWork, removeRetainedAccount, withoutAccount } from './library-operations.js';
 import { deleteLibraryDatabase, generationState, libraryDatabaseName, listLibraryGenerations, loadLibraryGeneration, sealLibraryGeneration, setAsideInGeneration, storageError, verifyLibraryGeneration } from './library-database.js';
 import { salvageLibrary } from './library-repair.js';
 
@@ -42,9 +43,10 @@ export const LIFECYCLE_KEYS = Object.freeze({
   previous: 'galacticLibraryPreviousLibrary', // the compressed copy
   returned: 'galacticLibraryReturnPrepared', // prepared for 1.3.0: do not move again by itself
   clearing: 'galacticLibraryClearing', // Clear library has started and must be finished
+  forgetting: 'galacticLibraryForgetting', // accounts whose titles must also leave the retained copies
 });
-const { info: INFO, migration: MIGRATION, previous: PREVIOUS, returned: RETURNED, clearing: CLEARING } = LIFECYCLE_KEYS;
-const SCANS = 'galacticLibraryProviderScans', NOTIFICATIONS = 'galacticLibraryReminderNotifications', PROFILE_HINTS = 'galacticLibraryProviderProfileHints';
+const { info: INFO, migration: MIGRATION, previous: PREVIOUS, returned: RETURNED, clearing: CLEARING, forgetting: FORGETTING } = LIFECYCLE_KEYS;
+const NOTIFICATIONS = 'galacticLibraryReminderNotifications', PROFILE_HINTS = 'galacticLibraryProviderProfileHints';
 /** Everything that belongs to the old library value. A change in any of them is a change of the source. */
 const SOURCE = [DATABASE_STORAGE_KEY, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, SCANS];
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,7 +67,7 @@ export function libraryKind(value) {
   return 'unknown';
 }
 
-export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.indexedDB, writer, appVersion = () => null, now = () => Date.now(), storageManager = globalThis.navigator?.storage, locks = globalThis.navigator?.locks, keepAlive = () => {}, onProgress = () => {}, onPurchaseSyncInvalidated = () => {}, onChanged = () => {}, deletePatience = 5000 }) {
+export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.indexedDB, writer, appVersion = () => null, now = () => Date.now(), storageManager = globalThis.navigator?.storage, locks = globalThis.navigator?.locks, keepAlive = () => {}, onProgress = () => {}, onPurchaseSyncInvalidated = () => {}, onChanged = () => {}, onWork = () => {}, importSessionArea = null, deletePatience = 5000 }) {
   const read = async (...keys) => area.get(Object.fromEntries(keys.map(key => [key, null])));
   const at = () => new Date(now()).toISOString();
   let busy = null, progress = null, session = null, adapter = null;
@@ -171,7 +173,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
       leftovers.push(generation);
     }
     if (leftovers.length) result.leftovers = leftovers.length;
-    await tidy();
+    await tidy(); if (saved[FORGETTING]?.length) await tryTo(forgetAccounts);
     const copy = saved[PREVIOUS];
     // The copy belongs to one activated library. Anywhere else it would keep what the person replaced or deleted.
     if (copy && (kind !== 'marker' || copy.generation !== (value.copyOf ?? value.generation) || now() - Date.parse(copy.savedAt) > KEEP_DAYS * DAY)) await tryTo(() => area.remove([PREVIOUS]));
@@ -185,7 +187,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     const out = { kind, progress, busy, previous: copy ? { savedAt: copy.savedAt, items: copy.items, bytes: copy.content.length, until: new Date(Date.parse(copy.savedAt) + KEEP_DAYS * DAY).toISOString() } : null, protected: info?.persisted ?? null, leftovers: [] };
     if (saved[CLEARING]) return { ...out, status: 'clearing' };
     if (kind === 'marker') { const found = await probe(value.generation); Object.assign(out, { status: found.status, generation: value.generation, activatedAt: value.activatedAt, ...(found.message ? { message: found.message } : {}), ...(found.state ? { items: found.state.totals.items, revision: found.state.revision } : {}) }); if (found.status === 'active') out.lookup = await activeAdapter(value.generation).lookupState().catch(() => null); }
-    else if (kind === 'library') Object.assign(out, saved[DOWNGRADE_STORAGE_KEY] ? { status: 'prepared-legacy' } : saved[RETURNED] ? { status: saved[RETURNED].cleanup?.length ? 'prepared-unfinished' : 'prepared', preparedAt: saved[RETURNED].preparedAt } : { status: 'old' }, { items: Object.keys(value.providerItems ?? {}).length, migration: saved[MIGRATION] ? { failures: saved[MIGRATION].failures ?? 0, error: saved[MIGRATION].error ?? null } : null });
+    else if (kind === 'library') Object.assign(out, saved[DOWNGRADE_STORAGE_KEY] ? { status: 'prepared-legacy' } : saved[RETURNED] ? { status: saved[RETURNED].cleanup?.length ? 'prepared-unfinished' : 'prepared', preparedAt: saved[RETURNED].preparedAt, version: saved[RETURNED].version ?? '1.3.0' } : { status: 'old' }, { items: Object.keys(value.providerItems ?? {}).length, migration: saved[MIGRATION] ? { failures: saved[MIGRATION].failures ?? 0, error: saved[MIGRATION].error ?? null } : null });
     else out.status = kind === 'none' ? 'empty' : kind;
     for (const generation of await listLibraryGenerations(factory) ?? []) if (generation !== out.generation && generation !== saved[MIGRATION]?.generation && !info?.cleanup?.includes(generation) && !saved[RETURNED]?.cleanup?.includes(generation)) try { const { state: other } = await otherState(generation); // Its time starts only when there is a working library again.
       if (other?.activatedAt) out.leftovers.push({ generation, items: other.totals.items, activatedAt: other.activatedAt, until: other.leftoverSince ? new Date(Date.parse(other.leftoverSince) + KEEP_DAYS * DAY).toISOString() : null }); } catch { /* reported at the next start */ }
@@ -360,7 +362,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   async function replaceLibrary(library, { preferences, expected = null, aside = [], keepSettings = false } = {}) {
     const timings = {}; let mark = performance.now(); const lap = name => { const time = performance.now(); timings[name] = Math.round(time - mark); mark = time; };
     if (Object.values(library.providerProfiles).some(row => CONSOLE_BINDING_PROVIDERS.includes(row.provider) && typeof row.sourceAccountFingerprint === 'string')) await migrateConsoleFingerprints(library.providerProfiles, await installSecret());
-    const generation = crypto.randomUUID(), items = Object.keys(library.providerItems).length; let frozen = null;
+    const generation = crypto.randomUUID(), items = Object.keys(library.providerItems).length; let frozen = null, jobs = {};
     lap('prepare');
     try {
       const load = await loadLibraryGeneration(factory, generation, library, { onProgress: done => report('copying', done, items) }); lap('write');
@@ -371,9 +373,11 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
         const { [DATABASE_STORAGE_KEY]: before, [INFO]: info } = await read(DATABASE_STORAGE_KEY, INFO), former = libraryKind(before) === 'marker' ? before.generation : null;
         // From here no page can save into the library that is about to be replaced.
         if (former && await tryTo(() => freeze(former, generation))) frozen = former;
+        // A repair keeps the state of unfinished jobs. Unreadable ones are given up instead of returning to an old state.
+        if (keepSettings) { jobs = { ...noJobs }; if (former) await tryTo(async () => { jobs = await jobsOf(former); }); }
         if (expected !== null && await currentToken() !== expected) stop('changed', 'Your library changed while the backup was being reviewed. Select the backup again to confirm.');
         const { updates: settings, disconnected } = keepSettings ? { updates: {}, disconnected: [] } : await replacementSettings(library, preferences), activatedAt = at(), copyOf = keepSettings && former ? { copyOf: before.copyOf ?? former } : {}; report('activating');
-        await decide({ ...settings, [INFO]: { format: 1, generation, activatedAt, persisted, cleanup: [...new Set([...(info?.cleanup ?? []), ...(former ? [former] : [])])] }, [DATABASE_STORAGE_KEY]: { schemaVersion: MARKER_VERSION, storage: 'indexeddb-v1', generation, activatedAt, ...copyOf } },
+        await decide({ ...settings, ...jobs, [INFO]: { format: 1, generation, activatedAt, persisted, cleanup: [...new Set([...(info?.cleanup ?? []), ...(former ? [former] : [])])] }, [DATABASE_STORAGE_KEY]: { schemaVersion: MARKER_VERSION, storage: 'indexeddb-v1', generation, activatedAt, ...copyOf } },
           stored => stored?.generation === generation, 'The restored library could not be saved. Your library was not changed.');
         frozen = null; await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate');
         if (disconnected.length) await tryTo(() => onPurchaseSyncInvalidated(disconnected));
@@ -406,7 +410,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     session = null; await dropAdapter();
     // Settings, connections and supporting records are removed by the existing code, which can do so without reading the library.
     if (!note.keepSettings) await writer.execute('clearDatabase');
-    await area.remove([DATABASE_STORAGE_KEY, INFO, MIGRATION, PREVIOUS, RETURNED].filter(key => !(note.keepSettings && key === INFO)));
+    await area.remove([DATABASE_STORAGE_KEY, INFO, MIGRATION, PREVIOUS, RETURNED, FORGETTING].filter(key => !(note.keepSettings && key === INFO)));
     const all = new Set([...note.generations, ...(await listLibraryGenerations(factory).catch(() => null) ?? [])]), left = [];
     await Promise.all([...all].map(async generation => { if (!await tryTo(() => removeGeneration(generation))) left.push(generation); }));
     // The library is gone. What another open page still holds stays listed for deletion, so that a new library can be started meanwhile.
@@ -468,16 +472,17 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     try {
       const { [DATABASE_STORAGE_KEY]: before } = await read(DATABASE_STORAGE_KEY); if (libraryKind(before) !== 'marker') stop('invalid', 'Your library is already in the place older versions use.');
       ({ generation } = before);
+      await (await operations())?.resume();
       await writer.runExclusive(async () => {
-        const scans = await activeAdapter(generation).listScanRuns(); if (scans.some(isRecent)) stop('active-work', 'A library scan is still running. Let it finish, then try again.');
+        const jobs = await jobsOf(generation); if (Object.values(jobs[SCANS] ?? {}).some(isRecent)) stop('active-work', 'A library scan is still running. Let it finish, then try again.');
         await freeze(generation, 'prepare'); frozen = generation;
         const { library, damaged } = await activeAdapter(generation).readLibrary();
         if (damaged.length) stop('damaged', `${damaged.length} damaged records cannot be written back. Repair your library first.`, { details: { damaged: damaged.length } });
         const checked = validateDatabase(structuredClone(library)); if (!equalStoredJson(checked, library)) stop('damaged', 'Your library did not pass the complete check. Repair it first.');
-        try { refuseTooLargeForOlder(checked); } catch (error) { stop(error.code, error.message); }
+        const version = options.version === '1.3.1' ? '1.3.1' : '1.3.0'; try { refuseTooLargeForOlder(checked, version); } catch (error) { stop(error.code, error.message); }
         sameAsBackup(library, token);
         const { [INFO]: info } = await read(INFO), transaction = crypto.randomUUID(), cleanup = [...new Set([...(info?.cleanup ?? []), generation])]; report('activating');
-        await decide({ [PREVIOUS]: null, [INFO]: null, [MIGRATION]: null, [RETURNED]: { format: 1, transaction, preparedBy: appVersion(), preparedAt: at(), cleanup }, [DATABASE_STORAGE_KEY]: cancelAttempts(checked) },
+        await decide({ ...jobs, [SCANS]: {}, [PREVIOUS]: null, [INFO]: null, [MIGRATION]: null, [RETURNED]: { format: 1, version, transaction, preparedBy: appVersion(), preparedAt: at(), cleanup }, [DATABASE_STORAGE_KEY]: cancelAttempts(checked) },
           stored => libraryKind(stored) === 'library', 'Your library could not be prepared and was not changed. Free some browser storage, then try again.');
         frozen = null; session = null; writer.invalidateObservationSnapshot?.(); writer.invalidateQuerySnapshot?.(null, 'library-prepared');
       });
@@ -519,5 +524,39 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (adapter?.value === storage) return adapter.matching ??= createLibraryMatching(storage); return createLibraryMatching(storage);
   }
 
-  return Object.freeze({ matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
+  /** Scans, imports, accounts and jobs on the current library when it is in the new storage, otherwise `null`. */
+  async function operations() {
+    const storage = await currentStorage(); if (!storage) return null; const make = () => createLibraryOperations({ storage, area, importSessionArea, onPurchaseSyncInvalidated, onWork, forgetAccount });
+    if (adapter?.value === storage) return adapter.operations ??= make(); return make();
+  }
+  /** The state of unfinished jobs, in the form the existing storage keeps it. */
+  const noJobs = { [SCANS]: {}, [FEED_UPLOAD_KEY]: {}, [KINDLE_REFRESH_KEY]: null, [KINDLE_REFRESH_ARCHIVES_KEY]: {}, [GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY]: null };
+  async function jobsOf(generation) { const found = await readWork(activeAdapter(generation), area); return Object.fromEntries(WORK_KEYS.map(key => [key, found[key] ?? noJobs[key]])); }
+
+  // --- An account that is removed also leaves the retained copies ----------------------------------
+
+  /** Noted before the account is removed, so that an interruption cannot leave its titles in a copy. */
+  async function forgetAccount(profileId, when) {
+    const { [FORGETTING]: noted } = await read(FORGETTING);
+    if (when === 'before') await area.set({ [FORGETTING]: [...new Set([...(noted ?? []), profileId])] }); else await tryTo(forgetAccounts);
+  }
+  async function forgetAccounts() {
+    const { [FORGETTING]: noted, [DATABASE_STORAGE_KEY]: value, [MIGRATION]: move } = await read(FORGETTING, DATABASE_STORAGE_KEY, MIGRATION); if (!noted?.length) return;
+    const kind = libraryKind(value), current = kind === 'marker' ? value.generation : null, removed = []; if (!current && kind !== 'library') { await area.remove([FORGETTING]); return; }
+    // An account that is still in the library was not removed after all.
+    const accounts = new Set(!current ? Object.keys(value.providerProfiles ?? {}) : (await activeAdapter(current).readMany({ ids: (tx, answer) => answer(tx.objectStore('accounts').getAllKeys()) }, ['accounts'])).ids); for (const id of noted) if (!accounts.has(id)) removed.push(id);
+    // If that cannot be read now, the note stays for the next start.
+    let copy = (await read(PREVIOUS))[PREVIOUS];
+    if (copy && removed.length) try {
+      let library = await unpackLibrary(copy); const present = removed.filter(id => library.providerProfiles?.[id]);
+      if (present.length) { for (const id of present) library = withoutAccount(library, id); await area.set({ [PREVIOUS]: await packLibrary(library, { generation: copy.generation, savedAt: copy.savedAt, schemaVersion: DATABASE_SCHEMA_VERSION }) }); }
+    } catch { await area.remove([PREVIOUS]); } // Better no copy than one with titles of a removed account.
+    for (const generation of await listLibraryGenerations(factory) ?? []) if (removed.length && generation !== current && generation !== move?.generation) {
+      const other = createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area });
+      try { for (const id of removed) await removeRetainedAccount(other, id); } catch { await other.close(); await tryTo(() => removeGeneration(generation)); } finally { await other.close(); }
+    }
+    if (removed.length) await area.set({ [PROFILE_HINTS]: null }); await area.remove([FORGETTING]);
+  }
+
+  return Object.freeze({ operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
 }

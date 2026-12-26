@@ -96,6 +96,20 @@ export function isPlainEdition(edition, items) {
   const item = edition.providerItemIds.length === 1 ? items[edition.providerItemIds[0]] : null;
   return Boolean(item) && equalStoredJson(edition, plainEdition(item));
 }
+/**
+ * When a scan last found titles of an account unchanged (`meta`, `seen:<account>`): `all` for every title,
+ * `other` for titles with a time of their own. It replaces rewriting titles only because of their date.
+ */
+export const SEEN = 'seen:';
+/** A title as a scan that finds it unchanged saves it. Kobo keeps the date of the last change. */
+export function seenAt(item, at) {
+  const origins = item.provider === 'fanatical' ? item.metadata?.purchaseOrigins : null;
+  return { ...item, observedAt: at, ...(item.provider === 'kobo' ? {} : { updatedAt: at }), ...(origins ? { metadata: { ...item.metadata, purchaseOrigins: origins.map(origin => ({ ...origin, observedAt: at })) } } : {}) };
+}
+/** The title with the date of the latest scan that found it. A title that was saved later has its own date. */
+export function withSeen(item, seen) {
+  const at = item && (seen?.other?.[item.recordRef] ?? seen?.all); return at && !(item.observedAt >= at) ? seenAt(item, at) : item;
+}
 export const keyRow = item => ({ ref: item.recordRef, keys: [...new Set([...groupingKeys(item), ...identifierKeys(item)])] });
 
 /** Numbers behind the size limits, kept so that no edit has to count the library. */
@@ -135,10 +149,14 @@ export const LIMITS = Object.freeze({
 
 /** What versions up to 1.3.0 can open. */
 export const OLDER_LIMITS = Object.freeze({ readingOrders: [1000, 'reading orders'], orderedRecords: [100000, 'entries in reading orders'], reminderReviews: [100000, 'reviewed reminders'] });
-/** Never hand an older version a library it could not open. Nothing is left out silently instead. */
-export function refuseTooLargeForOlder(database) {
+/**
+ * Never hand an older version a library it could not open. Nothing is left out silently instead.
+ * 1.3.1 opens every library this version can save, so it is the way back above the limits of 1.3.0.
+ */
+export function refuseTooLargeForOlder(database, version = '1.3.0') {
+  if (version === '1.3.1') return;
   const held = { readingOrders: Object.keys(database.readingOrders ?? {}).length, orderedRecords: Object.values(database.readingOrders ?? {}).reduce((sum, order) => sum + (order.recordRefs?.length ?? 0), 0), reminderReviews: Object.keys(database.reminderReviews ?? {}).length };
-  for (const [part, [most, name]] of Object.entries(OLDER_LIMITS)) if (held[part] > most) throw Object.assign(new Error(`Versions up to 1.3.0 can open a library with at most ${most.toLocaleString('en')} ${name}. Yours has ${held[part].toLocaleString('en')}. Nothing was changed. Keep using this version, or remove some first. An ordinary backup holds everything.`), { code: 'too-large-for-older' });
+  for (const [part, [most, name]] of Object.entries(OLDER_LIMITS)) if (held[part] > most) throw Object.assign(new Error(`Versions up to 1.3.0 can open a library with at most ${most.toLocaleString('en')} ${name}. Yours has ${held[part].toLocaleString('en')}. Nothing was changed. Version 1.3.1 can open it. An ordinary backup holds everything.`), { code: 'too-large-for-older' });
 }
 
 const inKeyOrder = entries => entries.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
@@ -173,11 +191,11 @@ export function* splitLibrary(database) {
 
 /** Reassemble the library. Records arrive per store in any order. */
 export function createAssembler() {
-  const database = { schemaVersion: DATABASE_SCHEMA_VERSION }, feeds = new Map(), items = [];
+  const database = { schemaVersion: DATABASE_SCHEMA_VERSION }, feeds = new Map(), items = [], seen = new Map();
   let members = [];
   return {
     add(store, row) {
-      if (store === 'meta') { if (row.key === 'members') members = row.value; else if (row.key.startsWith('part:')) database[row.key.slice(5)] = row.value; }
+      if (store === 'meta') { if (row.key === 'members') members = row.value; else if (row.key.startsWith('part:')) database[row.key.slice(5)] = row.value; else if (row.key.startsWith(SEEN)) seen.set(row.key.slice(SEEN.length), row); }
       else if (store === 'providers') (database.providers ??= {})[row.provider] = row.state;
       else if (store === 'accounts') (database.providerProfiles ??= {})[row.profileId] = row;
       else if (store === 'items') items.push(row);
@@ -186,7 +204,7 @@ export function createAssembler() {
       else if (store === 'feeds') { const feed = feeds.get(row.client) ?? { entries: [] }; if (row.ref === '') feed.head = row.value; else feed.entries.push(row); feeds.set(row.client, feed); }
     },
     finish() {
-      items.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+      items.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); if (seen.size) items.forEach((item, index) => { items[index] = withSeen(item, seen.get(item.profileId)); });
       database.providerItems = Object.fromEntries(items.map(item => [item.id, item]));
       const grouped = new Set(Object.values(database.canonicalItems ?? {}).flatMap(edition => edition.providerItemIds));
       for (const item of items) if (item.mediaType !== 'game-addon' && !grouped.has(item.id)) { const edition = plainEdition(item); (database.canonicalItems ??= {})[edition.id] ??= edition; }

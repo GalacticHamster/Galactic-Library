@@ -21,7 +21,7 @@ export async function lifecycleFiles(page) {
   return { ...Object.fromEntries(await Promise.all([...NEW_MODULES, page].map(async path => [path, await file(path)]))), 'tests/states.json': Buffer.from(JSON.stringify(await storedStates())), 'tests/libraries.json': Buffer.from(JSON.stringify(await accumulatedLibraries())) };
 }
 if (process.argv[1]?.endsWith('library-lifecycle.mjs')) {
-  const interrupted = ['migrate', 'restore', 'restore-old', 'clear', 'prepare', 'previous', 'repair', 'older-clear'], all = ['moving', 'refusals', 'leftovers', 'access', 'concurrency', 'parity', ...interrupted], only = option('only', all.join()).split(','), started = Date.now(), script = 'tests/library-lifecycle-page.js', extra = await lifecycleFiles(script); let failed = 0;
+  const interrupted = ['migrate', 'restore', 'restore-old', 'clear', 'prepare', 'previous', 'repair', 'older-clear'], all = ['moving', 'refusals', 'leftovers', 'access', 'concurrency', 'parity', 'forgetting', 'jobs', ...interrupted], only = option('only', all.join()).split(','), started = Date.now(), script = 'tests/library-lifecycle-page.js', extra = await lifecycleFiles(script); let failed = 0;
   const queue = all.filter(group => only.includes(group)), limit = (label, work) => { let timer; return Promise.race([work, new Promise((_, reject) => { timer = setTimeout(() => reject(Error(`${label} did not finish in 120 seconds.`)), 120000); })]).finally(() => clearTimeout(timer)); };
   await Promise.all([0, 1].slice(0, queue.length).map(async () => {
     const browser = await adapterBrowser({ firefox, extra, script });

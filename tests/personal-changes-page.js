@@ -34,8 +34,8 @@ export async function newBackend(library, options = {}) {
   const generation = realUuid(), area = createMemoryStorageArea(), notices = []; await writeLibraryGeneration(indexedDB, generation, library);
   const make = () => createIndexedDbStoreAdapter({ generation, settingsArea: area, onCommitted: notice => notices.push(notice), ...options }), adapter = make();
   // A change that waits for the lookup keys is prepared again. It must then draw the same references as a change that did not wait.
-  const storage = { ...adapter, runTransaction(spec, work) { const before = drawn; return adapter.runTransaction(spec, tx => { drawn = before; return work(tx); }); } }, changes = createPersonalChanges({ storage, area });
-  return { run: (operation, args) => changes.execute(operation, args), library: async () => { const { library: value, damaged } = await adapter.readLibrary(); assert.equal(damaged.length, 0, 'every record is readable'); return json(value); }, preferences: () => area.peek(PREFERENCES), adapter, changes, area, generation, notices, another: () => createPersonalChanges({ storage: make(), area }) };
+  const storage = { ...adapter, runTransaction(spec, work) { const before = drawn; return adapter.runTransaction(spec, tx => { drawn = before; return work(tx); }); }, exclusively(work) { const before = drawn; return adapter.exclusively(() => { drawn = before; return work(); }); } }, changes = createPersonalChanges({ storage, area });
+  return { run: (operation, args) => changes.execute(operation, args), library: async () => { const { library: value, damaged } = await adapter.readLibrary(); assert.equal(damaged.length, 0, 'every record is readable'); return json(value); }, preferences: () => area.peek(PREFERENCES), adapter, storage, changes, area, generation, notices, another: () => createPersonalChanges({ storage: make(), area }) };
 }
 export async function raw(generation, stores, work, mode = 'readwrite') {
   const database = await result(indexedDB.open(libraryDatabaseName(generation))), tx = database.transaction(stores, mode), finished = new Promise((resolve, reject) => { tx.oncomplete = resolve; tx.onabort = () => reject(tx.error); });

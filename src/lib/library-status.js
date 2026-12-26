@@ -19,7 +19,7 @@ export function describeProgress(progress) {
 
 /** { tone: 'ok' | 'notice' | 'problem', title, text, actions }. The first action is the recommended one. */
 export function describeState(state) {
-  const items = state.items === undefined ? '' : `${titles(state.items)}. `, copy = Boolean(state.previous), recover = copy ? ['restore', 'restore-previous', 'clear'] : ['restore', 'clear'];
+  const items = state.items === undefined ? '' : `${titles(state.items)}. `, copy = Boolean(state.previous), older = state.version ?? '1.3.0', recover = copy ? ['restore', 'restore-previous', 'clear'] : ['restore', 'clear'];
   switch (state.status) {
     case 'active': return { tone: 'ok', title: 'Your library is ready', text: `${items}Your library uses the new storage.`, actions: ['export', 'restore', 'prepare', 'clear'] };
     case 'old': {
@@ -28,8 +28,8 @@ export function describeState(state) {
       return { tone: 'ok', title: 'Your library is ready', text: `${items}It has not moved to the new storage yet. You can keep using it as usual.`, actions: ['move', 'restore', 'clear'] };
     }
     case 'empty': return { tone: 'ok', title: 'Your library is empty', text: 'Add a library, or restore a backup.', actions: ['restore'] };
-    case 'prepared': return { tone: 'ok', title: 'Ready for version 1.3.0', text: `${items}Everything is included. You can install version 1.3.0 now, or keep using this version.`, actions: ['cancel-preparation'] };
-    case 'prepared-unfinished': return { tone: 'notice', title: 'Almost ready for version 1.3.0', text: 'Do not install it yet. Close all other Galactic Library pages, then choose Finish.', actions: ['finish-preparation', 'cancel-preparation'] };
+    case 'prepared': return { tone: 'ok', title: `Ready for version ${older}`, text: `${items}Everything is included. You can install version ${older} now, or keep using this version.`, actions: ['cancel-preparation'] };
+    case 'prepared-unfinished': return { tone: 'notice', title: `Almost ready for version ${older}`, text: 'Do not install it yet. Close all other Galactic Library pages, then choose Finish.', actions: ['finish-preparation', 'cancel-preparation'] };
     case 'prepared-legacy': return { tone: 'ok', title: 'Ready for an older version', text: 'Your library is paused until you install the older version or choose Keep using this version in Settings.', actions: [] };
     case 'clearing': return { tone: 'notice', title: 'Your library is being cleared', text: 'This finishes by itself the next time Galactic Library starts.', actions: ['clear'] };
     case 'unavailable': return { tone: 'problem', title: 'Your library cannot be opened right now', text: 'Nothing was changed or deleted. Try again. If that does not help, restart your browser.', actions: ['retry', ...recover] };
