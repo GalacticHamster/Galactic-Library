@@ -46,7 +46,7 @@ export const listed = item => { const { enrichment, keyReview, ...metadata } = i
 const ENTRY = n => ({ itemRef: `12345678-1234-4234-8234-${String(n).padStart(12, '0')}`, title: `Synthetic key ${n}`, mediaType: 'game', keyStatus: ['unrevealed', 'expired', 'revealed'][n % 3], expiresAt: '2027-02-01', checkedAt: '2026-12-01', purchaseEvidence: 'confirmed', activationStatus: 'unknown' });
 
 /** One random step of a scan, an import or a job, as pages and companions send it. */
-async function randomJob(r, library, work) {
+async function randomJob(r, library, work, focus = null) {
   const accounts = provider => values(library.providerProfiles).filter(entry => entry.provider === provider), scans = work[SCANS_KEY] ?? {}, open = Object.keys(scans), items = values(library.providerItems), books = items.filter(item => item.mediaType === 'book'), book = r.pick(books), item = r.pick(items);
   const own = profileId => items.filter(entry => entry.profileId === profileId), at = new Date().toISOString(), googleValue = (id, authors = ['Writer']) => ({ source: 'google-books', volumeId: id, title: `Volume ${id}`, authors, categories: ['Comics'], sourceUrl: `https://books.google.com/books?id=${id}`, approved: true, matchBasis: 'user-selected-edition' });
   const target = provider => { const all = accounts(provider), active = library.providers[provider]?.activeProfileId, account = r.pick(all); return { all, active, account }; };
@@ -93,7 +93,7 @@ async function randomJob(r, library, work) {
   };
   const upload = work[WORK_KEYS[1]]?.[CLIENT]; if (upload) Object.assign(actions, { feedRows: () => ['appendCompanionFeed', [CLIENT, upload.uploadToken, upload.entries.length, [ENTRY(Math.floor(r.next() * 5) * 2 + upload.entries.length)]]], feedEnd: () => ['commitCompanionFeed', [CLIENT, upload.uploadToken]] });
   const names = ['begin', 'begin', 'begin', ...(open.length ? Array(8).fill('commit').concat('fail', 'cancel') : []), 'merge', 'replace', 'select', 'rename', 'reset', 'preview', ...(r.chance(0.3) ? ['remove'] : []), 'profiles', 'ensure', 'purchase', 'purchase', 'evidence', 'refresh', ...(Object.keys(library.ownershipProposals).length ? ['apply', 'apply', 'dismissEvidence'] : []), 'startGoogle', ...(job ? job.runId && job.leaseUntil > Date.now() ? ['finishGoogle', ...Array(6).fill('batch')] : ['clearGoogle', ...Array(6).fill('acquire'), 'batch'] : []), 'openLibrary', 'google', 'google', 'hints', 'review', ...(Object.keys(library.enrichmentReviews).length ? ['applyReview', 'applyReview', 'dismissReview'] : []), ...(Object.keys(library.enrichmentHistory).length ? ['undo', 'undo'] : []), 'contents', 'reparse', 'kindle', 'kindleState', 'kindleStop', ...(refresh?.queue ? ['kindleCheck', 'kindleSave', 'kindleSave', 'kindleSave', 'kindleFinish'] : []), 'feed', 'removeFeed', ...(upload ? ['feedRows', 'feedRows', 'feedRows', 'feedEnd', 'feedEnd'] : [])];
-  return actions[r.pick(names)];
+  return actions[focus ?? r.pick(names)];
 }
 const complete = library => json(inOrder({ canonicalItems: rebuildCanonicalItems(library.providerItems, library.manualMatchDecisions, library.canonicalItems, library.editionSeparations) })).canonicalItems;
 /** The same rows of a list, whatever their order in storage. */
@@ -109,11 +109,11 @@ export function mixedLibrary(r, titles) {
 
 addGroups({
   /** Random jobs and personal changes: the same answers, errors, libraries and unfinished jobs, one revision each. */
-  async jobs({ seed, steps, titles = 60 }) {
+  async jobs({ seed, steps, titles = 60, focus = null }) {
     const r = random(seed), first = mixedLibrary(r, titles), old = await releasedLibrary(first), next = await newLibrary(first), seen = {}; let library = first, reordered = 0;
     for (let step = 1; step <= steps; step++) {
       tick(r.chance(0.03) ? 200000 : 1000); const work = json(await old.work()), both = async (operation, args) => { const expected = await drawing(step, () => outcome(() => old.run(operation, structuredClone(args)))); const actual = await drawing(step, () => outcome(() => next.run(operation, structuredClone(args), { page: step % 2 === 0 }))); return { expected, actual }; };
-      let planned; if (r.chance(0.25)) { const change = await randomPersonalChange(r, library, defaultUiPreferences()); planned = change && !change.operation.endsWith('ComicCoverageMerge') && [change.operation, change.args]; } else { const make = await randomJob(r, library, work); try { planned = await drawing(0, () => make((operation, args) => outcome(() => old.run(operation, args)))); } catch (error) { if (!(error instanceof TypeError)) throw error; planned = null; } } if (!planned) continue;
+      const chosen = focus && step % 2 === 0 ? focus : null; let planned; if (!chosen && r.chance(focus ? 0.6 : 0.25)) { const change = await randomPersonalChange(r, library, defaultUiPreferences()); planned = change && !change.operation.endsWith('ComicCoverageMerge') && [change.operation, change.args]; } else { const make = await randomJob(r, library, work, chosen); try { planned = await drawing(0, () => make((operation, args) => outcome(() => old.run(operation, args)))); } catch (error) { if (!(error instanceof TypeError)) throw error; planned = null; } } if (!planned) continue;
       const [operation, args] = planned, about = `seed ${seed}, step ${step}: ${operation} ${JSON.stringify(args).slice(0, 300)}`, { expected, actual } = await both(operation, args), entry = seen[operation] ??= { saved: 0, refused: 0, errors: {} }; if (expected.error === undefined) entry.saved++; else { entry.refused++; entry.errors[expected.error] = (entry.errors[expected.error] ?? 0) + 1; }
       if (expected.native) assert.ok(actual.error, about); else { assert.equal(actual.error, expected.error, about); if (expected.code) assert.equal(actual.code, expected.code, about); }
       let scans = await old.work();

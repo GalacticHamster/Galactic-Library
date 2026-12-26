@@ -8,7 +8,7 @@ import { addGroups, drawing, json, raw, tick } from './personal-changes-page.js'
 import { listed, mixedLibrary, newLibrary, releasedLibrary } from './library-operations-page.js';
 import { providerSyncSnapshot, providerSyncValue } from './provider-sync-fixture.js';
 import { GROUP, RECEIPTS_KEY, SCANS_KEY, createLibraryOperations, mergeTitle, removeRetainedAccount } from '../src/background/library-operations.js';
-import { rebuildCanonicalItems, validateDatabase } from '../src/lib/models.js';
+import { normalizeProviderItem, rebuildCanonicalItems, validateDatabase } from '../src/lib/models.js';
 
 const values = Object.values, entries = Object.entries, failure = async work => { try { await work(); } catch (error) { return error; } throw Error('Nothing was refused.'); };
 const complete = library => json(inOrder({ canonicalItems: rebuildCanonicalItems(library.providerItems, library.manualMatchDecisions, library.canonicalItems, library.editionSeparations) })).canonicalItems;
@@ -36,10 +36,10 @@ const removed = (before, now) => Object.keys(before.providerItems).filter(id => 
 
 addGroups({
   /** The background ends after each transaction of a large import. The next start completes it, and nothing is retired early. */
-  async stopped({ from = 1, every = 3 } = {}) {
+  async stopped({ from = 1, every = 3, added = 950 } = {}) {
     let total = Infinity, tested = 0, partial = 0;
     for (let stop = from; stop <= total; stop += every) {
-      const { old, next, before, args, account } = await largeScan(5); await drawing(31, () => old.run('commitProviderScan', structuredClone(args))); const expected = settled(before, json(old.library())); assert.ok(removed(before, expected).length > 3, 'the scan retires titles');
+      const { old, next, before, args, account } = await largeScan(5, { added }); await drawing(31, () => old.run('commitProviderScan', structuredClone(args))); const expected = settled(before, json(old.library())); assert.ok(removed(before, expected).length > 3, 'the scan retires titles');
       let saves = 0; const ended = Error('The background ended.'), operations = operationsOn(next, async () => { if (++saves >= stop) throw ended; });
       const finished = await drawing(31, () => operations.execute('commitProviderScan', structuredClone(args)).then(() => true, error => { assert.equal(error, ended); return false; })); if (finished) { total = saves; if (from !== 1) break; }
       if (!finished) {
@@ -67,13 +67,15 @@ addGroups({
   },
 
   /** Edits, other scans and purchases are saved between the groups, also for titles the import changes. */
-  async between() {
-    const { next, args, before, account } = await largeScan(7), operations = operationsOn(next, undefined, { pause: async () => { await work.shift()?.(); } }), other = active(before, 'kobo'), books = values(before.providerItems).filter(item => item.mediaType === 'book'), own = titles(before, account.profileId), done = [];
+  async between({ added = 950 } = {}) {
+    const { next, args, before, account } = await largeScan(7, { added }), operations = operationsOn(next, undefined, { pause: async () => { await work.shift()?.(); } }), other = active(before, 'kobo'), books = values(before.providerItems).filter(item => item.mediaType === 'book'), own = titles(before, account.profileId), done = [];
     const change = (name, ...list) => async () => { await next.changes.execute(name, list); done.push(name); }, target = own[0];
     const work = [change('saveReadingState', books[0].recordRef, { status: 'reading', progress: 12, access: 'unknown', downloaded: false }, before.readingStates[books[0].recordRef]?.revisionRef ?? null), change('saveTitleAliases', target.recordRef, ['My own name']), change('saveOwnershipCorrections', [{ recordRef: target.recordRef, provider: 'gog', profileId: account.profileId, expectedReviewRef: before.ownershipReviews[target.recordRef]?.reviewRef ?? null }], { ownership: 'returned' }),
       async () => { const scan = await operations.execute('beginProviderScan', beginArgs('kobo', other, 'incremental')); await operations.execute('commitProviderScan', commitArgs('kobo', [value('kobo', 'fresh', 'A fresh book')], { ...scan, mode: scan.forceFull ? 'full' : 'incremental' })).catch(error => { throw Error(`kobo: ${error.message}`); }); done.push('scan'); }];
     await operations.execute('commitProviderScan', structuredClone(args)); assert.deepEqual(done, ['saveReadingState', 'saveTitleAliases', 'saveOwnershipCorrections', 'scan']); const now = await sound(next);
-    assert.equal(now.readingStates[books[0].recordRef].progress, 12); assert.deepEqual(now.titleAliases[target.recordRef].titles, ['My own name']); assert.equal(now.ownershipReviews[target.recordRef].ownership, 'returned'); assert.ok(values(now.providerItems).some(item => item.providerItemId === 'fresh')); assert.equal(titles(now, account.profileId).length, args[1].length, 'and the import is complete'); return { groups: Math.ceil(args[1].length / GROUP) };
+    assert.equal(now.readingStates[books[0].recordRef].progress, 12); assert.deepEqual(now.titleAliases[target.recordRef].titles, ['My own name']); assert.equal(now.ownershipReviews[target.recordRef].ownership, 'returned'); assert.ok(values(now.providerItems).some(item => item.providerItemId === 'fresh')); assert.equal(titles(now, account.profileId).length, args[1].length, 'and the import is complete');
+    // A very large import leaves the prepared blocks for later. Meanwhile everything is found without them, and afterwards they are complete.
+    if (added >= 2000) assert.equal((await next.adapter.blocksState()).ready, false); await next.adapter.finishBlocks(); const { ready, total } = await next.adapter.blocksState(); assert.equal(ready, true); const view = await next.adapter.readView(); assert.equal(view.entries.size, total); assert.equal(total, values(now.providerItems).length); return { groups: Math.ceil(args[1].length / GROUP) };
   },
 
   /** A scan that is cancelled, replaced, or whose account changes while its groups are saved: titles that arrived stay, nothing is retired. */
@@ -106,9 +108,16 @@ addGroups({
 
   // The name of an edition is a random reference that can come from its first title. It stays with the titles of other accounts, as in the released version.
   /** An account that is removed leaves no title, reference, job or note behind, here and in a retained library. */
-  async forgotten() {
-    const r = random(12), library = mixedLibrary(r, 80), next = await newLibrary(library), account = active(library, 'humble'), gone = titles(library, account.profileId); assert.ok(gone.length > 3);
-    const kept = await newLibrary(library); await removeRetainedAccount(kept.adapter, account.profileId); const { dependencyStamp } = await next.operations.execute('previewProviderProfileRemoval', [account.profileId]); await next.operations.execute('removeProviderProfile', [account.profileId, dependencyStamp, true]);
+  async forgotten({ from: added = 0 } = {}) {
+    const r = random(12), library = mixedLibrary(r, 80), account = active(library, 'humble');
+    if (added) { for (let n = 0; n < added; n++) { const item = normalizeProviderItem({ provider: 'humble', profileId: account.profileId, providerItemId: `order-${n}:product:p${n}`, title: `Many titles ${n}`, mediaType: 'game', ownership: 'owned', metadata: { purchaseId: `order-${n}` } }, '2026-12-20T00:00:00.000Z', { profileKeySpace: account.keySpace }); library.providerItems[item.id] = item; } Object.assign(library, json(inOrder(validateDatabase({ ...library, canonicalItems: rebuildCanonicalItems(library.providerItems, library.manualMatchDecisions, library.canonicalItems, library.editionSeparations) })))); }
+    const next = await newLibrary(library), gone = titles(library, account.profileId); assert.ok(gone.length > 3 + added - 1);
+    const kept = await newLibrary(library); await removeRetainedAccount(kept.adapter, account.profileId); const { dependencyStamp } = await next.operations.execute('previewProviderProfileRemoval', [account.profileId]);
+    if (added) {
+      // The background ends before the lookup keys are gone. They lead nowhere, and the next start deletes them.
+      const operations = createLibraryOperations({ storage: { ...next.storage, dropStaleKeys: async () => {} }, area: next.area, forgetAccount: async (...list) => { next.forgotten.push(list); } }); await operations.execute('removeProviderProfile', [account.profileId, dependencyStamp, true]); const left = async () => (await raw(next.generation, ['keys'], (at, result) => result(at('keys').getAll()), 'readonly')).filter(row => gone.some(item => item.recordRef === row.ref)).length; assert.equal(await left(), gone.length);
+      assert.equal(titles(await next.library(), account.profileId).length, 0); assert.deepEqual(await next.adapter.sharingKeys([gone[0]]), []); assert.deepEqual(await next.adapter.queryByIdentifier('game', 'steamAppId', '1'), []); const { adapter } = next.restarted(); await adapter.finishLookupKeys(); await adapter.close(); assert.equal(await left(), 0);
+    } else await next.operations.execute('removeProviderProfile', [account.profileId, dependencyStamp, true]);
     assert.equal(next.forgotten[0][1], 'before'); assert.equal(next.forgotten.at(-1)[1], 'after'); const looked = {}; for (const [name, subject] of entries({ next, kept })) { await sound(subject); const text = JSON.stringify(await raw(subject.generation, ['accounts', 'providers', 'items', 'editions', 'userData', 'history', 'feeds', 'keys', 'meta', 'work', 'blocks'].filter(store => store !== 'blocks'), async (at, result) => { const out = {}; for (const store of ['accounts', 'providers', 'items', 'editions', 'userData', 'history', 'feeds', 'keys', 'meta', 'work']) out[store] = await result(at(store).getAll()); return out; }, 'readonly')).replace(/edition:[0-9a-f-]{36}/gu, ''); assert.equal(text.includes(account.profileId), false, `${name}: the account`); for (const item of gone) assert.equal(text.includes(item.recordRef) || text.includes(item.id), false, `${name}: ${item.id}`); looked[name] = text.length; }
     return { titles: gone.length, looked };
   },

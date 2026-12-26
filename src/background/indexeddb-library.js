@@ -24,6 +24,10 @@ export { deleteLibraryDatabase, libraryDatabaseName, storageError, writeLibraryG
 
 /** Above this number of titles in one change the prepared blocks are built again in the background. */
 const MANY = 2000;
+/** Work rows that name lookup keys without a title. */
+export const STALE_KEYS = 'stale-keys';
+/** References begin with a hexadecimal digit. Asking for all parts at once is faster in Firefox, and the outer parts are open. */
+const REF_PARTS = [...'0123456789abcdef'].map((digit, index, all) => [index ? digit : null, all[index + 1] ?? null]);
 const clone = value => (value === undefined ? null : structuredClone(value));
 const LOGICAL = Object.freeze({ accounts: 'accounts', providerItems: 'items', userData: 'userData', canonical: 'editions', history: 'history' });
 /** Not an error for the caller: the change is repeated when the keys are complete. */
@@ -53,6 +57,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   let opening = null, tail = Promise.resolve();
   const exclusive = runExclusive ?? (work => { const result = tail.then(work); tail = result.catch(() => {}); return result; });
   const range = (...prefix) => Range.bound(prefix, [...prefix, LAST]);
+  const partRange = (from, to) => (!from ? Range.upperBound(to, true) : !to ? Range.lowerBound(from) : Range.bound(from, to, false, true));
 
   const connect = () => opening ??= (async () => {
     const database = await openExisting(factory, name), forget = () => { opening = null; };
@@ -152,12 +157,29 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     return true;
   }));
 
+  // The groups of an import hold neighbouring references. One request about the range between them replaces one per title,
+  // unless too much else lies in between. Below this number single requests are as fast.
+  const TOGETHER = 50;
+  /** Which of these primary keys exist. */
+  async function present(store, keys) {
+    if (keys.length >= TOGETHER) { const order = keys.toSorted(), limit = 10 * keys.length, found = await answer(store.getAllKeys(Range.bound(order[0], order.at(-1)), limit)); if (found.length < limit) return new Set(found); }
+    return new Set((await Promise.all(keys.map(key => answer(store.getKey(key))))).filter(key => key !== undefined));
+  }
+  /** The records an index holds for each of these keys. `names`: the keys of a record in this index. */
+  async function rowsFor(index, keys, names) {
+    if (keys.length >= TOGETHER) {
+      const order = keys.toSorted(), limit = 2 * keys.length, rows = await answer(index.getAll(Range.bound(order[0], order.at(-1)), limit));
+      if (rows.length < limit) { const found = new Map(keys.map(key => [key, []])), seen = new Set(); for (const row of rows) { const id = JSON.stringify(primary(index.objectStore.name)(row)); if (seen.has(id)) continue; seen.add(id); for (const key of new Set(names(row))) found.get(key)?.push(row); } return found; }
+    }
+    return new Map(await Promise.all(keys.map(async key => [key, await answer(index.getAll(key))])));
+  }
+
   /** Everything whose edition can change together with the given titles, found through indexes only. */
-  async function related(tx, pending, seeds, mediaChanged, setAside, inPlace, fresh) {
+  async function related(tx, pending, seeds, mediaChanged, setAside, inPlace, fresh, gone, ahead) {
     // After editions were lost, a title without one may have belonged to a group. Its former edition is then unknown.
     const certain = await answer(tx.objectStore('meta').getKey('editionsLost')) === undefined && ![...setAside].some(address => address.startsWith('editions\u0000')), implied = new Set();
     const items = tx.objectStore('items'), keys = tx.objectStore('keys'), editions = tx.objectStore('editions'), decisions = tx.objectStore('userData').index('subject');
-    const stored = new Map(), current = new Map(), refOf = new Map(), pendingKeys = new Map(), foundEditions = new Map(), foundDecisions = new Map(), damaged = [], seenEditions = new Set(), seenKeys = new Set(), done = new Set(), waiting = new Set(seeds);
+    const stored = new Map(), current = new Map(), refOf = new Map(), pendingKeys = new Map(), foundEditions = new Map(), foundDecisions = new Map(), damaged = [], seenEditions = new Set(), seenKeys = new Set(), done = new Set(gone), waiting = new Set(seeds);
     const pendingItems = pending.providerItems;
     for (const [ref, item] of pendingItems) if (item) { refOf.set(item.id, ref); for (const key of groupingKeys(item)) pendingKeys.set(key, [...(pendingKeys.get(key) ?? []), ref]); }
     const pendingDecisions = [...pending.userData.values()].filter(entry => entry.row && ['manualMatchDecisions', 'editionSeparations'].includes(entry.kind));
@@ -180,7 +202,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       const wave = [...waiting]; waiting.clear(); wave.forEach(ref => done.add(ref));
       await Promise.all(wave.map(async ref => {
         // A title that was not saved before has no saved keys.
-        const [before, lookup, holder] = await Promise.all([fresh.has(ref) ? undefined : answer(items.get(ref)), fresh.has(ref) ? undefined : answer(keys.get(ref)), answer(editions.get(`edition:${ref}`))]);
+        const [before, lookup, holder] = await Promise.all([fresh.has(ref) ? undefined : answer(items.get(ref)), fresh.has(ref) ? undefined : answer(keys.get(ref)), ahead && pendingItems.has(ref) && !ahead.holders.has(`edition:${ref}`) ? undefined : answer(editions.get(`edition:${ref}`))]);
         const aside = setAside.has(addressOf('items', ref)), broken = before && (aside || !readable('items', before));
         if (before) stored.set(ref, before);
         // A damaged record that is being replaced or removed is kept by prepare(); any other is set aside first.
@@ -191,10 +213,10 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
         await Promise.all([
           ...[...wanted].filter(key => !seenKeys.has(key)).map(async key => { seenKeys.add(key); for (const other of [...await answer(keys.index('key').getAllKeys(key)), ...(pendingKeys.get(key) ?? [])]) if (!done.has(other)) waiting.add(other); }),
           ...[...ids].map(async id => {
-            const edition = await answer(editions.index('member').get(id));
+            const edition = ahead?.members.has(id) ? ahead.members.get(id)[0] : await answer(editions.index('member').get(id));
             await addEdition(edition);
             if (!edition && !holder && certain && id === before?.id && !broken && before.mediaType !== 'game-addon') { const plain = plainEdition(before); implied.add(plain.id); await addEdition(plain); }
-            for (const row of await answer(decisions.getAll(id))) if (row.kind === 'manualMatchDecisions' || row.kind === 'editionSeparations') await addDecision(row, mediaChanged.has(ref));
+            for (const row of ahead?.decisions.get(id) ?? await answer(decisions.getAll(id))) if (row.kind === 'manualMatchDecisions' || row.kind === 'editionSeparations') await addDecision(row, mediaChanged.has(ref));
             for (const { row } of pendingDecisions) if (row.subjects.includes(id)) await addIds(row.subjects);
           }),
           addEdition(holder),
@@ -204,8 +226,11 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     return { stored, current, editions: foundEditions, implied, decisions: foundDecisions, damaged };
   }
 
-  /** Validate a change with the unchanged format 14 validator, on the affected records only. */
-  async function prepare(pending, aside = new Map(), regroup = []) {
+  /**
+   * Validate a change with the unchanged format 14 validator, on the affected records only. `regroup`: titles whose
+   * edition is decided again. `gone`: titles that the caller deletes in the same change; here they no longer exist.
+   */
+  async function prepare(pending, aside = new Map(), regroup = [], gone = new Set()) {
     const writes = new Map(), deletes = new Map(), before = new Map(), quarantine = new Map();
     const set = (store, row) => writes.set(addressOf(store, primary(store)(row)), [store, row]);
     const remove = (store, key) => deletes.set(addressOf(store, key), [store, key]);
@@ -249,7 +274,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       if (accountData) accountData.current = accounts;
 
       // Titles: complete them the way the validator does, before their keys are used.
-      const titleRefs = [...pending.providerItems.keys()], savedTitles = new Map((await Promise.all(titleRefs.map(ref => answer(at('items').get(ref))))).map((row, index) => [titleRefs[index], row]));
+      const titleRefs = [...pending.providerItems.keys()], held = await present(at('items'), titleRefs), savedTitles = new Map(await Promise.all(titleRefs.map(async ref => [ref, held.has(ref) ? await answer(at('items').get(ref)) : undefined])));
       for (const [ref, item] of pending.providerItems) {
         const old = remember('items', ref, savedTitles.get(ref));
         if (!item) continue;
@@ -268,7 +293,10 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       if (touchesTitles) {
         const changedIds = [...pending.userData.values()].filter(entry => entry.row && ['manualMatchDecisions', 'editionSeparations'].includes(entry.kind)).flatMap(entry => entry.row.subjects);
         await rowsById(changedIds); for (const [ref, item] of pending.providerItems) if (item && changedIds.includes(item.id)) seeds.add(ref);
-        scope = await related(tx, pending, seeds, mediaChanged, new Set(aside.keys()), inPlace, new Set(titleRefs.filter(ref => !savedTitles.get(ref))));
+        for (const ref of gone) seeds.delete(ref);
+        // Read before the search instead of once per title.
+        const own = [...new Set([...pending.providerItems.values()].filter(Boolean).map(item => item.id))], ahead = own.length < TOGETHER ? null : await Promise.all([present(at('editions'), titleRefs.map(ref => `edition:${ref}`)), rowsFor(at('editions').index('member'), own, row => row.providerItemIds), rowsFor(at('userData').index('subject'), own, row => row.subjects)]).then(([holders, members, decisions]) => ({ holders, members, decisions }));
+        scope = await related(tx, pending, seeds, mediaChanged, new Set(aside.keys()), inPlace, new Set(titleRefs.filter(ref => !savedTitles.get(ref))), gone, ahead);
         for (const [ref, row] of scope.stored) if (!before.has(addressOf('items', ref))) remember('items', ref, row);
         for (const row of scope.editions.values()) if (!scope.implied.has(row.id) && !before.has(addressOf('editions', row.id))) remember('editions', row.id, row);
         for (const row of scope.decisions.values()) remember('userData', [row.kind, row.ref], row);
@@ -279,7 +307,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
         if (account && item.id !== profileItemKey(item.provider, item.providerItemId, account.keySpace)) validation('Provider item id does not match its account.');
       }
       const histories = new Map([...pending.history].filter(([, row]) => row)), named = new Set();
-      const nearby = [...new Set([...pending.providerItems.keys(), ...pending.history.keys()])], earlier = new Map((await Promise.all(nearby.map(ref => answer(at('history').index('subject').getAll(ref))))).map((found, index) => [nearby[index], found]));
+      const nearby = [...new Set([...pending.providerItems.keys(), ...pending.history.keys()])], earlier = await rowsFor(at('history').index('subject'), nearby, row => row.subjects);
       for (const ref of nearby) {
         for (const row of earlier.get(ref)) if (row.kind === 'providerHistory' && row.ref !== ref && row.value?.duplicateOf === ref && !pending.history.has(row.ref)) histories.set(row.ref, row);
       }
@@ -406,7 +434,15 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   }
   /** Everyone who needs the keys waits for the same work. */
   let finishing = null;
-  const finishLookupKeys = () => finishing ??= (async () => { let built = 0; for (;;) { const step = await buildLookupKeys(); built += step.built; if (step.done) return { built }; } })().finally(() => { finishing = null; });
+  /**
+   * The keys of a removed account are deleted right after it, in small steps. Until then they point to titles that do not
+   * exist and lead nowhere. A row saved together with the removal names them, so that the next start finishes the work.
+   */
+  const dropStaleKeys = async () => { while (await run(['items', 'keys', 'work'], 'readwrite', async tx => {
+    const [row] = await answer(tx.objectStore('work').getAll(range(STALE_KEYS), 1)); if (!row) return false;
+    const held = await present(tx.objectStore('items'), row.refs); for (const ref of row.refs) if (!held.has(ref)) tx.objectStore('keys').delete(ref); tx.objectStore('work').delete(primary('work')(row)); return true;
+  })); };
+  const finishLookupKeys = () => finishing ??= (async () => { let built = 0; await dropStaleKeys(); for (;;) { const step = await buildLookupKeys(); built += step.built; if (step.done) return { built }; } })().finally(() => { finishing = null; });
   /** Lookup keys that are missing, unfinished or built by other rules are completed before they are trusted. */
   const ensureLookupKeys = async () => { if (!await lookupKeysReady()) await finishLookupKeys(); };
   /**
@@ -452,8 +488,10 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       meta.put({ key: BLOCKS, version, after: items.at(-1)?.recordRef ?? state?.after ?? '', done: (state?.done ?? 0) + items.length, complete: last }); return { done: last, built: items.length };
     });
   }
-  let building = null;
-  const finishBlocks = () => building ??= (async () => { let built = 0; for (;;) { const step = await buildBlocks(); built += step.built; if (step.done) return { built }; } })().finally(() => { building = null; });
+  let building = null, holding = 0;
+  /** While a large import is saved, building would start over after every group. Whoever holds it back calls finishBlocks afterwards. */
+  const holdBlocks = () => { holding++; let held = true; return () => { if (held) holding--; held = false; }; };
+  const finishBlocks = () => building ??= (async () => { let built = 0; for (;;) { if (holding) return { built }; const step = await buildBlocks(); built += step.built; if (step.done) return { built }; } })().finally(() => { building = null; });
   /** Forget the blocks. They are built again; nothing else is affected. */
   const dropBlocks = async () => { matchCache = null; await run(['meta', BLOCKS], 'readwrite', async tx => { tx.objectStore(BLOCKS).clear(); tx.objectStore('meta').delete(BLOCKS); }); };
 
@@ -535,9 +573,9 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   // --- Saving a change ----------------------------------------------------------------
 
   /** Damaged neighbours are set aside one round after the other until the rest is sound. */
-  async function planChange(pending, first = new Map(), regroup = []) {
+  async function planChange(pending, first = new Map(), regroup = [], gone = new Set()) {
     for (const aside = new Map(first); ;) {
-      const plan = await prepare(pending, aside, regroup); if (!plan.again) return plan;
+      const plan = await prepare(pending, aside, regroup, gone); if (!plan.again) return plan;
       const known = aside.size; for (const [store, row] of plan.again) aside.set(addressOf(store, primary(store)(row)), [store, row]);
       if (aside.size === known) fail('storage-corrupt', 'Damaged records next to this change could not be set aside.');
     }
@@ -709,24 +747,35 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
    * Saves one result in one transaction. To be called inside the shared queue. `sequence` is the state the
    * result was calculated from; without it the caller has compared the current records itself.
    * `complete`: the rows contain every consequence, also for editions, because the whole library was read.
+   * `gone`: references of titles that `removals` deletes, with `regroup`, the other titles whose edition can change by it, and
+   * `related`, changed decisions about both. `known`: saved records of that state the caller has read, so that they are not read again.
    */
-  async function saveResult({ sequence = null, items = new Map(), accounts = new Map(), decisions = [], history = new Map(), rows = [], removals = [], meta = new Map(), work = [], forget = null, complete = false, resting = false }) {
+  async function saveResult({ sequence = null, items = new Map(), accounts = new Map(), decisions = [], history = new Map(), rows = [], removals = [], meta = new Map(), work = [], forget = null, complete = false, resting = false, gone = new Set(), regroup = [], related = [], known = [] }) {
     const base = await read('meta', readState); if (sequence !== null && base.sequence !== sequence) fail('storage-conflict', 'The library was changed in the meantime.', { retryable: true });
     if (complete && !resting && !await lookupKeysReady()) throw new LookupKeysMissing();
     const pending = emptyChange(); pending.providerItems = items; pending.accounts = accounts; pending.meta = meta;
     for (const [ref, value] of history) pending.history.set(ref, value && historyRow('providerHistory', ref, value));
     for (const [kind, ref] of decisions) pending.userData.set(`${kind}:${ref}`, { kind, ref, row: null });
-    const plan = items.size || accounts.size || decisions.length || history.size ? await planChange(pending) : { writes: new Map(), deletes: new Map(), before: new Map(), quarantine: new Map(), affected: 0 };
+    for (const { kind, ref, row } of related) pending.userData.set(`${kind}:${ref}`, { kind, ref, row });
+    const plan = items.size || accounts.size || pending.userData.size || history.size || regroup.length ? await planChange(pending, new Map(), regroup, gone) : { writes: new Map(), deletes: new Map(), before: new Map(), quarantine: new Map(), affected: 0 };
     for (const [store, row] of rows) { const address = addressOf(store, primary(store)(row)); plan.deletes.delete(address); plan.writes.set(address, [store, row]); }
     for (const [store, key] of removals) { const address = addressOf(store, key); plan.writes.delete(address); plan.deletes.set(address, [store, key]); }
     const direct = [...rows.map(([store, row]) => [store, primary(store)(row)]), ...removals]; plan.usesKeys ||= complete && !resting;
-    if (direct.length) await read([...new Set(direct.map(([store]) => store))], tx => Promise.all(direct.map(async ([store, key]) => { const address = addressOf(store, key), row = await answer(tx.objectStore(store).get(key)); if (row === undefined && plan.deletes.has(address)) plan.deletes.delete(address); plan.before.set(address, row ?? null); })));
+    for (const [store, row] of known) plan.before.set(addressOf(store, primary(store)(row)), row);
+    const unread = known.length ? direct.filter(([store, key]) => store !== 'keys' && !plan.before.has(addressOf(store, key))) : direct;
+    if (unread.length) await read([...new Set(unread.map(([store]) => store))], tx => Promise.all(unread.map(async ([store, key]) => { const address = addressOf(store, key), row = await answer(tx.objectStore(store).get(key)); if (row === undefined && plan.deletes.has(address)) plan.deletes.delete(address); plan.before.set(address, row ?? null); })));
     return commit(pending, base, { staged: new Map(), finishedScans: new Set(), aside: new Map(), plan, direct: plan.writes.size + plan.deletes.size > 0, work, forget });
   }
 
   const adapter = Object.freeze({
     backend: 'indexeddb-v1',
     saveResult,
+    /** Other titles that share a lookup key with these: only their editions can change when these are deleted. */
+    async sharingKeys(items) {
+      if (!await lookupKeysReady()) throw new LookupKeysMissing();
+      const own = new Set(items.map(item => item.recordRef)), wanted = new Set(items.flatMap(groupingKeys)), found = [];
+      await read('keys', tx => Promise.all(REF_PARTS.map(async ([from, to]) => { for (const { ref, keys } of await answer(tx.objectStore('keys').getAll(partRange(from, to)))) if (!own.has(ref) && keys.some(key => wanted.has(key))) found.push(ref); }))); return found;
+    },
     /** Work in the shared queue. A result that needs unfinished lookup keys is calculated again when they are ready. */
     exclusively: changing,
     getRevision: async () => revisionOf(await read('meta', readState)),
@@ -795,8 +844,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       await read([...LIBRARY_STORES, BLOCKS], async tx => {
         const meta = tx.objectStore('meta'), saved = usableBlocks(await answer(meta.get(BLOCKS))); state = await readState(tx);
         const add = (store, rows) => { for (const row of rows) if (readable(store, row)) build.add(store, row); else damaged++; };
-        // References begin with a hexadecimal digit. Asking for all parts at once is faster in Firefox, and the outer parts are open.
-        const parts = state.totals.items > BATCH ? [...'0123456789abcdef'].map((digit, index, all) => (index === 0 ? Range.upperBound('1', true) : index === 15 ? Range.lowerBound('f') : Range.bound(digit, all[index + 1], false, true))) : [null];
+        const parts = state.totals.items > BATCH ? REF_PARTS.map(([from, to]) => partRange(from, to)) : [null];
         await Promise.all([
           ...parts.map(async part => add('items', await answer(tx.objectStore('items').getAll(part)))),
           ...LIBRARY_STORES.filter(store => store !== 'items').map(store => eachRow(tx.objectStore(store), null, row => add(store, [row]), BATCH, primary(store), Range)),
@@ -817,8 +865,8 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       });
     },
     /** One request reads many records at once. Used for the titles a match concerns. */
-    readMany: (requests, stores) => read([...new Set([...stores, ...(stores.includes('items') ? ['meta'] : [])])], async tx => Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([name, work]) => [name, await work(tx, answer, range, rows => dated(tx, rows))])))),
-    buildBlocks, finishBlocks, dropBlocks, matchBlocks,
+    readMany: (requests, stores) => read([...new Set([...stores, ...(stores.includes('items') ? ['meta'] : [])])], async tx => Object.fromEntries(await Promise.all(Object.entries(requests).map(async ([name, work]) => [name, await work(tx, answer, range, rows => dated(tx, rows), present)])))),
+    buildBlocks, finishBlocks, holdBlocks, dropBlocks, matchBlocks,
     /** Titles and editions by media type for the popup, from the prepared blocks. `null` while they are not complete. */
     readCounts: () => read(['meta', 'accounts', 'editions', BLOCKS], async tx => {
       const [saved, state, rows, accounts, editions] = await Promise.all([answer(tx.objectStore('meta').get(BLOCKS)).then(usableBlocks), readState(tx), answer(tx.objectStore(BLOCKS).getAll(range('match'))), answer(tx.objectStore('accounts').getAll()), answer(tx.objectStore('editions').getAll())]);
@@ -851,7 +899,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       });
     },
     /** Builds the lookup keys in the background after a migration or restore. Safe to stop and repeat. */
-    buildLookupKeys, finishLookupKeys,
+    buildLookupKeys, finishLookupKeys, dropStaleKeys,
     /** What a page can show while the keys are unfinished. */
     lookupState: () => read(['meta', 'work'], async tx => { const meta = tx.objectStore('meta'), ready = lookupReady(await answer(meta.get('lookupKeys'))), total = (await readState(tx)).totals.items; return { ready, done: ready ? total : (await answer(tx.objectStore('work').get(LOOKUP_WORK)))?.done ?? 0, total, waiting: waitingForKeys }; }),
     listQuarantine: (limit = 100) => read('quarantine', tx => answer(tx.objectStore('quarantine').getAll(null, limit))),

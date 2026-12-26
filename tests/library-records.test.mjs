@@ -28,3 +28,11 @@ test('Phase 3B: an unknown part or format is refused instead of being lost', asy
   assert.throws(() => [...splitLibrary({ ...current, futurePart: {} })], /futurePart/u); assert.throws(() => [...splitLibrary({ ...current, schemaVersion: 15 })], /current format/u);
   const item = Object.values(current.providerItems)[0]; assert(keyRow(item).keys.includes(`title:${item.mediaType}:${item.normalizedTitle}`));
 });
+test('Phase 3B: a damaged title does not break the edition it shares with others', async () => {
+  const { current } = await accumulatedLibraries(), rows = [...splitLibrary(current)], shared = rows.find(([store, row]) => store === 'editions' && row.providerItemIds.length > 1)[1], lost = shared.providerItemIds[0];
+  const build = (partial, keep) => { const assembler = createAssembler(); for (const [store, row] of rows) if (keep(store, row)) assembler.add(store, structuredClone(row)); return assembler.finish({ partial }); };
+  const library = build(true, (store, row) => !(store === 'items' && row.id === lost)), named = Object.values(library.canonicalItems).flatMap(edition => edition.providerItemIds);
+  assert.equal(named.includes(lost), false); assert(shared.providerItemIds.slice(1).every(id => named.includes(id))); assert(Object.values(library.canonicalItems).every(edition => edition.providerItemIds.length > 0));
+  // Without damage nothing is changed on the way.
+  assert.deepEqual(build(true, () => true), build(false, () => true));
+});

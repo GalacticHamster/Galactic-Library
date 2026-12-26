@@ -25,6 +25,7 @@ import { StorageInterfaceError } from '../lib/storage-interface.js';
 import { validateSyncHealth } from '../lib/sync-health.js';
 import { createStorageWriter } from './storage-writer.js';
 import { eachRow, primary } from './library-database.js';
+import { STALE_KEYS } from './indexeddb-library.js';
 
 export const SCANS_KEY = 'galacticLibraryProviderScans', RECEIPTS_KEY = 'galacticLibraryScanReceipts';
 /** The state of jobs, saved in the library database so that it changes together with the library. */
@@ -33,6 +34,8 @@ export const WORK_KEYS = Object.freeze([SCANS_KEY, FEED_UPLOAD_KEY, KINDLE_REFRE
 const OLD_ONLY = new Set(['galacticLibraryObservations', 'galacticLibraryObservationHead', 'galacticLibraryProviderChecks', 'galacticLibraryRecoveryReplacement', 'galacticLibraryRecoveryPending', 'galacticLibraryRecoveryCommit', DOWNGRADE_STORAGE_KEY]);
 /** Up to this number of changed titles a result is saved in one transaction. */
 export const GROUP = 200;
+/** An import that changes this many titles, and this part of the library, leaves the prepared blocks to be built again afterwards. */
+const LARGE = 2000, LARGE_PART = 0.1, LARGE_GROUP = 500;
 const FEW = 20; // so many unchanged titles are saved with their new date; more are noted in one row
 const COUNTS = { game: 'itemCount', 'game-addon': 'addOnCount', book: 'bookCount', audiobook: 'audiobookCount', software: 'softwareCount', movie: 'movieCount', tv: 'tvCount' };
 const SUPERSEDED = 'This scan was superseded by another scan, clear, restore, or profile change. Start a fresh scan.';
@@ -48,13 +51,15 @@ const workRow = key => `app:${key}`;
  * `accounts`: complete accounts with their history and everything decided about their titles.
  * `ids`, `refs`: single titles, with everything decided about them. `history`: accounts whose earlier
  * titles are needed. `kinds`: complete kinds of saved decisions. `whole`: the complete library.
+ * `removal`: one account with everything a removal has to look at: every decision, note and companion list, and the
+ * titles of other accounts that share an edition with this one.
  */
 async function load(storage, area, scope) {
   if (scope.whole) {
     const { library, damaged, sequence } = await storage.readLibrary(); if (damaged.length) throw Error('Some saved records are damaged. Repair your library before this change.');
     return { base: library, sequence, work: await readWork(storage, area), whole: true };
   }
-  const { accounts = [], ids = [], refs = [], history = [], kinds = [], feeds = false } = scope, Range = globalThis.IDBKeyRange, build = createAssembler(), work = {};
+  const { removal = null, accounts = removal ? [removal] : [], ids = [], refs = [], history = [], kinds = [], feeds = Boolean(removal) } = scope, joined = [], Range = globalThis.IDBKeyRange, build = createAssembler(), work = {};
   const { records } = await storage.readMany({
     records: async (tx, answer, range, dated) => {
       const at = store => tx.objectStore(store), decided = new Map(), items = [];
@@ -65,12 +70,21 @@ async function load(storage, area, scope) {
       for (const row of providers) add('providers', row); for (const row of profiles) add('accounts', row);
       for (const id of accounts) await eachRow(at('items').index('account'), range(id), row => { items.push(row); }, undefined, row => [row.profileId, row.recordRef], Range);
       const known = new Set(items.map(item => item.recordRef));
+      if (removal) {
+        // A damaged title or note may no longer say to whom it belongs. It would stay behind, so the library is repaired first.
+        for (const store of ['items', 'history']) { const index = at(store).index('account'), all = store === 'items' ? answer(at(store).count()) : answer(at(store).count(range('providerHistory'))), counts = await Promise.all(profiles.map(row => answer(index.count(store === 'items' ? range(row.profileId) : row.profileId)))); if (counts.reduce((sum, count) => sum + count, 0) !== await all) throw Error('Some saved records are damaged. Repair your library before this change.'); }
+        const own = new Set(items.map(item => item.id)), others = new Set();
+        await eachRow(at('editions'), null, row => { if (!list(row.providerItemIds).some(id => own.has(id))) return; if (!readable('editions', row)) throw Error('Some saved records are damaged. Repair your library before this change.'); joined.push(row); for (const id of row.providerItemIds) if (!own.has(id)) others.add(id); }, undefined, row => row.id, Range);
+        for (const row of await Promise.all([...others].map(id => answer(at('items').index('id').get(id))))) if (row) items.push(row);
+        await eachRow(at('userData'), null, decide, undefined, row => [row.kind, row.ref], Range);
+        for (const kind of ['enrichmentHistory', 'kindleContentsObservations']) await eachRow(at('history'), range(kind), row => add('history', row), undefined, row => [row.kind, row.ref], Range);
+      }
       for (const row of await Promise.all([...ids.map(id => answer(at('items').index('id').get(id))), ...refs.map(ref => answer(at('items').get(ref)))])) if (row && !known.has(row.recordRef)) { known.add(row.recordRef); items.push(row); }
       const shown = await dated(items); for (const item of shown) add('items', item);
       for (const id of new Set([...accounts, ...history])) for (const row of await answer(at('history').index('account').getAll(id))) add('history', row);
       for (const kind of kinds) for (const row of await answer(at('userData').getAll(range(kind)))) decide(row);
       if (feeds) for (const row of await answer(at('feeds').getAll())) build.add('feeds', row);
-      if (shown.length) {
+      if (shown.length && !removal) {
         const titleIds = new Set(shown.map(item => item.id)), few = shown.length <= 500, own = row => row.subjects.some(name => titleIds.has(name) || known.has(name));
         if (few) await Promise.all(shown.map(async item => {
           for (const row of await answer(at('userData').index('subject').getAll(item.id))) decide(row); for (const row of await answer(at('userData').index('subject').getAll(item.recordRef))) if (['enrichmentReviews', 'ownershipReviews'].includes(row.kind)) decide(row);
@@ -84,11 +98,11 @@ async function load(storage, area, scope) {
       for (const row of decided.values()) add('userData', row);
       return state;
     },
-  }, ['meta', 'providers', 'accounts', 'items', 'userData', 'history', 'feeds']);
+  }, ['meta', 'providers', 'accounts', 'items', 'userData', 'history', 'feeds', ...(removal ? ['editions'] : [])]);
   const base = build.finish(); base.providers ??= {}; base.providerProfiles ??= {};
   // Editions with titles outside this selection are of no use here. The adapter regroups with the whole library in view.
-  base.canonicalItems = rebuildCanonicalItems(base.providerItems, base.manualMatchDecisions, {}, base.editionSeparations);
-  return { base, sequence: records.sequence, work: await completeWork(area, work), whole: false };
+  base.canonicalItems = rebuildCanonicalItems(base.providerItems, base.manualMatchDecisions, Object.fromEntries(joined.map(row => [row.id, row])), base.editionSeparations);
+  return { base, sequence: records.sequence, work: await completeWork(area, work), whole: false, joined };
 }
 /** A state that was never saved here is the one the library had when it was moved. */
 async function completeWork(area, found) {
@@ -200,19 +214,19 @@ export function withoutAccount(library, profileId) {
   const next = structuredClone(library); removeProfileData(next, profileDependencies(next, profileId)); return validateDatabase(next);
 }
 
-export function createLibraryOperations({ storage, area, importSessionArea = null, onPurchaseSyncInvalidated = () => {}, onWork = () => {}, forgetAccount = async () => {}, pause = () => new Promise(done => setTimeout(done)) }) {
+export function createLibraryOperations({ storage, area, importSessionArea = null, onPurchaseSyncInvalidated = () => {}, onWork = () => {}, forgetAccount = async () => {}, indexAgain = () => {}, pause = () => new Promise(done => setTimeout(done)) }) {
   const small = async work => (await storage.readMany({ value: work }, ['meta', 'accounts', 'providers', 'items', 'userData', 'history', 'work'])).value;
   const accountsOf = async provider => { const { accounts, providers } = await small(async (tx, answer) => ({ accounts: await answer(tx.objectStore('accounts').index('provider').getAll(provider)), providers: await answer(tx.objectStore('providers').getAll()) })); return { all: accounts.map(row => row.profileId), rows: accounts, active: activeAccount(accounts, providers, provider), state: providers.find(row => row.provider === provider)?.state }; };
   const kindleAccount = async () => { const { active } = await accountsOf('kindle'); return { accounts: active ? [active] : [] }; };
   const reviewRefs = async ids => small(async (tx, answer) => (await Promise.all(words(ids).map(id => answer(tx.objectStore('userData').get(['enrichmentReviews', id]))))).flatMap(row => row?.value?.recordRefs ?? []));
-  const nothing = async () => ({}), whole = async () => ({ whole: true }), importScope = async ([provider]) => (provider === 'amazon-games' ? { whole: true } : { accounts: (await accountsOf(provider)).all });
+  const nothing = async () => ({}), whole = async () => ({ whole: true }), removal = async ([id]) => (await storage.getAccount(id) ? { removal: id } : {}), importScope = async ([provider]) => (provider === 'amazon-games' ? { whole: true } : { accounts: (await accountsOf(provider)).all });
 
   /** Which records each operation concerns, and what it answers: `library` answers with the changed library. */
   const RULES = {
     beginProviderScan: { scope: nothing }, failProviderScan: { scope: nothing }, resetProviderProfileBaseline: { scope: nothing, library: true }, cancelProviderScan: { scope: nothing, library: true },
     selectProviderProfile: { scope: async ([id]) => { const { all } = await accountsOf('kindle'), job = (await readWork(storage, area))[KINDLE_REFRESH_KEY]; return job && !job.profileId && all.includes(id) ? { accounts: all } : {}; }, library: true },
     renameProviderProfile: { scope: nothing, library: true }, ensurePurchaseAccount: { scope: nothing }, migrateConsoleAccountBindings: { scope: nothing },
-    getProviderProfiles: { scope: whole }, previewProviderProfileRemoval: { scope: whole, idle: true }, removeProviderProfile: { scope: whole, library: true, idle: true },
+    getProviderProfiles: { scope: whole }, previewProviderProfileRemoval: { scope: removal, idle: true }, removeProviderProfile: { scope: removal, library: true, idle: true },
     mergeProviderItems: { scope: importScope, library: true },
     replaceProviderItems: { scope: importScope, library: true },
     importUnscopedProviderItems: { scope: importScope, library: true },
@@ -245,15 +259,31 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
   const afterwards = async held => { for (const { others, after } of held.writes) if (after) await area.set(others); for (const work of held.later) try { await work(); } catch { /* the library itself is saved */ } };
   const workOf = changed => { if (changed.work.size) queueMicrotask(() => { try { onWork([...changed.work.keys()]); } catch { /* only a hint to open pages */ } }); return changed.work; };
 
+  /**
+   * What removing an account deletes and changes. Its titles are deleted directly. Only for titles of other accounts that
+   * shared an edition, a decision or a lookup key with them, the editions are decided again.
+   */
+  async function removalChanges(id, { loaded: { base, joined }, outcome: { database }, work }) {
+    const own = Object.values(base.providerItems).filter(item => item.profileId === id), ids = new Set(own.map(item => item.id)), gone = new Set(own.map(item => item.recordRef)), past = Object.entries(base.providerHistory).filter(([, entry]) => entry.item.profileId === id);
+    const difference = otherDifferences(base, database), regroup = new Set(await storage.sharingKeys(own)), related = [], known = own.map(item => ['items', item]);
+    const both = ([store, row]) => store === 'userData' && ['manualMatchDecisions', 'editionSeparations'].includes(row.kind) && row.subjects.some(name => !ids.has(name)), saved = ([store, key]) => (store === 'userData' || store === 'history' ? [store, (store === 'history' ? historyRow : userRow)(...key, base[key[0]][key[1]])] : null);
+    const rows = difference.rows.filter(entry => !(both(entry) && related.push({ kind: entry[1].kind, ref: entry[1].ref, row: entry[1] }))), removals = difference.removals.filter(entry => { const before = saved(entry); if (before) known.push(before); return !(before && both(before) && related.push({ kind: entry[1][0], ref: entry[1][1], row: null })); });
+    for (const edition of joined) { const others = edition.providerItemIds.filter(name => !ids.has(name)); if (others.length) for (const name of others) { const item = base.providerItems[name]; if (item) regroup.add(item.recordRef); } else { removals.push(['editions', edition.id]); known.push(['editions', edition]); } }
+    // Many lookup keys are deleted right after the account, in steps. They name no title that still exists.
+    const later = own.length > GROUP ? own.map(item => item.recordRef).sort() : [], stale = []; for (let at = 0; at < later.length; at += 1000) stale.push(['put', { kind: STALE_KEYS, id: crypto.randomUUID(), batch: 0, part: 0, refs: later.slice(at, at + 1000) }]);
+    for (const item of own) { removals.push(['items', item.recordRef]); if (!later.length) removals.push(['keys', item.recordRef]); } for (const [ref, entry] of past) { removals.push(['history', ['providerHistory', ref]]); known.push(['history', historyRow('providerHistory', ref, entry)]); }
+    removals.push(['meta', SEEN + id]); const receipts = Object.fromEntries(Object.entries(work[RECEIPTS_KEY] ?? {}).filter(([, receipt]) => receipt.profileId !== id));
+    return { change: { rows, removals, related, regroup: [...regroup], gone, known, forget: { profileId: id, refs: new Set([...gone, ...past.map(([ref]) => ref), ...ids]) }, work: [...await planRows(base.providerProfiles[id].provider, id), ...stale] }, receipts };
+  }
   /** Saves a calculated result in one transaction. Runs inside the shared queue. */
   async function save(operation, args, held) {
     const { database, changed: libraryChanged, work } = held.outcome, { base, sequence } = held.loaded; if (!libraryChanged && !work.size) { await before(held); await afterwards(held); return { revision: await storage.getRevision(), changed: [] }; }
     await before(held); let saved;
     if (!libraryChanged) saved = await storage.saveResult({ sequence, meta: work });
+    else if (operation === 'removeProviderProfile') { const { change, receipts } = held.removal ?? await removalChanges(args[0], held); work.set(RECEIPTS_KEY, receipts); await forgetAccount(args[0], 'before'); saved = await storage.saveResult({ sequence, ...change, meta: work }); }
     else if (held.loaded.whole) {
-      const difference = wholeDifferences(base, database), extra = {};
-      if (operation === 'removeProviderProfile') { const [id] = args, gone = [...Object.values(base.providerItems).filter(item => item.profileId === id).map(item => item.recordRef), ...Object.entries(base.providerHistory).filter(([, entry]) => entry.item.profileId === id).map(([ref]) => ref)]; difference.removals.push(['meta', SEEN + id]); extra.forget = { profileId: id, refs: new Set([...gone, ...Object.values(base.providerItems).filter(item => item.profileId === id).map(item => item.id)]) }; extra.work = await planRows(base.providerProfiles[id].provider, id); const receipts = { ...held.work[RECEIPTS_KEY] }; for (const [provider, receipt] of Object.entries(receipts)) if (receipt.profileId === id) delete receipts[provider]; work.set(RECEIPTS_KEY, receipts); await forgetAccount(id, 'before'); }
-      saved = await storage.saveResult({ sequence, ...difference, ...extra, meta: work, complete: true, resting: !difference.rows.some(([store]) => ['items', 'keys', 'editions'].includes(store)) && !difference.removals.some(([store]) => ['items', 'editions'].includes(store)) });
+      const difference = wholeDifferences(base, database);
+      saved = await storage.saveResult({ sequence, ...difference, meta: work, complete: true, resting: !difference.rows.some(([store]) => ['items', 'keys', 'editions'].includes(store)) && !difference.removals.some(([store]) => ['items', 'editions'].includes(store)) });
     } else {
       const { items, history } = titleDifferences(base, database), { rows, removals } = otherDifferences(base, database), accounts = new Map();
       // A title can only be prepared when its account is known, so a new account is part of the same change.
@@ -274,8 +304,10 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
   /** One operation inside the shared queue: read, calculate, save. Large reading work first tries it without holding others up. */
   async function perform(operation, args, options) {
     const rule = RULES[operation], calculated = async () => { const held = await calculate(operation, args, await rule.scope(args), options); held.outcome = held.results(); if (operation === 'beginProviderScan') showRunning(held, args[0]); return held; };
+    // Reading for a removal is done before others have to wait. What still needs the lookup keys is read again inside the queue, which waits for them.
+    const prepared = async () => { const held = await calculated(); if (operation === 'removeProviderProfile') held.removal = await removalChanges(args[0], held).catch(error => { if (error?.code !== 'storage-conflict') throw error; }); return held; };
     for (let tries = 0; ; tries++) try {
-      const early = rule.idle && tries < 2 ? await calculated() : null;
+      const early = rule.idle && tries < 2 ? await prepared() : null;
       const { held, saved } = await storage.exclusively(async () => { const held = early ?? await calculated(); return { held, saved: await save(operation, args, held) }; });
       return { result: held.result, saved, held };
     } catch (error) { if (!(rule.idle && tries < 2 && error?.code === 'storage-conflict' && error.retryable)) throw error; }
@@ -332,7 +364,7 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
   /** Titles of one group on top of what is saved now, and what follows from them. */
   async function groupChange(changes, profileId) {
     const items = new Map(), history = new Map(), decisions = [], delta = {}, count = (item, by) => { delta[COUNTS[item.mediaType]] = (delta[COUNTS[item.mediaType]] ?? 0) + by; delta.recordCount = (delta.recordCount ?? 0) + by; };
-    const now = await small(async (tx, answer, _range, dated) => dated(await Promise.all(changes.map(({ ref }) => answer(tx.objectStore('items').get(ref))))));
+    const now = await small(async (tx, answer, _range, dated, present) => { const store = tx.objectStore('items'), held = await present(store, changes.map(({ ref }) => ref)); return dated(await Promise.all(changes.map(({ ref }) => (held.has(ref) ? answer(store.get(ref)) : undefined)))); });
     changes.forEach(({ ref, base, next, back }, index) => { const current = now[index], item = current ? mergeTitle(base ?? current, next, current) : next; items.set(ref, item); if (back) history.set(ref, null); if (current) count(current, -1); count(item, 1); });
     const moved = changes.filter(({ ref }, index) => now[index] && now[index].mediaType !== items.get(ref).mediaType).map(({ ref }) => items.get(ref).id);
     // A decision about a title does not outlive a change of its kind (reconcileMediaChanges).
@@ -359,7 +391,7 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
   const running = new Map();
   function carryOut(provider) {
     if (!running.has(provider)) running.set(provider, (async () => {
-      for (;;) {
+      const release = storage.holdBlocks(); try { for (;;) {
         const step = await storage.exclusively(async () => {
           const header = await readPlan(provider); if (!header) return { done: true, saved: null };
           const drop = async () => { await storage.saveResult({ work: await planRows(provider) }); return { done: true, saved: null }; };
@@ -372,18 +404,22 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
           await storage.saveResult({ items: change.items, history: change.history, decisions: change.decisions, rows, work: [['delete', planKey(provider, group.batch)]] }); return { done: false };
         });
         if (step.done) return step.saved; await pause();
-      }
+      } } finally { release(); indexAgain(); }
     })().finally(() => { running.delete(provider); }));
     return running.get(provider);
   }
   async function writePlan(provider, header, changes) {
     // In the order of the prepared search blocks each group changes a few neighbouring blocks instead of all of them.
     changes = changes.toSorted((a, b) => (a.ref < b.ref ? -1 : 1));
-    const groups = []; for (let index = 0; index < changes.length; index += GROUP) groups.push({ kind: PLAN, id: provider, batch: groups.length + 1, part: 0, changes: changes.slice(index, index + GROUP) });
+    // Without blocks a group takes less time, so it can be larger while an edit in between still waits no longer.
+    const large = changes.length >= LARGE && changes.length >= LARGE_PART * (await storage.blocksState()).total, size = large ? LARGE_GROUP : GROUP;
+    const groups = []; for (let index = 0; index < changes.length; index += size) groups.push({ kind: PLAN, id: provider, batch: groups.length + 1, part: 0, changes: changes.slice(index, index + size) });
     await storage.exclusively(async () => { const old = await planRows(provider); if (old.length) await storage.saveResult({ work: old }); });
     // The first row is written last. Without it the others mean nothing and are deleted.
-    for (let index = 0; index < groups.length; index += 10) await storage.exclusively(() => storage.saveResult({ work: groups.slice(index, index + 10).map(row => ['put', row]) }));
+    for (let index = 0; index < groups.length; index += 5) await storage.exclusively(() => storage.saveResult({ work: groups.slice(index, index + 5).map(row => ['put', row]) }));
     await storage.exclusively(() => storage.saveResult({ work: [['put', { kind: PLAN, id: provider, batch: 0, part: 0, ...header }]] }));
+    // Pages and matching prepare what has no block themselves, so this costs them time for a moment, never an answer.
+    if (large) await storage.dropBlocks();
   }
 
   /** The received titles are saved and the import continues by itself, so "nothing was changed" would be wrong. */
@@ -458,7 +494,7 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
     if (operation === 'commitProviderScan') return commitScan(args, options); if (operation === 'beginProviderScan') return beginScan(args, options);
     // The page may give up waiting while its scan is already being saved. The scan is then not a failure.
     if (operation === 'failProviderScan') { const plan = await readPlan(args[0]); if (plan?.scanToken === args[1] && await currentScan(args[1])) return { result: false, saved: null }; }
-    const done = await perform(operation, args, options); if (operation === 'removeProviderProfile') { shared = null; await forgetAccount(args[0], 'after'); } return done;
+    const done = await perform(operation, args, options); if (operation === 'removeProviderProfile') { shared = null; void storage.dropStaleKeys().catch(() => { /* continued at the next start */ }); await forgetAccount(args[0], 'after'); indexAgain(); } return done;
   }
   /** Inside the background the answer is a library with the records concerned. Its accounts and their numbers are complete.
    * `page`: the short answer for a page, which reads the changed records itself. */

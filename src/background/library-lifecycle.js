@@ -86,9 +86,9 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   // One lifecycle step at a time.
   async function alone(name, work) {
     const occupied = () => stop('busy', 'Another library operation is still running. Wait for it to finish.'); if (busy) occupied();
-    busy = name;
+    busy = name; const begin = async () => { await forgetting; return work(); };
     // The browser may run two backgrounds for a moment, for example during an update. Its lock ends with the background that holds it.
-    try { return await awake(() => (locks ? locks.request('galactic-library-lifecycle', name === 'start' ? {} : { ifAvailable: true }, lock => (lock ? work() : occupied())) : work())); }
+    try { return await awake(() => (locks ? locks.request('galactic-library-lifecycle', name === 'start' ? {} : { ifAvailable: true }, lock => (lock ? begin() : occupied())) : begin())); }
     finally { busy = null; progress = null; }
   }
   const report = (phase, done = null, total = null) => { progress = { operation: busy, phase, done, total }; try { onProgress(progress); } catch { /* a listener cannot stop the work */ } };
@@ -115,6 +115,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    * a restore with the older controls. Remembered here, so that not every operation reads that library to find out.
    */
   let notCurrent = null, decisions = 0;
+  /** Retained copies that are freed from a removed account. Nothing reads or replaces a copy meanwhile. */
+  let forgetting = Promise.resolve();
   async function openNoted() {
     const generation = (await read(INFO))[INFO]?.generation; if (!generation || generation === notCurrent) return null;
     const before = decisions, { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY), kind = libraryKind(value);
@@ -475,8 +477,9 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
 
   // --- The previous library, and databases left by an older version -----------------------------
 
-  const previousLibrary = async () => { const copy = (await read(PREVIOUS))[PREVIOUS]; if (!copy) stop('missing', 'There is no saved copy of your previous library.'); return validateDatabase(await unpackLibrary(copy)); };
+  const previousLibrary = async () => { await forgetting; const copy = (await read(PREVIOUS))[PREVIOUS]; if (!copy) stop('missing', 'There is no saved copy of your previous library.'); return validateDatabase(await unpackLibrary(copy)); };
   const leftoverLibrary = async generation => {
+    await forgetting;
     const { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY); if (value?.generation === generation) stop('invalid', 'This is your current library.');
     const other = createIndexedDbStoreAdapter({ indexedDB: factory, generation, settingsArea: area }); try { return validateDatabase((await other.readLibrary()).library); } finally { await other.close(); }
   };
@@ -599,7 +602,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
 
   /** Scans, imports, accounts and jobs on the current library when it is in the new storage, otherwise `null`. */
   async function operations() {
-    const storage = await currentStorage(); if (!storage) return null; const make = () => createLibraryOperations({ storage, area, importSessionArea, onPurchaseSyncInvalidated, onWork, forgetAccount });
+    const storage = await currentStorage(); if (!storage) return null; const make = () => createLibraryOperations({ storage, area, importSessionArea, onPurchaseSyncInvalidated, onWork, forgetAccount, indexAgain: () => { void finishLookupKeys().catch(() => { /* continued at the next start */ }); } });
     if (adapter?.value === storage) return adapter.operations ??= make(); return make();
   }
   /** The state of unfinished jobs, in the form the existing storage keeps it. */
@@ -608,10 +611,13 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
 
   // --- An account that is removed also leaves the retained copies ----------------------------------
 
-  /** Noted before the account is removed, so that an interruption cannot leave its titles in a copy. */
+  /**
+   * Noted before the account is removed, so that an interruption cannot leave its titles in a copy. The answer does
+   * not wait for the copies: they are cleaned at once, and the note makes the next start finish what was interrupted.
+   */
   async function forgetAccount(profileId, when) {
-    const { [FORGETTING]: noted } = await read(FORGETTING);
-    if (when !== 'before') { await tryTo(forgetAccounts); return; }
+    if (when !== 'before') { forgetting = forgetting.then(() => awake(() => tryTo(forgetAccounts))); return; }
+    await forgetting; const { [FORGETTING]: noted } = await read(FORGETTING);
     await area.set({ [FORGETTING]: [...new Set([...(noted ?? []), profileId])] });
     // The removal itself is on the disk at once. With a copy or another database, this note must not be lost with the power.
     const { [DATABASE_STORAGE_KEY]: value, [PREVIOUS]: copy } = await read(DATABASE_STORAGE_KEY, PREVIOUS); unsaved = true;
@@ -636,5 +642,5 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (removed.length) await area.set({ [PROFILE_HINTS]: null }); await area.remove([FORGETTING]);
   }
 
-  return Object.freeze({ awake, operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, checkForOlderVersion, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, isMoved, restoreLibrary, abortRestore, readForRepair, finishLookupKeys, openLibrary, personalChanges, close: dropAdapter, progress: () => progress });
+  return Object.freeze({ awake, operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, checkForOlderVersion, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, isMoved, restoreLibrary, abortRestore, readForRepair, finishLookupKeys, openLibrary, personalChanges, settled: () => forgetting, close: dropAdapter, progress: () => progress });
 }
