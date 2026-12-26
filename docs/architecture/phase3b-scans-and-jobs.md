@@ -8,7 +8,7 @@
 - **Results equal the released rules** in random sequences of operations in both browsers.
 - **An interrupted import loses nothing, retires nothing and continues by itself.**
 - **Small jobs no longer depend on the size of the library.** With 100,000 titles a purchase takes about 1 s instead of 7 to 26 s in 1.2.0, a quick scan 0.3 to 0.4 s instead of 9 to 29 s, and book details about 25 ms instead of 7 to 27 s.
-- **Slower than 1.2.0, which the rules do not allow:** removing an account in both browsers, up to 4 times at 10,000 titles or more. In Firefox also a complete scan with many new titles, 1.4 to 3.2 times. This needs a decision, see [Measurements](#6-measurements).
+- **Slower than 1.2.0, which the rules do not allow:** removing an account in both browsers, 1.3 to 4.5 times. In Firefox also a complete scan with many new titles, 1.3 to 3.2 times. This needs a decision, see [Measurements](#6-measurements).
 - **Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged**, also through a move, a restore, the way back and a renewed update.
 
 ## 2. How it works
