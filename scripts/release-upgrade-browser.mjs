@@ -13,6 +13,7 @@ import {fileURLToPath} from 'node:url';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {setTimeout as pause} from 'node:timers/promises';
+import {isDeepStrictEqual} from 'node:util';
 import {chromePipe,firefoxMarionette,freePort} from '../tests/native-protocol.mjs';
 
 const firefox=process.argv.includes('--firefox'),ext=process.argv.find(a=>a.startsWith('--ext='))?.slice(6);
@@ -65,7 +66,19 @@ try{
     else await install(null);
     await ready();
   }
-  const storage=()=>evaluate('return await chrome.storage.local.get(null);');
+  // From 1.4.0 on the library moves to a database. It is read from there record by record, so that every saved value is still compared.
+  // What belongs to the move itself, and the receipts of scans that had already ended, are not saved history.
+  const storage=async()=>{const values=await evaluate(`
+    const module=await import("./src/background/private-storage.js").catch(()=>null),area=module?.libraryStorageArea?.(chrome,globalThis.indexedDB)??chrome.storage.local;
+    let all={...await chrome.storage.local.get(null),...await area.get(null)};const key='galacticLibraryDatabase';
+    if(!(await fetch(chrome.runtime.getURL('src/background/library-service.js')).then(r=>r.ok,()=>false)))return all;
+    for(let n=0;n<200&&!all.galacticLibraryStorageInfo?.generation;n++){await new Promise(done=>setTimeout(done,100));all={...await chrome.storage.local.get(null),...await area.get(null)};}
+    if(!all[key]?.generation)throw Error('The library did not move to the new storage');
+    const {createIndexedDbStoreAdapter}=await import('./src/background/indexeddb-library.js'),store=createIndexedDbStoreAdapter({indexedDB,generation:all[key].generation,appVersion:chrome.runtime.getManifest().version});
+    try{const {library,damaged}=await store.readLibrary();if(damaged.length)throw Error('Damaged records after the move');all[key]=JSON.parse(JSON.stringify(library));}finally{await store.close();}
+    for(const name of ['galacticLibraryStorageInfo','galacticLibraryPreviousLibrary'])delete all[name];all.moved=true;return all;`);
+    movedLibrary=values.moved===true;delete values.moved;return values;};
+  let movedLibrary=false;
   // Sync bookkeeping that a running coordinator may add or refresh; relationship identity is checked separately.
   const bookkeeping=key=>/^galacticPurchaseDiscovery(After|Attempts):/.test(key)||key==='galacticPurchaseSharing';
   function stripAdditiveV14(db){
@@ -82,13 +95,14 @@ try{
     // The purchase-sync coordinator moves a legacy account registry into each account's embedded stable ID and then
     // removes it (migrateAccounts). That loses nothing when every account keeps its ID, which the readers compare.
     const migrated=k=>k==='galacticPurchaseAccountIds';
-    const removed=Object.keys(before).filter(k=>!Object.hasOwn(after,k)&&!migrated(k)),added=Object.keys(after).filter(k=>!Object.hasOwn(before,k)&&!bookkeeping(k)&&!migrationMarker(k,after[k]));
+    const same=(a,b)=>movedLibrary?isDeepStrictEqual(a,b):JSON.stringify(a)===JSON.stringify(b);
+    const removed=Object.keys(before).filter(k=>!Object.hasOwn(after,k)&&!migrated(k)&&!(movedLibrary&&k==='galacticLibraryProviderChecks')),added=Object.keys(after).filter(k=>!Object.hasOwn(before,k)&&!bookkeeping(k)&&!migrationMarker(k,after[k]));
     const changed=Object.keys(before).filter(k=>{
       if(!Object.hasOwn(after,k)||bookkeeping(k)||k==='galacticPurchaseSync')return false;
       if(k==='galacticLibraryDatabase'&&before[k]?.schemaVersion===13&&after[k]?.schemaVersion===14){
-        return JSON.stringify(before[k])!==JSON.stringify(stripAdditiveV14(after[k]));
+        return !same(before[k],stripAdditiveV14(after[k]));
       }
-      return JSON.stringify(before[k])!==JSON.stringify(after[k]);
+      return !same(before[k],after[k]);
     });
     assert.deepEqual({removed,added,changed},{removed:[],added:[],changed:[]},label+': saved data must be kept unchanged');
     const relationship=s=>Object.fromEntries(Object.entries(s??{}).map(([p,v])=>[p,v&&{id:v.id,peerId:v.peerId,localId:v.localId,remoteId:v.remoteId,confirmed:v.confirmed}]));
