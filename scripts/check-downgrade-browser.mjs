@@ -139,7 +139,8 @@ async function run() {
 
   // The other route: remove the extension, install GL 1.2.0 and restore the older-version backup.
   if (firefox) { await driver.send('WebDriver:Navigate', { url: 'about:blank' }); assert.equal(await privileged(ADDONS + 'AddonManager.getAddonByID(arguments[0]).then(a=>a.uninstall()).then(()=>done(true),e=>done(e.message));', [extensions.gl.id]), true); } else await driver.send('Extensions.uninstall', { id: extensions.gl.id });
-  await pause(1000); await install('gl', 'old'); assert.equal(await loaded(), 'loaded'); await capture(); await choose('#import', legacy); await dialog('Replace library'); await says('#backup-status', /Backup restored/);
+  await pause(1000); await install('gl', 'old'); assert.equal(await loaded(), 'loaded'); await capture(); // The companion can connect again at this moment. GL 1.2.0 then asks to select the file again, which a person would do.
+  await choose('#import', legacy); await dialog('Replace library').catch(async error => { if (!/Select the backup again/.test(await evaluate(`return document.querySelector('#backup-status').textContent;`))) throw error; console.log('GL 1.2.0 asked to select the backup again, because the companion had just connected.'); await choose('#import', legacy); await dialog('Replace library'); }); await says('#backup-status', /Backup restored/);
   const restored = await facts(); assert.equal(restored.schema, 13); assert.deepEqual(user(restored), user(original)); await alias('After reinstalling'); await reload(); assert.equal(await loaded(), 'loaded'); await install('gl', 'new'); assert.equal(await loaded(), 'loaded'); assert.deepEqual(user(await facts()), user(original));
   pass('a new GL 1.2.0 installation restores the older-version backup, edits it, and upgrades again');
 }
