@@ -63,7 +63,10 @@ async function run(name, { from = 'released', version = '1.3.0', count = 3, titl
     if (refused) { assert.match(await button('#export-legacy', '#older-version-status', /at most|handed to your browser/), refused); pass(`${name}: a backup for older versions is refused with the reason`); } else assert.match(await button('#export-legacy', '#older-version-status', /at most|handed to your browser/), /handed to your browser/);
     await evaluate(`${CODE}window.__text=await window.__files[0].text();await S.clearDatabase();const text=window.__text,step=1048576,{restoreToken}=await S.beginBackupRestore({totalBytes:new TextEncoder().encode(text).length});for(let n=0;n*step<text.length;n++)await S.appendBackupRestoreChunk(restoreToken,n,text.slice(n*step,(n+1)*step));await S.commitBackupRestore(restoreToken);return true;`);
     assert.equal(await again(), 'loaded'); assert.equal(await evaluate(`${CODE}return digest(facts(await S.getDatabase()));`), changed); pass(`${name}: its backup restores the same library`);
-    if (!refused) { assert.equal(await install('gl', 'released'), '1.3.0'); assert.equal(await loaded(), 'loaded'); assert.equal(await evaluate(`${CODE}return digest(facts(await S.getDatabase()));`), changed); pass(`${name}: 1.3.0 still opens a library within its limits after this version used it`); }
+    if (!refused) {
+      // The way back is prepared first, with the backup that was just restored.
+      await evaluate(`${CODE}const text=await (await S.exportBackupBlob()).text(),{restoreToken}=await S.beginBackupRestore({totalBytes:new TextEncoder().encode(text).length});for(let n=0,step=1048576;n*step<text.length;n++)await S.appendBackupRestoreChunk(restoreToken,n,text.slice(n*step,(n+1)*step));const {digest:reviewed}=await S.checkDowngradeBackup(restoreToken,'1.3.0');await S.prepareLibraryForDowngrade(restoreToken,{confirmed:true,expectedDigest:reviewed,version:'1.3.0'});return true;`);
+      assert.equal(await install('gl', 'released'), '1.3.0'); assert.equal(await loaded(), 'loaded'); assert.equal(await evaluate(`${CODE}return digest(facts(await S.getDatabase()));`), changed); pass(`${name}: 1.3.0 still opens a library within its limits after this version used it`); }
   } catch (error) { process.exitCode = 1; console.error(`FAIL ${browser}: ${name}: ${error.stack}`.slice(0, 2500)); } finally { await lab.dispose(); }
 }
 
