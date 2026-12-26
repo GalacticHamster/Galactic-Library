@@ -130,7 +130,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   async function probe(generation) {
     try {
       const { state } = await generationState(factory, generation);
-      return state?.ready ? { status: 'active', state } : { status: 'damaged', message: 'The library database has no valid beginning.' };
+      return state?.ready && plain(state.totals) ? { status: 'active', state } : { status: 'damaged', message: 'The library database has no valid beginning.' };
     } catch (error) {
       const cause = error?.cause?.name;
       if (error?.code === 'storage-not-found') return { status: 'missing' };
@@ -297,8 +297,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     lap('digest');
     const { generation } = record, items = Object.keys(library.providerItems).length;
     try {
-      // The copy is made first because it also tells how large the library is; it is stored after the check.
-      const copy = proven ? null : await packLibrary(library, { generation, savedAt: at(), schemaVersion: DATABASE_SCHEMA_VERSION }); lap('compress');
+      // Where nothing was saved yet, there is nothing to keep. The copy is made first because it also tells how large the library is; it is stored after the check.
+      const copy = proven || kind === 'none' ? null : await packLibrary(library, { generation, savedAt: at(), schemaVersion: DATABASE_SCHEMA_VERSION }); lap('compress');
       await requireSpace(copy?.characters ?? JSON.stringify(library).length);
       await area.set({ [MIGRATION]: record });
       await writer.runExclusive(async () => {

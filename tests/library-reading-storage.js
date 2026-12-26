@@ -23,6 +23,8 @@ Object.assign(globalThis, {
   /** A database of version 1 without the store for lookup data. */
   async fromEarlierVersion() {
     await place('mixed'); await call('migrate'); const { library } = await stored(), generation = await generationNow(), name = libraryDatabaseName(generation); await patient(() => call('finishLookupKeys')); await call('clear', { confirmed: true });
+    // Open pages look at all databases after a step, which would convert the hand-made one before it is complete.
+    await new Promise(done => setTimeout(done, 1000));
     const earlier = { open(path) { const request = indexedDB.open(path, 1); let handler = null; Object.defineProperty(request, 'onupgradeneeded', { get: () => handler, set: value => { handler = value; } }); request.addEventListener('upgradeneeded', event => { handler?.call(request, event); if (request.result.objectStoreNames.contains('blocks')) request.result.deleteObjectStore('blocks'); }); return request; }, deleteDatabase: path => indexedDB.deleteDatabase(path), databases: () => indexedDB.databases(), cmp: (a, b) => indexedDB.cmp(a, b) };
     await writeLibraryGeneration(earlier, generation, library); const versionOf = async () => (await indexedDB.databases()).find(entry => entry.name === name)?.version, before = await versionOf();
     await area.set({ [KEY]: { schemaVersion: 15, storage: 'indexeddb-v1', generation }, galacticLibraryStorageInfo: { generation, activatedAt: new Date().toISOString(), cleanup: [] } }); await patient(() => call('finishLookupKeys')); const answers = await compareAnswers(); return { before, after: await versionOf(), same: answers.different.length === 0 && answers.list && answers.ready, different: answers.different.length, list: answers.list, ready: answers.ready };

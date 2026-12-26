@@ -27,7 +27,7 @@ export * from '../lib/storage.js';
 export const LIBRARY_CHANGED_MESSAGE = 'GL_LIBRARY_CHANGED';
 /** So long a page waits for a notice that is missing between two others before it reads everything again. */
 const GAP_MS = 1500;
-const DAMAGED_TEXT = 'Some saved records could not be read, so your library is shown without them. Nothing was deleted, and everything else works. Use Restore backup with a recent backup to bring them back.';
+const DAMAGED_TEXT = 'Some saved records could not be read, so your library is shown without them. Nothing was deleted, and everything else works. To bring them back, use Restore backup with a recent backup. To continue without them, choose Check and repair under Library storage in Settings.';
 
 let area = null, reader = null;
 const storageArea = () => area ??= libraryStorageArea(chrome, globalThis.indexedDB);

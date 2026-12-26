@@ -23,7 +23,8 @@ export function describeProgress(progress) {
 export function describeState(state) {
   const items = state.items === undefined ? '' : `${titles(state.items)}. `, copy = Boolean(state.previous), older = state.version ?? '1.3.0', recover = copy ? ['restore', 'restore-previous', 'clear'] : ['restore', 'clear'];
   switch (state.status) {
-    case 'active': return { tone: 'ok', title: 'Your library is ready', text: `${items}Everything is saved in this browser, and only what changes is saved again.`, actions: [] };
+    case 'active': if (state.damagedRecords) return { tone: 'notice', title: 'Some saved records cannot be read', text: `${items}Your library is shown without the damaged records. Nothing was deleted. Restore a recent backup to bring them back, or continue without them after a repair.`, actions: ['repair', 'restore'] };
+      return { tone: 'ok', title: 'Your library is ready', text: `${items}Everything is saved in this browser, and only what changes is saved again.`, actions: [] };
     case 'old': {
       const failed = state.migration?.error;
       if (failed) return { tone: 'notice', title: 'Your library could not move to the faster storage yet', text: `${failed.message} You can keep using it as usual.`, actions: failed.code === 'space-copy' ? ['move', 'move-with-backup'] : ['move'] };

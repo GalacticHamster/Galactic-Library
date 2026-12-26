@@ -202,9 +202,11 @@ export function createAssembler() {
       else if (store === 'userData' || store === 'history') (database[row.kind] ??= {})[row.ref] = row.value;
       else if (store === 'feeds') { const feed = feeds.get(row.client) ?? { entries: [] }; if (row.ref === '') feed.head = row.value; else feed.entries.push(row); feeds.set(row.client, feed); }
     },
-    finish() {
+    /** `partial`: some records could not be read. Editions then name only the titles that are there; the stored edition stays as it is. */
+    finish({ partial = false } = {}) {
       items.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)); if (seen.size) items.forEach((item, index) => { items[index] = withSeen(item, seen.get(item.profileId)); });
       database.providerItems = Object.fromEntries(items.map(item => [item.id, item]));
+      if (partial) for (const [id, edition] of Object.entries(database.canonicalItems ?? {})) { const there = edition.providerItemIds.filter(item => database.providerItems[item]); if (!there.length) delete database.canonicalItems[id]; else if (there.length < edition.providerItemIds.length) database.canonicalItems[id] = { ...edition, providerItemIds: there }; }
       const grouped = new Set(Object.values(database.canonicalItems ?? {}).flatMap(edition => edition.providerItemIds));
       for (const item of items) if (item.mediaType !== 'game-addon' && !grouped.has(item.id)) { const edition = plainEdition(item); (database.canonicalItems ??= {})[edition.id] ??= edition; }
       for (const [client, { head, entries }] of feeds) if (head) (database.companionFeeds ??= {})[client] = { ...head, entries: entries.sort((a, b) => a.position - b.position).map(row => row.value) };

@@ -116,7 +116,11 @@ export function routeOperations(writer) {
     try { const answer = await writer.execute(operation, args, timing, options); await life?.forgetAccount(args[0], 'after'); return answer; }
     catch (error) { const moved = await target(operation).catch(() => null); if (!moved) throw error; return moved(args, options); }
   };
-  const replacing = async (operation, args, timing, options) => { const existing = () => writer.execute(operation, args, timing, options), life = operation === 'appendBackupRestoreChunk' ? await lifecycle() : await steps(); return life ? REPLACEMENTS[operation](life, existing, args, writer) : existing(); };
+  const replacing = async (operation, args, timing, options) => {
+    const existing = () => writer.execute(operation, args, timing, options), life = operation === 'appendBackupRestoreChunk' ? await lifecycle() : await steps();
+    // Pages that show the storage look again, whatever came of it.
+    try { return await (life ? REPLACEMENTS[operation](life, existing, args, writer) : existing()); } finally { if (WHOLE.includes(operation) || operation === 'cancelDowngradePreparation') current.progress(null); }
+  };
   const execute = (operation, args = [], timing = null, options = {}) => {
     if (!current) return writer.execute(operation, args, timing, options); // no database in this browser
     if (!REPLACEMENTS[operation]) return (READS.includes(operation) ? reading : routed)(operation, args, timing, options);
@@ -172,7 +176,7 @@ export function registerLibraryService({ writer, area, ready, onPurchaseSyncInva
   const move = () => { queue = queue.catch(() => {}).then(() => life.migrate({ automatic: true })).catch(() => { /* kept in the state and shown there */ }).then(() => { progress(null); });
     // Nothing waits for the lookup keys except the changes that need them.
     void queue.then(() => life.finishLookupKeys()).then(() => progress(null)).catch(() => { /* continued by the next change that needs them, or the next start */ }); return queue; };
-  current = { life, writer, area, move, onPurchases, steps: () => queue.catch(() => {}), started: queue.catch(() => {}) };
+  current = { life, writer, area, move, onPurchases, progress, steps: () => queue.catch(() => {}), started: queue.catch(() => {}) };
   runtime.onInstalled.addListener(({ reason, previousVersion }) => { if (reason === 'update' && isOlder(previousVersion)) { queue = queue.catch(() => {}).then(() => life.olderVersionRan()); void move(); } });
   void move().then(async () => { await life.awake(async () => (await life.operations())?.resume()); }).catch(() => { /* continued at the next start or by the next scan */ });
   // The numbers in the popup. Without an answer the popup counts the titles itself.

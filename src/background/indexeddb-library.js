@@ -787,7 +787,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     async readLibrary() {
       const build = createAssembler(), damaged = []; let sequence;
       await read(LIBRARY_STORES, async tx => { ({ sequence } = await readState(tx)); for (const store of LIBRARY_STORES) await eachRow(tx.objectStore(store), null, row => { if (readable(store, row)) build.add(store, row); else damaged.push({ store, key: primary(store)(row), value: row }); }, BATCH, primary(store), Range); });
-      return { library: build.finish(), damaged, sequence };
+      return { library: build.finish({ partial: damaged.length > 0 }), damaged, sequence };
     },
     /** For a page: the library and the prepared list entries of the same moment. Titles without an entry are prepared by the page. */
     async readView() {
@@ -803,7 +803,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
           ...(saved ? [answer(tx.objectStore(BLOCKS).getAll(range('list'))).then(rows => { for (const row of rows) for (const entry of openBlock(row) ?? []) entries.set(entry[0], entry); })] : []),
         ]);
       });
-      return { library: build.finish(), entries, damaged, revision: revisionOf(state), sequence: state.sequence };
+      return { library: build.finish({ partial: damaged > 0 }), entries, damaged, revision: revisionOf(state), sequence: state.sequence };
     },
     /** The current form of named records, for a page that already shows the library. Missing ones are `null`. */
     async readRecords(addresses) {

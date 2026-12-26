@@ -953,7 +953,9 @@ async function refreshView(context,diagnosticLookupId = null) {
 }
 
 // Presumption of Library Accessibility: explain degraded reads plainly; the library stays usable.
+let damagedRecords=false;
 function showLibraryHealth(health){
+  if(damagedRecords!==(health?.kind==='damaged-records')){damagedRecords=!damagedRecords;queueMicrotask(()=>libraryStorage.refresh());}
   const notice=document.querySelector('#library-health-notice');if(!notice)return;
   notice.hidden=!health;
   notice.textContent=!health?'':health.text?health.text:health.kind==='repair-pending'&&health.reason==='storage'
@@ -1003,7 +1005,7 @@ document.querySelector('#clear').addEventListener('click', async () => {
   if (!confirm(CLEAR_LIBRARY_WARNING)) return;
   clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}downgradePreparation.refreshState();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
 });
-const libraryStorage=bindLibraryStorage({panel:document.querySelector('#library-storage'),notice:document.querySelector('#library-storage-notice'),reload:()=>libraryLoader.reload(),
+const libraryStorage=bindLibraryStorage({damagedRecords:()=>damagedRecords,panel:document.querySelector('#library-storage'),notice:document.querySelector('#library-storage-notice'),reload:()=>libraryLoader.reload(),
   restore:()=>document.querySelector('#import').click(),clear:()=>document.querySelector('#clear').click(),openSettings:()=>{if(workspace.select('settings'))document.querySelector('#library-storage').scrollIntoView({block:'center'});},
   saveCopy:async(kind,generation)=>handoffDownload(new Blob([JSON.stringify(await keptLibraryBackup(kind,generation),null,2)],{type:'application/json'}),kind==='previous'?'galactic-library-earlier-copy.json':'galactic-library-unused-library.json'),
   canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!downgradePreparation.busy&&!clearOperation.busy});

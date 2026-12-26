@@ -20,9 +20,9 @@ const element = (tag, text = '', attributes = {}) => Object.assign(document.crea
 
 /**
  * `reload()` reads the library again. `restore` and `clear` are the existing controls. `saveCopy(kind, generation)`
- * hands a kept library to the browser as a file. `canStart()`: no other replacement of the library is running.
+ * hands a kept library to the browser as a file. `damagedRecords()`: the page found records it could not read. `canStart()`: no other replacement of the library is running.
  */
-export function bindLibraryStorage({ panel, notice, reload, restore, clear, saveCopy, openSettings, canStart = () => true, call = callStorage, prompt = createConfirmation }) {
+export function bindLibraryStorage({ panel, notice, reload, restore, clear, saveCopy, openSettings, canStart = () => true, damagedRecords = () => false, call = callStorage, prompt = createConfirmation }) {
   const title = panel.querySelector('[data-storage-title]'), text = panel.querySelector('[data-storage-text]'), more = panel.querySelector('[data-storage-more]'), progress = panel.querySelector('[data-storage-progress]'), bar = panel.querySelector('progress'), controls = panel.querySelector('[data-storage-actions]'), kept = panel.querySelector('[data-storage-kept]'), status = panel.querySelector('[data-storage-status]'), file = panel.querySelector('input[type=file]');
   const operation = createOperation({ id: 'library-storage', name: 'Working on your library...', status }); let shown = '', reading = null, again = false, timer = null, state = null;
   const ask = (heading, message, confirmLabel) => prompt({ title: heading, message, confirmLabel }).result, REPLACED = 'Your current library is replaced. This cannot be undone. Export a backup first if you might need it.';
@@ -69,7 +69,7 @@ export function bindLibraryStorage({ panel, notice, reload, restore, clear, save
   /** Reads the state again. While something is running or being compared, it is read again a little later. */
   function refresh() {
     if (reading) { again = true; return reading; } clearTimeout(timer);
-    reading = call('state').then(found => { state = found; draw(); }, () => { /* the page itself reports a background that does not answer */ }).finally(() => { reading = null; if (again) { again = false; void refresh(); return; } if (document.visibilityState !== 'hidden' && (state?.busy || state?.status === 'active' && state.lookup && !state.lookup.ready)) timer = setTimeout(refresh, 1500); });
+    reading = call('state').then(found => { state = damagedRecords() ? { ...found, damagedRecords: true } : found; draw(); }, () => { /* the page itself reports a background that does not answer */ }).finally(() => { reading = null; if (again) { again = false; void refresh(); return; } if (document.visibilityState !== 'hidden' && (state?.busy || state?.status === 'active' && state.lookup && !state.lookup.ready)) timer = setTimeout(refresh, 1500); });
     return reading;
   }
   chrome.runtime.onMessage.addListener((message, sender) => { if (sender.id !== chrome.runtime.id || message?.type !== LIBRARY_STORAGE_CHANGED_MESSAGE) return undefined; if (message.progress && state) { state = { ...state, progress: message.progress, busy: message.progress.operation }; draw(); } else void refresh(); return undefined; });
