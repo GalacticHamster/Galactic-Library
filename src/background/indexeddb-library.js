@@ -465,7 +465,15 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   const BLOCKS = 'blocks', version = blocksVersion(appVersion), usableBlocks = row => (row?.version === version ? row : null);
   const blockAt = (tx, part, ref) => new Promise((resolve, reject) => { const request = tx.objectStore(BLOCKS).openCursor(Range.bound([part], [part, ref]), 'prev'); request.onsuccess = () => resolve(request.result?.value ?? null); request.onerror = () => reject(request.error); });
   /** Titles with what their prepared entries depend on, inside the caller's transaction. */
-  const withDetails = (tx, items) => Promise.all(items.map(async item => { const [aliases, review] = await Promise.all([answer(tx.objectStore('userData').get(['titleAliases', item.recordRef])), answer(tx.objectStore('userData').get(['contentReviews', item.id]))]); return { item, aliases: readable('userData', aliases) ? aliases.value : null, review: readable('userData', review) ? review.value : null }; }));
+  const withDetails = async (tx, items) => {
+    const notes = async (kind, names) => {
+      const store = tx.objectStore('userData');
+      if (names.length >= TOGETHER) { const order = names.toSorted(), limit = 2 * names.length, rows = await answer(store.getAll(Range.bound([kind, order[0]], [kind, order.at(-1)]), limit)); if (rows.length < limit) return new Map(rows.map(row => [row.ref, row])); }
+      return new Map((await Promise.all(names.map(name => answer(store.get([kind, name]))))).filter(row => row !== undefined).map(row => [row.ref, row]));
+    };
+    const [aliases, reviews] = await Promise.all([notes('titleAliases', items.map(item => item.recordRef)), notes('contentReviews', items.map(item => item.id))]), known = row => (row !== undefined && readable('userData', row) ? row.value : null);
+    return items.map(item => ({ item, aliases: known(aliases.get(item.recordRef)), review: known(reviews.get(item.id)) }));
+  };
   const entriesFor = (part, rows) => (part === 'list' ? listEntries(rows) : rows.map(matchEntry));
   /** A damaged title keeps its place, so that the number of entries can be compared with the number of titles. */
   const emptyEntry = (part, ref) => (part === 'list' ? [ref, '', [], [], [], [], '', [], 0, '', [], '', ''] : { ref, media: '', base: '', own: '', info: '', mask: 0, length: 0, keys: new Uint32Array(0) });

@@ -32,7 +32,7 @@ try {
   if (wants('quick')) { report.quickScan = await run('quick', some, 'gog'); await noteParts('quickScan'); }
   if (wants('purchase')) { report.purchase = await run('purchase', some); await noteParts('purchase'); }
   if (wants('metadata')) { report.metadata = await run('metadata', some); await noteParts('metadata'); }
-  if (wants('import')) { report.largeImport = await evaluate(`return await ${process.argv.includes('--alone') ? 'quietJob' : 'busyJob'}('full','epic',${added});`); await noteParts('largeImport'); report.memoryAfterMB = memory(); }
+  if (wants('import')) { report.largeImport = await evaluate(`return await ${process.argv.includes('--alone') ? 'quietJob' : 'busyJob'}('full','epic',${added});`); await noteParts('largeImport'); report.memoryAfterMB = memory(); report.indexingAfterwardsMs = await evaluate(`return await restAfterJob(${next});`); }
   if (wants('remove')) { report.removeAccount = await run('remove', 1, 'epic'); await noteParts('removeAccount'); }
   if (profile) { delete parts.start; report.parts = parts; }
 } finally { await browser.dispose(); }

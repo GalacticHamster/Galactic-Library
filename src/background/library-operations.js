@@ -439,7 +439,9 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
     const scan = held.loaded.work[SCANS_KEY][provider], { changes, final } = planScan(held, provider, scan, scope), work = new Map(held.outcome.work); work.delete(SCANS_KEY);
     const header = { scanToken, profileId: scan.profileId, final, work: [...work], receipt: { scanToken, tabId, mode: details.syncMode, profileId: scan.profileId, attemptRef: scan.attemptRef, requestDigest: digest, finishedAt: new Date().toISOString() } };
     await before(held); let saved;
-    if (changes.length <= GROUP) saved = await storage.exclusively(() => finishScan(provider, header, changes)); else { await writePlan(provider, header, changes); saved = await carryOut(provider).catch(unfinishedImport); }
+    if (changes.length <= GROUP) saved = await storage.exclusively(() => finishScan(provider, header, changes)); else {
+      const release = storage.holdBlocks(); try { await writePlan(provider, header, changes); saved = await carryOut(provider).catch(unfinishedImport); } finally { release(); indexAgain(); }
+    }
     if (!saved) throw Error(SUPERSEDED); await afterwards(held); return { result: await answered(held), saved };
   }
   /** Amazon Games can combine titles that decisions of the whole library refer to, so it is saved as a whole. */
