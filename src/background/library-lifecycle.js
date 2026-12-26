@@ -106,7 +106,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   let notCurrent = null, decisions = 0;
   async function openNoted() {
     const generation = (await read(INFO))[INFO]?.generation; if (!generation || generation === notCurrent) return null;
-    const before = decisions, storage = await openLibrary(); if (!storage && before === decisions) notCurrent = generation; return storage;
+    const before = decisions, { [DATABASE_STORAGE_KEY]: value } = await read(DATABASE_STORAGE_KEY), kind = libraryKind(value);
+    if (kind === 'marker') return activeAdapter(value.generation); if (kind === 'library' && before === decisions) notCurrent = generation; return null;
   }
   async function dropAdapter() { const open = adapter; adapter = null; await open?.value.close(); }
   function activeAdapter(generation) {

@@ -29,6 +29,8 @@
     "test:storage:interruptions:firefox": "node tests/library-interruptions.mjs --firefox",
     "test:storage:changes": "node tests/personal-changes.mjs && node tests/personal-changes-background.mjs",
     "test:storage:changes:firefox": "node tests/personal-changes.mjs --firefox && node tests/personal-changes-background.mjs --firefox",
+    "test:storage:jobs": "node tests/library-operations.mjs && node tests/library-jobs-background.mjs",
+    "test:storage:jobs:firefox": "node tests/library-operations.mjs --firefox && node tests/library-jobs-background.mjs --firefox",
     "test:storage:reading": "node --test tests/title-lookup.test.mjs tests/library-matching.test.mjs tests/library-rows.test.mjs && node tests/library-reading.mjs && node tests/companion-reading.mjs",
     "test:storage:reading:firefox": "node tests/library-reading.mjs --firefox && node tests/companion-reading.mjs --firefox"
   }

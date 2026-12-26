@@ -25,7 +25,7 @@ export async function picture({ details = 3 } = {}) {
   await show({}); for (const node of [...document.querySelectorAll('#library-items > li')].slice(0, details)) { await expand(node); out[`details ${Object.keys(out).length}`] = text(node); node.querySelector('details').open = false; await wait(20); }
   for (const panel of PANELS.slice(1)) {
     // Some views calculate in the background first. Their text counts once it is complete and no longer changes.
-    await open(panel); const now = () => text(visible(`[data-workspace-panel="${panel}"]`)); let last = ''; await until(`complete ${panel}`, async () => { const seen = now(), same = seen === last && !/(?:Finding|Loading|Preparing|Calculating)[^\n]*(?:…|\.\.\.)/u.test(seen); last = seen; await wait(80); return same; }); out[panel] = last;
+    await open(panel); const now = () => text(visible(`[data-workspace-panel="${panel}"]`)); let last = ''; await until(`complete ${panel}`, async () => { const seen = now(), same = seen === last && !/(?:Finding|Loading|Preparing|Calculating|Checking)[^\n]*(?:…|\.\.\.)/u.test(seen); last = seen; await wait(80); return same; }); out[panel] = last;
   }
   await open('library'); return out;
 }

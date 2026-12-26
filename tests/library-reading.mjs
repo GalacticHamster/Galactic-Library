@@ -112,7 +112,7 @@ const parts = {
       });
     })));
   },
-  upgrade: () => withBrowser(development, async browser => { const evaluate = await browser.open(PAGE); await report('a library moved by the previous development version gains its lookup data', async () => { const out = await evaluate('return await fromEarlierVersion();'); assert.equal(out.before, 1); assert.equal(out.after, 2); assert.equal(out.same, true); return out; }); }),
+  upgrade: () => withBrowser(development, async browser => { const evaluate = await browser.open(PAGE); await report('a library moved by the previous development version gains its lookup data', async () => { const out = await evaluate('return await fromEarlierVersion();'); assert.equal(out.before, 1); assert.equal(out.after, 2); assert.equal(out.same, true, JSON.stringify(out)); return out; }); }),
 };
 const run = names => Promise.all(names.filter(part => only.includes(part)).map(part => parts[part]().catch(error => { failed++; console.error(`FAIL ${name}: ${part}\n${error.stack.slice(0, 2000)}`); })));
 await run(['same', 'changes', 'lookup']); await run(['other', 'upgrade']); await run(['limits']); // Four browsers of its own.
