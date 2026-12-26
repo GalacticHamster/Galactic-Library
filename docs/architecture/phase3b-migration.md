@@ -1,6 +1,6 @@
 # Phase 3B, milestone 2: migration, recovery, restore and way back
 
-**Status: accepted. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Migration, recovery and downgrade](phase3a/migration-and-downgrade.md), the previous step in the [milestone 1 record](phase3b-indexeddb-adapter.md).
+**Status: accepted.** Since [milestone 6](phase3b-activation.md) the production code uses it. This record describes the state of milestone 2 unless it says otherwise. The design is in [Migration, recovery and downgrade](phase3a/migration-and-downgrade.md), the previous step in the [milestone 1 record](phase3b-indexeddb-adapter.md).
 
 ## 1. Summary
 
@@ -19,13 +19,13 @@
 | [library-copy.js](../../src/lib/library-copy.js) | The compressed previous library with its checksum |
 | [library-check.js](../../src/lib/library-check.js) | Checks single records with the unchanged validator |
 | [library-status.js](../../src/lib/library-status.js) | Every message a person reads, in plain language |
-| [development-storage.js](../../src/background/development-storage.js), [library-storage.js](../../src/ui/library-storage.js) | Connection and page of the development build |
+| [library-service.js](../../src/background/library-service.js), [library-storage-panel.js](../../src/ui/library-storage-panel.js) | Since milestone 6: connection to the background and the part of the Settings page. Before, the development build had its own |
 
 ```text
 node scripts/package-development.mjs [--firefox]
 ```
 
-This creates the development build in `audit-artifacts/`. **Load it only in a disposable profile.** It has its own identity in Firefox, and in Chrome through its folder. The ordinary package neither contains nor names these files, and a build of this branch is byte-identical to the released 1.3.0 archives. A test checks the first; the archives were compared for the second.
+This creates a test build in `audit-artifacts/`: the production files and one page that calls every storage operation directly. **Load it only in a disposable profile.** Until milestone 6 the ordinary package did not contain the new storage.
 
 ### Values in the old location
 
@@ -40,7 +40,7 @@ This creates the development build in `audit-artifacts/`. **Load it only in a di
 
 ## 3. Behavior worth knowing
 
-**Preparing for 1.3.0 deletes the new database.** The approved design kept it, so that cancelling would be immediate. But 1.3.0 cannot see this database, so its Clear library would have left personal data behind. Now the library in the old place is the only one. Cancelling moves it again, which costs the time of a move.
+**Preparing for 1.3.0 deletes the new database,** since milestone 6 only after the library in the old place is certainly on the disk. The approved design kept it, so that cancelling would be immediate. But 1.3.0 cannot see this database, so its Clear library would have left personal data behind. Now the library in the old place is the only one. Cancelling moves it again, which costs the time of a move.
 
 **What an older version did is recognized by what it left behind.**
 
@@ -69,7 +69,7 @@ Synthetic data and disposable profiles only. Chrome 158 and Firefox 162, 2026-12
 | `npm run test:storage:lifecycle` (`:firefox`) | Move, restore, clear, repair, preparation, leftovers, refusals |
 | `npm run test:storage:interruptions` (`:firefox`) | The background really ended, the browser really killed, storage really full |
 | `node scripts/check-storage-return-browser.mjs [--firefox]` | The way there and back with released packages |
-| `node --test tests/development-build.test.mjs` | Ordinary packages stay free of the new storage; messages contain no internal terms |
+| `node --test tests/library-status.test.mjs tests/library-service.test.mjs` | Messages contain no internal terms; every operation is routed |
 
 ### Interruption points
 
@@ -243,13 +243,15 @@ Chrome reports a fixed 10 GB of free space to extensions without the permission 
 
 ## 8. Assumptions and limits
 
-- **Power failure was not simulated.** Killing the browser and its background was. Chrome writes extension storage to disk with a delay, so the last deciding write can be lost with the power. After a move or a restore, a complete library is still there, and the other one is offered. **After a preparation for 1.3.0 the database is already deleted.** That is one reason why the preparation requires a verified complete backup.
+- **Power failure was not simulated in this milestone.** Milestone 6 did so and [corrected the order](phase3b-activation.md#3-power-failure): nothing is deleted before its replacement is certainly on the disk.
 - **An unprepared 1.3.0 cannot delete the new database.** After Restore or Clear there, it stays on the computer until the newer version runs again or the extension is removed.
 - **Damage was simulated** with changed records and an emptied database, not with damaged files.
 - **Compression** was measured with synthetic titles, which compress unusually well.
 - **Real libraries** were not used.
 
 ### Waiting for later milestones
+
+All of these points are done since [milestone 6](phase3b-activation.md).
 
 - **After a move, the ordinary pages refuse the library** with their message for a newer format, because lists, edits, scans, matching and companion sharing still use the old storage. In the development build only the storage page works. Milestone 3 connected the personal changes in the background; [milestone 4](phase3b-reading.md) connected the pages and matching, scans and imports follow in milestone 5.
 - **Purchases from companions wait** in the companion while the library is in the new storage, and arrive after a return to 1.3.0. This was tested with Humble Library. Fanatical Library was not tested separately.

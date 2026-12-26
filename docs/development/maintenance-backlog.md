@@ -50,6 +50,7 @@ Accepted defects that do not block a release. Each entry stays open until its co
 **Notes for the correction.** The disconnect choice must be saved in the same step as the removed relationship. An older companion can still ask to connect; that request must not undo the choice. Legacy disconnected states from before the opt-out model are not explicit choices and keep their current treatment. The correction needs mixed-version checks, and the check above must pass repeatedly in both browsers.
 
 ## PS-3: a purchase saved while the connection is renewed after a restore stops purchase sharing
+
 **Status:** open. Found during Phase 3B milestone 6. Present in the finalized Galactic Library 1.3.0 and 1.3.1, Humble Library 1.3.0 and Fanatical Library 1.2.0, which all carry the same `purchase-sync.js`. Consider it together with PS-1 and PS-2.
 
 **Trigger.** Restoring a backup in Galactic Library renews the connection to each companion by itself. That takes well under a second. If the companion saves a purchase in exactly that moment, it refuses the offer because its saved purchases have changed.

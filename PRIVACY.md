@@ -1,12 +1,12 @@
 # Privacy Policy for Galactic Library
 
-Last updated: December 22, 2026
+Last updated: December 26, 2026
 
 Galactic Library (GL) is an unofficial personal library manager. It is not affiliated with the providers whose libraries it imports.
 
 ## Data the extension handles
 
-GL saves its library in the current browser profile, using private extension storage (including IndexedDB in Firefox). Data includes provider/account references and labels, item identifiers and titles, available authors, series, formats, genres, artwork/page URLs, access evidence, purchase dates and bundle provenance, import state, and timestamps. It also saves user ownership corrections, identity decisions, preferred titles, metadata/contents evidence and reviews, reading information, reminders, and coverage preferences. Stored provider metadata and restored backups are validated through supported field schemas rather than retaining arbitrary response objects. This storage is not described as encrypted storage.
+GL saves its library in the current browser profile, using private extension storage and, since version 1.4.0, a private IndexedDB database that only the extension can open. Data includes provider/account references and labels, item identifiers and titles, available authors, series, formats, genres, artwork/page URLs, access evidence, purchase dates and bundle provenance, import state, and timestamps. It also saves user ownership corrections, identity decisions, preferred titles, metadata/contents evidence and reviews, reading information, reminders, and coverage preferences. Stored provider metadata and restored backups are validated through supported field schemas rather than retaining arbitrary response objects. This storage is not described as encrypted storage.
 
 Provider imports run from supported signed-in pages after the user starts an import and confirms the relevant account where required:
 
@@ -57,11 +57,13 @@ HB can also automatically publish a verified same-account additional key-reminde
 
 **Export for an older version** is a user-requested local download of the same library in the format used by 1.2.0 and earlier. It has the same privacy considerations as a normal backup and leaves out the private console account links. **Prepare library for downgrade** converts the library stored in this browser after the user selects a matching backup and confirms. The selected file is checked locally. The conversion also removes the installation secret, saved scan receipts and running scans. It keeps a checksum of the selected backup so that **Restore full library** can recognize the same file; it does not keep a copy of the library.
 
-**Restore backup** replaces the library database and restores included coverage preferences. Older backups without those preferences leave the current preferences unchanged. Restore resets live purchase-sync authorization and provider-check state and cancels restored running scans; the backup alone does not reauthorize companion synchronization or restore API keys. Existing separate configuration is not necessarily cleared by restore.
+**Restore backup** replaces the library database and restores included coverage preferences. Older backups without those preferences leave the current preferences unchanged. Restore resets live purchase-sync authorization and provider-check state and cancels restored running scans; the backup alone does not reauthorize companion synchronization or restore API keys. The replaced library is deleted from this browser. Existing separate configuration is not necessarily cleared by restore.
 
-Provider account removal and individual correction/removal controls operate on their stated scopes. **Clear library** removes the library database, purchase-sync state, additional companion allowlist, Google Books key and enrichment job, scan/check state, reminder state, contents-refresh state, UI preferences and any data set aside by recovering a library. Built-in companion recognition remains. This is not a promise to erase every browser diagnostic or downloaded file. Uninstalling removes extension storage according to normal browser behavior. Neither action deletes provider records, downloaded backups, browser history or copies previously saved by HB/FAN. These controls are not a secure-erasure guarantee.
+Provider account removal and individual correction/removal controls operate on their stated scopes. **Clear library** removes the library database, every kept copy of an earlier library, purchase-sync state, additional companion allowlist, Google Books key and enrichment job, scan/check state, reminder state, contents-refresh state, UI preferences and any data set aside by recovering a library. Built-in companion recognition remains. This is not a promise to erase every browser diagnostic or downloaded file. Uninstalling removes extension storage according to normal browser behavior. Neither action deletes provider records, downloaded backups, browser history or copies previously saved by HB/FAN. These controls are not a secure-erasure guarantee.
 
 The automatic-sharing preference stays unchanged by library restore or clear. Restoring a previously mapped dataset revokes old in-flight transfer tickets. A retained relationship can be revalidated automatically only when the same saved dataset IDs still exist and no live account relationship conflicts; multiple ambiguous or conflicting restored relationships need a new account decision. This does not use account nicknames as identity evidence.
+
+**Copies kept for a limited time (since 1.4.0).** When a library moves to the new storage, Galactic Library keeps one compressed copy of the previous library in this browser for 30 days. If an older version replaced the library in the meantime, the library used before it is also offered for 30 days. **Settings → Library storage** shows these copies and can save or delete them at any time. Clear library deletes them, and removing an account removes that account from them. They are never sent anywhere and are not used unless the user chooses to go back to them.
 
 ## Changes to this policy
 

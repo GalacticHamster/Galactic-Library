@@ -32,6 +32,10 @@
     "test:storage:jobs": "node tests/library-operations.mjs && node tests/library-jobs-background.mjs",
     "test:storage:jobs:firefox": "node tests/library-operations.mjs --firefox && node tests/library-jobs-background.mjs --firefox",
     "test:storage:reading": "node --test tests/title-lookup.test.mjs tests/library-matching.test.mjs tests/library-rows.test.mjs && node tests/library-reading.mjs && node tests/companion-reading.mjs",
+    "test:power": "node scripts/check-power-loss-browser.mjs",
+    "test:library-settings": "node scripts/check-library-settings-browser.mjs",
+    "test:library-settings:firefox": "node scripts/check-library-settings-browser.mjs --firefox",
+    "test:private-window": "node scripts/check-private-window-browser.mjs",
     "test:storage:reading:firefox": "node tests/library-reading.mjs --firefox && node tests/companion-reading.mjs --firefox"
   }
 }

@@ -16,7 +16,7 @@
 |---|---|
 | [personal-changes.js](../../src/background/personal-changes.js) | The operations, written once for both backends of the logical storage interface |
 | [indexeddb-library.js](../../src/background/indexeddb-library.js) | Regrouping of affected editions, lookup keys in small steps |
-| [development-storage.js](../../src/background/development-storage.js) | Sends each operation to the library that is current, and announces saved changes |
+| [library-service.js](../../src/background/library-service.js), until milestone 6 `development-storage.js` | Sends each operation to the library that is current, and announces saved changes |
 
 Matching and ownership rules are unchanged. The ordinary package does not contain these files.
 

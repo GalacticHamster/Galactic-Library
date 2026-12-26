@@ -73,7 +73,7 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 - Account continuity, second-scan retirement and purchase-sharing tests pass unchanged on both backends.
 - The observation overlay is not needed on the new backend.
 
-**Status: implemented, waiting for review.** Results, transaction rules and open findings are in the [milestone 5 record](../phase3b-scans-and-jobs.md).
+**Status: accepted.** Results and transaction rules are in the [milestone 5 record](../phase3b-scans-and-jobs.md).
 
 ## Milestone 6: activation
 
@@ -84,6 +84,8 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 - All targets are met with complete packages in both browsers at 1,000 to 100,000 titles.
 - The comparison with 1.2.0 and 1.3.0 shows no slower operation.
 - Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged.
+
+**Status: implemented, waiting for review.** Results and the requested performance exceptions are in the [milestone 6 record](../phase3b-activation.md).
 
 ## Milestone 7: release
 

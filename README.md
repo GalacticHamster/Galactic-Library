@@ -132,12 +132,12 @@ coverage preferences. **Restore backup** validates and previews replacement; it
 replaces rather than merges the local library. Private API keys, connection
 consent and device-only settings are excluded. Use disposable profiles for tests.
 Provider credentials and redemption-key values are not part of library backups.
-Normal backups from 1.3.0 cannot be restored in 1.2.0 or earlier. To return to an
+Normal backups from 1.3.0 and later cannot be restored in 1.2.0 or earlier. To return to an
 older version, use **Settings → Backup → Advanced: use an older version of Galactic
 Library**. See [Going back to an older version](docs/user-guide/loading-and-operation-feedback.md#going-back-to-an-older-version).
 Versions before 1.0.7 cannot open a library that contains Manning.
-Firefox uses extension-origin IndexedDB for privileged private state; Chrome
-uses protected extension storage. See [Firefox setup](docs/user-guide/firefox.md).
+The library is stored in an extension-origin IndexedDB database. For other private
+state, Firefox uses a second one and Chrome uses protected extension storage. See [Firefox setup](docs/user-guide/firefox.md).
 
 Provider imports, identity decisions and source history use the validated
 background writer. Read-only committed snapshots support browsing and companion

@@ -1,6 +1,6 @@
 # Phase 3A: storage architecture and migration design
 
-**Status: approved.** The storage adapter, the migration, personal changes, reading, scans and background jobs exist but are not used by the released extension; see the records of [milestone 1](../phase3b-indexeddb-adapter.md), [milestone 2](../phase3b-migration.md), [milestone 3](../phase3b-personal-changes.md), [milestone 4](../phase3b-reading.md) and [milestone 5](../phase3b-scans-and-jobs.md). What still has to be shown before the release is in the [acceptance register](../phase3b-acceptance-register.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
+**Status: approved.** All parts exist and are connected on the Phase 3 branch, but are not released; see the records of [milestone 1](../phase3b-indexeddb-adapter.md), [milestone 2](../phase3b-migration.md), [milestone 3](../phase3b-personal-changes.md), [milestone 4](../phase3b-reading.md), [milestone 5](../phase3b-scans-and-jobs.md) and [milestone 6](../phase3b-activation.md). What still has to be shown before the release is in the [acceptance register](../phase3b-acceptance-register.md). The design is based on Galactic Library 1.3.0, on the [Phase 3 requirements](../phase3-requirements.md) and on experiments with synthetic libraries.
 
 ## Executive decision brief
 
