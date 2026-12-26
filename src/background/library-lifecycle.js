@@ -247,6 +247,9 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
       const before = await read(...SOURCE);
       let library; try { library = await writer.execute('getDatabase'); await writer.execute('getDowngradeState').then(found => { if (found.prepared) stop('prepared', 'Your library is prepared for an older version. Choose Keep using this version first.'); }); }
       catch (error) { if (error instanceof LifecycleError) throw error; stop('not-movable', `Your library cannot be moved yet and stays where it is. ${error.message}`, { cause: error }); }
+      // Shown without details that could not be verified, or without an update that could not be saved. The existing
+      // code refuses every change then, so that nothing unverified is taken over or lost. Moving would do just that.
+      if (writer.libraryHealth?.()) stop('unverified', 'Your library was not moved, because a saved part of it could not be verified or updated first. The message at the top of this page says what to do.');
       const after = await read(...SOURCE);
       if (libraryKind(after[DATABASE_STORAGE_KEY]) === 'library' ? equalStoredJson(before, after) : libraryKind(after[DATABASE_STORAGE_KEY]) === 'none')
         // The existing code has validated what it returns. A second validation is needed only after a change.
@@ -282,7 +285,10 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (automatic && (saved[MIGRATION]?.failures ?? 0) >= MAX_AUTOMATIC_FAILURES) return { moved: false, reason: 'failed-before' };
     report('preparing'); const timings = {}; let mark = performance.now(); const lap = name => { const time = performance.now(); timings[name] = Math.round(time - mark); mark = time; };
     await settle();
-    const { library, source } = await settledLibrary(); lap('read');
+    const { library, source } = await settledLibrary().catch(async error => {
+      // Shown until it changes. It does not count as an attempt: the next start looks again.
+      if (error.code === 'unverified') await tryTo(() => area.set({ [MIGRATION]: { ...(saved[MIGRATION] ?? { format: 1, failures: 0 }), error: { code: error.code, message: error.message, at: at() } } })); throw error;
+    }); lap('read');
     const digest = await providerCheckDigest(library), proven = backupToken ? sameAsBackup(library, backupToken) : false;
     let record = saved[MIGRATION], resumed = 0, complete = false;
     const begun = record?.generation ? await generationState(factory, record.generation).then(({ state: found }) => found, () => null) : null;
@@ -445,14 +451,17 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   const clear = (options = {}) => alone('clear', async () => {
     confirmedOnly(options, 'Confirm that your library should be deleted.');
     const saved = await read(DATABASE_STORAGE_KEY, INFO, MIGRATION, RETURNED, CLEARING), value = saved[DATABASE_STORAGE_KEY];
-    const generations = [...new Set([...(saved[CLEARING]?.generations ?? []), ...(libraryKind(value) === 'marker' ? [value.generation] : []), ...(saved[INFO]?.generation ? [saved[INFO].generation] : []), ...(saved[INFO]?.cleanup ?? []), ...(saved[MIGRATION] ? [saved[MIGRATION].generation] : []), ...(saved[RETURNED]?.cleanup ?? []), ...(await listLibraryGenerations(factory).catch(() => null) ?? [])])];
+    const generations = [...new Set([...(saved[CLEARING]?.generations ?? []), ...(libraryKind(value) === 'marker' ? [value.generation] : []), ...(saved[INFO]?.generation ? [saved[INFO].generation] : []), ...(saved[INFO]?.cleanup ?? []), ...(saved[MIGRATION]?.generation ? [saved[MIGRATION].generation] : []), ...(saved[RETURNED]?.cleanup ?? []), ...(await listLibraryGenerations(factory).catch(() => null) ?? [])])];
     const note = { format: 1, startedAt: at(), generations }; await area.set({ [CLEARING]: note });
     return finishClear(note);
   });
   async function finishClear(note) {
     session = null; await dropAdapter();
     // Settings, connections and supporting records are removed by the existing code, which can do so without reading the library.
-    if (!note.keepSettings) await writer.execute('clearDatabase');
+    // Data set aside by an earlier recovery may refuse to go. That is reported, but it keeps nothing else: the databases are
+    // deleted all the same, and the note does not stay, because it would delete a library that is started meanwhile.
+    let incomplete = null;
+    if (!note.keepSettings) try { await writer.execute('clearDatabase'); } catch (error) { if ((await read(DATABASE_STORAGE_KEY))[DATABASE_STORAGE_KEY]) throw error; incomplete = error; }
     await area.remove([DATABASE_STORAGE_KEY, INFO, MIGRATION, PREVIOUS, RETURNED, FORGETTING].filter(key => !(note.keepSettings && key === INFO)));
     // If the power fails now, the note and the removed copy must not come back without the databases, or the reverse.
     // Without space even for this the person's wish comes first: everything is deleted.
@@ -461,7 +470,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     await Promise.all([...all].map(async generation => { if (!await tryTo(() => removeGeneration(generation, { saved: true }))) left.push(generation); }));
     // The library is gone. What another open page still holds stays listed for deletion, so that a new library can be started meanwhile.
     await area.set({ [CLEARING]: null, [INFO]: left.length ? { format: 1, cleanup: left } : null });
-    if (!left.length) await tryTo(() => area.remove([CLEARING, INFO])); unsaved = true; await tryTo(secure); return { cleared: true, remaining: left.length };
+    if (!left.length) await tryTo(() => area.remove([CLEARING, INFO])); unsaved = true; await tryTo(secure); if (incomplete) throw incomplete; return { cleared: true, remaining: left.length };
   }
 
   // --- The previous library, and databases left by an older version -----------------------------

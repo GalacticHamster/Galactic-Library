@@ -3355,7 +3355,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     accountBinding,
     invalidateRefreshPreflight, reportOlderVersion,
     getLocalAggregateCounters,
-    getQueryDatabase, getProviderDatabase, getQueryAllowedExternalClientIds, uncommittedIdentities, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
+    getQueryDatabase, getProviderDatabase, libraryHealth, getQueryAllowedExternalClientIds, uncommittedIdentities, invalidateQuerySnapshot, invalidateObservationSnapshot, getProviderProfileHint, rememberProviderProfileHints,
     ...Object.fromEntries(STORAGE_OPERATIONS.map((name) => [name, (...args) => execute(name, args)]))
   });
 }

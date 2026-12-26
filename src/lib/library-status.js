@@ -27,6 +27,7 @@ export function describeState(state) {
       return { tone: 'ok', title: 'Your library is ready', text: `${items}Everything is saved in this browser, and only what changes is saved again.`, actions: [] };
     case 'old': {
       const failed = state.migration?.error;
+      if (failed?.code === 'unverified') return { tone: 'notice', title: 'Your library could not move to the faster storage yet', text: failed.message, actions: ['restore', 'move'] };
       if (failed) return { tone: 'notice', title: 'Your library could not move to the faster storage yet', text: `${failed.message} You can keep using it as usual.`, actions: failed.code === 'space-copy' ? ['move', 'move-with-backup'] : ['move'] };
       return { tone: 'ok', title: 'Your library is ready', text: `${items}It has not moved to the faster storage of this version yet. That happens by itself. You can keep using it as usual.`, actions: ['move'] };
     }
@@ -62,6 +63,8 @@ export function describeIndexing({ status, lookup } = {}) {
 export function storageNotice(state, progress = state?.progress) {
   if (progress?.operation === 'migrate') return { text: `Galactic Library is moving your library to a faster storage. ${describeProgress(progress).text}. You can browse it meanwhile. Changes are saved when this has finished. Keep your browser open.`, settings: false };
   if (!state) return null;
+  // A library that cannot be verified has its own message on this page.
+  if (state.status === 'old' && state.migration?.error?.code === 'unverified') return null;
   if (state.status === 'old' && state.migration?.error) return { text: `Your library works as usual, but could not move to the faster storage yet. ${state.migration.error.message}`, settings: true };
   if (['unavailable', 'missing', 'damaged', 'clearing', 'prepared', 'prepared-unfinished'].includes(state.status)) { const { title, text } = describeState(state); return { text: `${title}. ${text}`, settings: true }; }
   return null;
