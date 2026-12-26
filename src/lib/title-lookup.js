@@ -11,8 +11,6 @@
  *
  * Titles are prepared once. What is stored are numbers (32-bit hashes) of the words and shortened forms.
  * Two different texts can share a number; that only adds a record.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import './matching-policy.js';
 import { finishWork } from './cooperative-work.js';

@@ -4,13 +4,13 @@
 import { createStorageClient } from './src/lib/storage.js';
 import { libraryStorageArea } from './src/background/private-storage.js';
 import { createLibraryLifecycle } from './src/background/library-lifecycle.js';
-import { LIBRARY_CHANGED_MESSAGE } from './src/background/development-storage.js';
+import { LIBRARY_CHANGED_MESSAGE } from './src/background/library-service.js';
 import { rebuildCanonicalItems, validateDatabase } from './src/lib/models.js';
 import { identityConflicts } from './src/lib/identity.js';
 import { equalStoredJson } from './src/lib/data-equality.js';
 
 const area = libraryStorageArea(chrome, indexedDB), KEY = 'galacticLibraryDatabase', LOG = 'test-acknowledged', client = createStorageClient(message => chrome.runtime.sendMessage(message), { responseMode: 'delta' });
-const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
+const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_LIBRARY_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
 const sorted = value => (value && typeof value === 'object' ? Array.isArray(value) ? value.map(sorted) : Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value);
 const notices = []; chrome.runtime.onMessage.addListener(message => { if (message?.type === LIBRARY_CHANGED_MESSAGE) notices.push(message); });
 /** What is saved now, read directly by this page and not through the background. */

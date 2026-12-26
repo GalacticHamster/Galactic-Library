@@ -44,7 +44,7 @@ function control(plan = null) { const own = { count: 0, dead: false, log: [], st
 function faultyArea(own) {
   const alive = () => { if (own.dead) throw Error('The background has stopped'); };
   const write = async (label, apply) => { alive(); const fault = own.step(label); if (fault === 'reject') throw Error('Synthetic write failure'); if (fault === 'crash-before') { own.dead = true; alive(); } await apply(); if (fault === 'lost') throw Error('The answer was lost'); if (fault === 'crash-after') { own.dead = true; alive(); } alive(); };
-  return { get: async keys => { alive(); return real.get(keys); }, set: values => write(`set ${Object.keys(values).join()}`, () => real.set(values)), remove: keys => write(`remove ${[keys].flat().join()}`, () => real.remove(keys)) };
+  return { ...(real.flush ? { flush: () => write('flush', () => real.flush()) } : {}), get: async keys => { alive(); return real.get(keys); }, set: values => write(`set ${Object.keys(values).join()}`, () => real.set(values)), remove: keys => write(`remove ${[keys].flat().join()}`, () => real.remove(keys)) };
 }
 const running = [];
 function boot({ plan = null, ...options } = {}) {

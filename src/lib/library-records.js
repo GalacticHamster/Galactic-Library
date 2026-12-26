@@ -5,7 +5,6 @@
  *
  * Pure functions only: how a format 14 library is divided into records, how the
  * records become the same library again, and which keys find related records.
- * Not part of the packaged extension until the new storage is activated.
  */
 import { DATABASE_SCHEMA_VERSION } from './constants.js';
 import { equalStoredJson } from './data-equality.js';
@@ -125,8 +124,8 @@ export function countRow(totals, store, row, direction) {
 /**
  * The limits and messages of the complete check. Three of them follow the limits that saving has used since
  * version 1.2.0: 10,000 reading orders of up to 500 titles and 500,000 reminder reviews. The complete check of
- * the released versions still has the lower numbers in OLDER_LIMITS, so they cannot open a library that they
- * saved themselves above those numbers. The development build raises them (scripts/package-development.mjs).
+ * versions up to 1.3.0 has the lower numbers in OLDER_LIMITS, so those versions cannot open a library that they
+ * saved themselves above those numbers. Version 1.3.1 can.
  */
 export const LIMITS = Object.freeze({
   items: [500000, 'The database contains too many provider records.'],

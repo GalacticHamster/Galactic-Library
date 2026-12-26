@@ -5,7 +5,7 @@ import { libraryStorageArea } from './src/background/private-storage.js';
 import { summary } from './bench-changes.js';
 const client = createStorageClient(message => chrome.runtime.sendMessage(message), { responseMode: 'delta' }), area = libraryStorageArea(chrome, indexedDB), sleep = ms => new Promise(done => setTimeout(done, ms));
 const job = async (name, ...args) => { const { value, error } = await chrome.runtime.sendMessage({ type: 'BENCH_JOB', job: name, args }); if (error) throw Error(error); return value; };
-const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
+const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_LIBRARY_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
 let books;
 Object.assign(globalThis, {
   async prepareJobs(next) { const { database } = await (await fetch('/bench-library.json')).json(); books = Object.values(database.providerItems).filter(item => item.mediaType === 'book'); if (next) await call('clear', { confirmed: true }); await area.set({ galacticLibraryDatabase: database }); if (next) { await call('migrate'); await call('finishLookupKeys'); } else await client.getLibraryRevisionDigest(); return job('prepare'); },

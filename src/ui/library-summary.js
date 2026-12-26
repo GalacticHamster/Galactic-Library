@@ -4,8 +4,6 @@
  * What the popup counts: titles and editions by media type. The background answers with a few numbers,
  * so the popup loads neither the library nor the code of the library page. Only when the numbers are not
  * available (before the move, or while lookup data is built) are the titles counted as before.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 export const LIBRARY_COUNTS_MESSAGE = 'GL_LIBRARY_COUNTS';
 

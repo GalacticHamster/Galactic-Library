@@ -3,7 +3,7 @@
 import { BACKUP_RESTORE_CHUNK_BYTES, createStorageClient } from './src/lib/storage.js';
 import { libraryStorageArea } from './src/background/private-storage.js';
 const client = createStorageClient(message => chrome.runtime.sendMessage(message)), area = libraryStorageArea(chrome, indexedDB), round = value => Math.round(value);
-async function call(operation, ...args) { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; }
+async function call(operation, ...args) { const reply = await chrome.runtime.sendMessage({ type: 'GL_LIBRARY_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; }
 globalThis.settle = async () => { await call('currentToken'); await call('finishLookupKeys'); return true; };
 /** From the text of the file to the confirmed library, as the pages do it. */
 globalThis.restore = async (name, next) => {

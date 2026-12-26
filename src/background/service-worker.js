@@ -24,6 +24,7 @@ import { googleBooksCandidatesFromSearch, googleBooksSearchUrl } from '../lib/go
 import { openLibraryCandidatesFromSearch, openLibrarySearchUrl } from '../lib/open-library.js';
 import { kindleContentsPlan } from '../lib/kindle-contents.js';
 import { createStorageWriter } from './storage-writer.js';
+import { answerFromRecords, purchaseWriter, registerLibraryService, reminderSource, routeOperations } from './library-service.js';
 import { createStorageMessageHandler } from './storage-messages.js';
 import { completeProviderSnapshot, completedScope } from '../lib/provider-snapshot.js';
 import { providerScanMode } from '../lib/provider-scan-mode.js';
@@ -73,15 +74,16 @@ chrome.runtime.onMessage.addListener(epicAuthDiagnostics.handle);
 workerLifecycle = createWorkerLifecycleDiagnostics({ area: chrome.storage.session, ready: storageReady, worker: queryDiagnostics.worker, startedEpochMs: queryDiagnostics.startedEpochMs });
 const observesPrivateChanges = chrome.runtime.getURL('').startsWith('moz-extension://') || typeof chrome.storage.onChanged?.addListener === 'function';
 const certificateArea = createPersistentCertificateArea(globalThis.indexedDB) ?? chrome.storage.session;
-const storageWriter = createStorageWriter(privateArea, storageReady, { onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), cacheRefreshPreflight: observesPrivateChanges, cacheQuerySnapshots: observesPrivateChanges, observationCompletions: observesPrivateChanges, diagnostics: queryDiagnostics, certificateArea, importSessionArea: chrome.storage.session, appVersion: () => chrome.runtime.getManifest().version, downgradeSettleMs: 400 });
+const existingWriter = createStorageWriter(privateArea, storageReady, { onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), cacheRefreshPreflight: observesPrivateChanges, cacheQuerySnapshots: observesPrivateChanges, observationCompletions: observesPrivateChanges, diagnostics: queryDiagnostics, certificateArea, importSessionArea: chrome.storage.session, appVersion: () => chrome.runtime.getManifest().version, downgradeSettleMs: 400 });
+const storageWriter = routeOperations(existingWriter);
 // One-time keyed migration of legacy unsalted console fingerprints, queued in
 // the writer after an extension update and retried at browser startup until it
 // records success (a small flag read afterwards).
 const migrateConsoleBindings = () => storageReady.then(() => storageWriter.execute('migrateConsoleAccountBindings')).catch(() => { });
 const appearanceService = createAppearanceService(privateArea, storageWriter, chrome.runtime, storageReady);
 globalThis.GalacticHamsterTheme.register(appearanceService, chrome.runtime);
-const purchaseHandoff = createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: storageWriter }); purchaseHandoff.register();
-purchaseSync = chrome.alarms ? GalacticPurchaseSync.createCoordinator({ runtime: chrome.runtime, area: privateArea, alarms: chrome.alarms, service: purchaseHandoff, role: 'gl', serialize: work => storageWriter.runExclusive(work), ensureAccount: provider => storageWriter.ensurePurchaseAccount(provider), catalog: async provider => (await purchaseAccounts(await storageWriter.getQueryDatabase(), provider)).map(a => ({ ...a, stableId: a.accountRef })), busy: async provider => Boolean((await privateArea.get({ galacticLibraryProviderScans: {} })).galacticLibraryProviderScans[provider]), onActive: async () => { purchaseSyncActive = true; await observePurchaseSync(undefined, true); } }) : null;
+const purchaseHandoff = createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: purchaseWriter(storageWriter) }); purchaseHandoff.register();
+purchaseSync = chrome.alarms ? GalacticPurchaseSync.createCoordinator({ runtime: chrome.runtime, area: privateArea, alarms: chrome.alarms, service: purchaseHandoff, role: 'gl', serialize: work => storageWriter.runExclusive(work), ensureAccount: provider => storageWriter.ensurePurchaseAccount(provider), catalog: async provider => (await purchaseAccounts(await storageWriter.purchaseLibrary(), provider)).map(a => ({ ...a, stableId: a.accountRef })), busy: async provider => Boolean((await storageWriter.runningScans())[provider]), onActive: async () => { purchaseSyncActive = true; await observePurchaseSync(undefined, true); } }) : null;
 purchaseSync?.register();
 let purchaseSignatures = {}, purchaseSyncActive = false;
 async function resumeRestoredPurchaseSync() {
@@ -89,7 +91,7 @@ async function resumeRestoredPurchaseSync() {
   for (const p of ['humble', 'fanatical']) if (saved[p]?.recovery && !saved[p].confirmed) await purchaseSync.discover(p, undefined, true);
 }
 async function observePurchaseSync(database, initialize = false) {
-  if (!purchaseSync || !purchaseSyncActive) return; const db = committedIdentityView(database ?? await storageWriter.getQueryDatabase());
+  if (!purchaseSync || !purchaseSyncActive) return; const db = committedIdentityView(database ?? await storageWriter.purchaseLibrary());
   for (const provider of ['humble', 'fanatical']) {
     const signature = GalacticPurchaseSync.stable(GalacticPurchaseSync.meaningful({ profiles: Object.values(db.providerProfiles).filter(p => p.provider === provider).map(p => ({ profileId: p.profileId, keySpace: p.keySpace })), items: Object.values(db.providerItems).filter(i => i.provider === provider) }));
     const previous = purchaseSignatures[provider]; purchaseSignatures[provider] = signature; if (!initialize && previous !== undefined && signature !== previous) await purchaseSync.mark(provider);
@@ -144,7 +146,7 @@ function timedContentsResponse(timing, sendResponse, value) {
   sendResponse(value);
 }
 
-const reconcileReminders = (notify = false) => reconcileReminderNotifications(storageWriter, chrome, notify).catch(() => { });
+const reconcileReminders = (notify = false) => reconcileReminderNotifications(reminderSource(storageWriter), chrome, notify).catch(() => { });
 let reminderAlarmRegistered = false, reminderClickRegistered = false;
 function registerReminderEvents() {
   if (chrome.alarms?.onAlarm && !reminderAlarmRegistered) { chrome.alarms.onAlarm.addListener(alarm => { if (alarm.name === REMINDER_ALARM) reconcileReminders(true); }); reminderAlarmRegistered = true; }
@@ -159,7 +161,7 @@ chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && (Object.hasOwn(changes, OBSERVATION_KEY) || Object.hasOwn(changes, OBSERVATION_HEAD_KEY))) storageWriter.invalidateObservationSnapshot();
   if (area === 'local') for (const key of Object.keys(changes).slice(0, 16)) queryDiagnostics.event('storage_change', { key: diagnosticStorageKey(key), source: 'observer' });
   if (area === 'local' && (changes.galacticLibraryDatabase || changes.galacticLibraryKindleContentsRefresh)) storageWriter.invalidateRefreshPreflight();
-  if (area === 'local' && changes.galacticLibraryDatabase) { storageWriter.invalidateQuerySnapshot(changes.galacticLibraryDatabase.newValue); observePurchaseSync(changes.galacticLibraryDatabase.newValue).catch(() => { }); }
+  if (area === 'local' && changes.galacticLibraryDatabase) { storageWriter.invalidateQuerySnapshot(changes.galacticLibraryDatabase.newValue); observePurchaseSync(changes.galacticLibraryDatabase.newValue?.providerItems ? changes.galacticLibraryDatabase.newValue : undefined).catch(() => { }); }
   if (area === 'local' && changes.galacticLibraryReminderNotifications && changes.galacticLibraryReminderNotifications.oldValue?.enabled !== changes.galacticLibraryReminderNotifications.newValue?.enabled) reconcileReminders();
 });
 chrome.runtime.onStartup?.addListener(() => reconcileReminders());
@@ -465,7 +467,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       })().then(plan => { workerEnd?.(); timedContentsResponse(timing, sendResponse, { ok: true, ...plan }); })
         .catch(error => { workerEnd?.(); timedContentsResponse(timing, sendResponse, { ok: false, error: error.message }); }); return true;
     }
-    storageWriter.execute('getDatabase', [], timing)
+    storageWriter.providerLibrary('kindle')
       .then((database) => {
         const selectionEnd = timing?.begin('candidate_selection'); let plan;
         try { plan = kindleContentsPlan(database, request.mode ?? 'scan'); } finally { selectionEnd?.(); }
@@ -533,8 +535,8 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       sendResponse({ ok: false, error: 'Library comparisons are accepted only from Galactic Library pages.' });
       return undefined;
     }
-    storageWriter.getQueryDatabase()
-      .then(database => handleExternalApiRequestAsync(database, { ...request, apiVersion: request.apiVersion ?? 1 }, { cacheImmutableRecords: true, cacheCommittedProjection: true })).then(sendResponse)
+    answerFromRecords({ ...request, apiVersion: request.apiVersion ?? 1 }).then(found => found ?? storageWriter.getQueryDatabase()
+      .then(database => handleExternalApiRequestAsync(database, { ...request, apiVersion: request.apiVersion ?? 1 }, { cacheImmutableRecords: true, cacheCommittedProjection: true }))).then(sendResponse)
       .catch((error) => sendResponse({ ok: false, error: error.message }));
     return true;
   }
@@ -584,7 +586,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       ? ((request.confirmed === true || request.rememberedProfile === true) && Number.isInteger(sender.tab?.id)
         ? storageWriter.execute('beginProviderScan', [request.provider, request.profileLabel, request.mode, request.switchProfile, sender.tab.id, request.profileId, request.confirmed !== true && request.rememberedProfile === true, request.sourceAccountFingerprint, request.confirmed === true && request.confirmAccountReplace === true], timing)
         : Promise.reject(new Error('Confirm that the signed-in account matches the profile label.')))
-      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : getDatabase()).then(database => ({ database }));
+      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : storageWriter.providerLibrary(request.provider)).then(database => ({ database }));
     read.then(({ database, scanToken, forceFull, scanReason, profileLabel, profileId }) => {
       const activeId = profileId ?? database.providers?.[request.provider]?.activeProfileId;
       const state = database.providerProfiles?.[activeId]?.state ?? {};
@@ -808,13 +810,15 @@ chrome.runtime.onMessageExternal.addListener((request, sender, sendResponse) => 
       }
       endStage = timing?.begin('query_snapshot');
       const beginSpan = stage => timing?.begin(stage);
-      return storageWriter.getQueryDatabase({ beginSpan, onValidationSlice: (duration, yielded) => { if (timing) { timing.work.snapshot.cpuMs += duration; timing.work.snapshot.yields += Number(yielded); } }, onValidationWait: duration => { if (timing) { timing.work.snapshot.waitMs += duration; timing.work.snapshot.maxWaitMs = Math.max(timing.work.snapshot.maxWaitMs, duration); if (duration >= 50 && longWaitCount++ < 16) timing.events.push({ stage: 'validation_yield_wait', attempt: 0, startMs: Math.max(0, contentsPerformance.now() - timing.start - duration), durationMs: duration }); } } }).then(async database => {
+      return answerFromRecords(request).then(found => { if (found) { respond(found); return null; } return storageWriter.getQueryDatabase({ beginSpan, onValidationSlice: (duration, yielded) => { if (timing) { timing.work.snapshot.cpuMs += duration; timing.work.snapshot.yields += Number(yielded); } }, onValidationWait: duration => { if (timing) { timing.work.snapshot.waitMs += duration; timing.work.snapshot.maxWaitMs = Math.max(timing.work.snapshot.maxWaitMs, duration); if (duration >= 50 && longWaitCount++ < 16) timing.events.push({ stage: 'validation_yield_wait', attempt: 0, startMs: Math.max(0, contentsPerformance.now() - timing.start - duration), durationMs: duration }); } } }).then(async database => {
         if (timing) timing.snapshotSequence = committedSnapshotSequence(database);
         endStage?.(); endStage = null;
         const result = await handleExternalApiRequestAsync(database, request, { cacheImmutableRecords: true, cacheCommittedProjection: true, beginSpan, onStage: stage => { if (stage === 'matching_execution') workPhase = 'execution'; endStage?.(); endStage = timing?.begin(stage); }, onSlice: (duration, yielded) => { if (timing) { timing.scheduling.yields += Number(yielded); timing.scheduling.maxSliceMs = Math.max(timing.scheduling.maxSliceMs, duration); timing.scheduling.cpuMs += duration; timing.work[workPhase].cpuMs += duration; timing.work[workPhase].yields += Number(yielded); } }, onWait: duration => { if (timing) { timing.scheduling.waitMs += duration; timing.scheduling.maxWaitMs = Math.max(timing.scheduling.maxWaitMs, duration); timing.work[workPhase].waitMs += duration; timing.work[workPhase].maxWaitMs = Math.max(timing.work[workPhase].maxWaitMs, duration); if (duration >= 50 && longWaitCount++ < 16) timing.events.push({ stage: 'matching_yield_wait', attempt: 0, startMs: Math.max(0, contentsPerformance.now() - timing.start - duration), durationMs: duration }); } } });
         respond(result);
-      });
+      }); });
     })
     .catch(() => respond({ ok: false, error: 'The Galactic Library API is unavailable. Open Galactic Library to check its storage.' }));
   return true;
 });
+
+registerLibraryService({ writer: existingWriter, area: privateArea, ready: storageReady, onPurchaseSyncInvalidated: events => purchaseSync?.notifyInvalidated(events), onPurchases: () => observePurchaseSync() });

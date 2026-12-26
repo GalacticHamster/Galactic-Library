@@ -39,11 +39,13 @@ export function rawLibraryExport(stored, exportedAt = new Date().toISOString()) 
   };
 }
 export const RAW_EXPORT_STORAGE_KEYS = Object.freeze([DATABASE_STORAGE_KEY, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, SCANS_KEY, RECOVERY_QUARANTINE_KEY, RECOVERY_PENDING_KEY, RECOVERY_COMMIT_KEY, INSTALL_SECRET_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY]);
-export async function exportRawLibraryData(area, download = defaultDownload) {
+/** `readLibrary(value)`: the readable records when `value` only names the database that holds the library. */
+export async function exportRawLibraryData(area, download = defaultDownload, readLibrary = null) {
   // The secret and API key are read only so their values can be redacted.
   const stored = await area.get(Object.fromEntries(RAW_EXPORT_STORAGE_KEYS.map(key => [key, null])));
+  if (readLibrary) stored[DATABASE_STORAGE_KEY] = await readLibrary(stored[DATABASE_STORAGE_KEY]);
   const payload = rawLibraryExport(stored);
-  download(new Blob([JSON.stringify(payload)], { type: 'application/json' }), 'galactic-library-recovery-data-not-a-backup.json');
+  (download ?? defaultDownload)(new Blob([JSON.stringify(payload)], { type: 'application/json' }), 'galactic-library-recovery-data-not-a-backup.json');
   return payload;
 }
 function defaultDownload(blob, name) {

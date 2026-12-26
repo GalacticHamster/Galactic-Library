@@ -11,8 +11,6 @@
  * A scan with many changed titles is first saved as a plan and then carried out in groups. New and changed
  * titles appear group by group. Titles are retired, and the scan counts as successful, only in the last
  * transaction. Every group checks that the scan is still the current one.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import '../../shared/purchase-adapters.js';
 import { FEED_UPLOAD_KEY } from '../lib/companion-entitlements.js';

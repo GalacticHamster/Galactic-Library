@@ -3,7 +3,6 @@
 /**
  * The ordinary backup in the unchanged format, prepared in short steps, so that a page or the
  * background stays responsive meanwhile, and what a page may see of a library.
- * Not part of the packaged extension until the new storage is activated.
  */
 import { stripAccountBindingForBackup } from './account-binding.js';
 import { finishWorkAsync } from './cooperative-work.js';

@@ -4,9 +4,6 @@
  * `indexeddb-v1`: the logical storage interface on one database with a record per
  * title, account, decision and history entry.
  *
- * Not part of the packaged extension. The single stored library stays authoritative
- * until a later milestone activates this backend.
- *
  * A transaction runs in two parts. The caller's work, validation and regrouping happen
  * first and may wait for anything. The result is then written in one short database
  * transaction, which first checks that nothing was saved in between. Either everything

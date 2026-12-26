@@ -7,8 +7,6 @@
  * search finds and how rows are sorted. This module gives the same rows in the same order
  * (tests/library-rows.test.mjs), but it keeps its results: after a change only the titles concerned are
  * prepared, grouped and counted again, and only their rows are drawn again.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import { MUTATION_DELTA_FORMAT } from '../lib/mutation-delta.js';
 import { preferredDisplayTitle } from '../lib/display-title.js';

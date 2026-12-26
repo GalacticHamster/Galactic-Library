@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Galactic Hamster
 import {countLabel} from './formatters.js';
-import { getCommittedLibraryView } from '../lib/storage.js';
+import { getLibrarySummary as getCommittedLibraryView } from './library-summary.js';
 import {afterFeedbackPaint} from './operation-feedback.js';
 
 const summary = document.querySelector('#summary');

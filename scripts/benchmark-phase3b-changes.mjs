@@ -34,7 +34,7 @@ files.set('bench-library.json', Buffer.from(JSON.stringify(createBackup(complete
 files.set(PAGE, Buffer.from('<!doctype html><meta charset="utf-8"><title>Benchmark</title><script type="module" src="bench.js"></script>'));
 if (next) {
   // Counts records in the background, only while a counted change runs and never during a measurement.
-  const source = await readFile(new URL('../tests/indexeddb-adapter-page.js', import.meta.url), 'utf8'), from = source.indexOf('export async function countAccess'), counter = source.slice(from, source.indexOf('\n}\n', from) + 3).replace('export ', ''), path = 'src/background/development-storage.js';
+  const source = await readFile(new URL('../tests/indexeddb-adapter-page.js', import.meta.url), 'utf8'), from = source.indexOf('export async function countAccess'), counter = source.slice(from, source.indexOf('\n}\n', from) + 3).replace('export ', ''), path = 'src/background/library-service.js';
   files.set(path, Buffer.concat([files.get(path), Buffer.from(`\n${counter}let endCount = null, counted = null;\nchrome.runtime.onMessage.addListener((request, sender, respond) => { if (request?.type !== 'BENCH_COUNT') return undefined; if (request.on) { counted = countAccess(() => new Promise(done => { endCount = done; })); respond(true); return undefined; } endCount(); counted.then(respond); return true; });\n`)]));
 }
 const browser = await extensionBrowser({ files, firefox, geckoId: 'galactic-library@galactichamster.com' }), report = { browser: await browser.version(), subject, size, count };

@@ -7,8 +7,6 @@
  * library: every record that could matter for the requested titles, with its editions, decisions, reviews
  * and earlier records, all from one moment. title-lookup.js finds these records. When the small library
  * cannot be put together, the complete one is used. A missing index never turns into "not owned".
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import { registerCommittedSnapshot } from '../lib/committed-snapshot.js';
 import { proposeContents, validateContents } from '../lib/contents.js';

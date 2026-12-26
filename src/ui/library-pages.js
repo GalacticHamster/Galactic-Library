@@ -9,8 +9,6 @@
  * - A saved change arrives as its few changed records. Changes of other pages are named in a notice and
  *   read one by one. Only when a notice was missed, or another library became current, is everything read again.
  * - Before the move to the new storage, every call goes to the existing operations.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import { createIndexedDbStoreAdapter } from '../background/indexeddb-library.js';
 import { libraryKind, LIFECYCLE_KEYS } from '../background/library-lifecycle.js';

@@ -2,32 +2,29 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { CONNECTIONS, DEVELOPMENT_MODULES, connected, WORKER_END, developmentFiles } from '../scripts/package-development.mjs';
+import { developmentFiles, TEST_PAGE } from '../scripts/package-development.mjs';
 import { createRelease } from '../scripts/release.mjs';
 import { describeIndexing, describeKept, describeProgress, describeProtection, describeState } from '../src/lib/library-status.js';
 
-for (const target of ['chrome', 'firefox']) test(`the ordinary ${target} package neither contains nor names the new storage`, async () => {
-  const { files } = await createRelease(undefined, undefined, target), names = DEVELOPMENT_MODULES.map(path => path.split('/').at(-1));
-  for (const path of [...DEVELOPMENT_MODULES, 'library-storage.html']) assert.equal(files.has(path), false, path);
-  for (const [path, bytes] of files) if (/\.(?:js|html|json)$/u.test(path)) for (const name of names) assert.equal(bytes.includes(`/${name}`), false, `${path} refers to ${name}`);
+for (const target of ['chrome', 'firefox']) test(`the ${target} package holds the new storage and nothing that belongs to tests`, async () => {
+  const { files } = await createRelease(undefined, undefined, target); for (const path of ['src/background/library-service.js', 'src/background/library-lifecycle.js', 'src/ui/library-storage-panel.js']) assert.equal(files.has(path), true, path);
+  for (const path of [TEST_PAGE, 'src/ui/library-storage.js']) assert.equal(files.has(path), false, path); for (const [path, bytes] of files) if (/\.(?:js|html|json)$/u.test(path)) assert.equal(bytes.includes(TEST_PAGE), false, path);
+  assert.match(files.get('src/background/library-service.js').toString('utf8'), /STORAGE_PAGES = \['\/options\.html'\]/u);
 });
-test('the development build is marked and does not take the identity of the released add-on', async () => {
+test('a test version differs only in its name, its Firefox identity and the test page', async () => {
   for (const firefox of [false, true]) {
-    const files = await developmentFiles({ firefox }), released = (await createRelease(undefined, undefined, firefox ? 'firefox' : 'chrome')).files, manifest = JSON.parse(files.get('manifest.json')); assert.match(manifest.name, /development/); assert.equal(manifest.key, undefined);
+    const files = await developmentFiles({ firefox }), released = (await createRelease(undefined, undefined, firefox ? 'firefox' : 'chrome')).files, manifest = JSON.parse(files.get('manifest.json')); assert.match(manifest.name, /test version/); assert.equal(manifest.key, undefined);
     if (firefox) assert.notEqual(manifest.browser_specific_settings.gecko.id, JSON.parse(released.get('manifest.json')).browser_specific_settings.gecko.id);
-    // Everything that is not part of the new storage stays as released.
-    for (const [path, bytes] of released) if (path !== 'manifest.json' && !CONNECTIONS[path]) assert.equal(files.get(path).equals(bytes), true, path);
-    const packaged = path => connected(path, released.get(path).toString('utf8')); assert.equal(files.get('src/background/service-worker.js').toString('utf8'), packaged('src/background/service-worker.js') + WORKER_END);
-    for (const path of Object.keys(CONNECTIONS)) if (path !== 'src/background/service-worker.js') assert.equal(files.get(path).toString('utf8'), packaged(path), path);
+    for (const [path, bytes] of released) if (!['manifest.json', 'src/background/library-service.js'].includes(path)) assert.equal(files.get(path).equals(bytes), true, path);
   }
 });
 
 const previous = { savedAt: '2026-12-01T00:00:00.000Z', until: '2026-12-31T00:00:00.000Z', items: 1200 }, STATES = ['active', 'old', 'empty', 'prepared', 'prepared-unfinished', 'prepared-legacy', 'clearing', 'unavailable', 'missing', 'damaged', 'newer', 'unknown'];
 test('every state has a plain title, a sentence and only known actions', async () => {
-  const page = await readFile(new URL('../src/ui/library-storage.js', import.meta.url), 'utf8'), jargon = /indexeddb|database|generation|marker|schema|quarantine|transaction|worker|migrat|checksum|digest|quota/iu;
+  const page = await readFile(new URL('../src/ui/library-storage-panel.js', import.meta.url), 'utf8'), jargon = /indexeddb|database|generation|marker|schema|quarantine|transaction|worker|migrat|checksum|digest|quota/iu;
   for (const status of STATES) for (const copy of [null, previous]) {
     const { title, text, tone, actions } = describeState({ status, previous: copy, items: 1200 }); assert.ok(title && text && ['ok', 'notice', 'problem'].includes(tone), status); assert.doesNotMatch(`${title} ${text}`, jargon, status);
-    for (const action of actions) assert.match(page, new RegExp(`\\n  '?${action}'?: \\[`, 'u'), `${status}: ${action}`);
+    for (const action of actions) assert.match(page, new RegExp(`(?:\\n    |\\], )'?${action}'?: \\[`, 'u'), `${status}: ${action}`);
     if (tone === 'problem') { assert.ok(actions.includes('restore'), `${status} offers a restore`); assert.ok(actions.includes('clear'), `${status} offers to clear`); assert.match(text, /Nothing was|Later changes|Restore a backup/u, `${status} says what happened to the data`); }
   }
   assert.ok(describeState({ status: 'missing', previous }).actions.includes('restore-previous')); assert.ok(!describeState({ status: 'missing', previous: null }).actions.includes('restore-previous'));

@@ -7,8 +7,6 @@
  * match part holds the lookup numbers of title-lookup.js. Neither contains a record. Everything here can
  * be deleted and calculated again, and no block ever says who owns what: a title without prepared data is
  * prepared from its record when it is needed. A missing block therefore costs time, never an answer.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import './matching-policy.js';
 import { createLibraryBrowseProjection, searchKey } from '../ui/library-browse.js';

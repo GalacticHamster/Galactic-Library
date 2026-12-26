@@ -3,8 +3,6 @@
 /**
  * The database of one library generation: opening, transactions, errors, and writing,
  * comparing and deleting complete generations.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import { DATABASE_SCHEMA_VERSION } from '../lib/constants.js';
 import { equalStoredJson } from '../lib/data-equality.js';

@@ -5,10 +5,12 @@ import {builtinCompanions,companionBrowser} from '../lib/companion-identities.js
 import {createConfirmation} from './confirmation.js';
 import {providerLabel,formatDate,countLabel} from './formatters.js';
 import {bindBackupRestore,BACKUP_SCOPE_HELP,RESTORE_LOCAL_HELP,CLEAR_LIBRARY_HELP,CLEAR_LIBRARY_WARNING} from './backup-restore.js';
-import {applyMutationDelta} from '../lib/mutation-delta.js';
+import {applyMutationDelta,followLibrary,LIBRARY_CHANGED_MESSAGE} from './library-pages.js';
 import {createLibraryLoader} from './library-loading.js';
 import {createBackupExporter,handoffDownload} from './backup-export.js';
 import {bindDowngradePreparation} from './downgrade-preparation.js';
+import {bindLibraryStorage} from './library-storage-panel.js';
+import {keptLibraryBackup,storedLibrary} from './library-recovery.js';
 import {DOWNGRADE_STORAGE_KEY} from '../lib/constants.js';
 import {bindMetadataConsent} from './metadata-consent.js';
 import {createOperation,afterFeedbackPaint,performAction,bindOperationSummary} from './operation-feedback.js';
@@ -18,43 +20,43 @@ import {createLibraryResultSummary} from './library-result.js';
 import {mountLibraryRow,expandCompactLibraryRow} from './library-layout.js';
 import {createAccessCardControls,openQuickAccessEditor} from './quick-access.js';
 import {createPagination} from './pagination.js';
-import {createLibraryBrowseProjection,libraryBrowseResults,recordQualifies,recordSearchRank,searchKey} from './library-browse.js';
+import {createLibraryBrowseProjection,libraryBrowseResults,recordQualifies,recordSearchRank,searchKey} from './library-rows.js';
 import {createItemDetailsBody} from './item-details.js';
 import {bookRoute,bookHref} from './contents-navigation.js';
 import {createContentsBookDetails,createContentsHistory,createCollectionComparison} from './contents-book-details.js';
-import {combinedProviderStates} from '../lib/profile-management.js';
+import {combinedProviderStates,placeRows,receiptRecords,reminderRecords,withoutTitles,recordsByRef,editionsOf} from './library-rows.js';
 import {createProvidersView} from './providers-view.js';
 import {PROVIDERS} from '../lib/constants.js';
 import {renderOnboarding} from './onboarding.js';
-import {selectProviderProfile,renameProviderProfile,previewProviderProfileRemoval,removeProviderProfile,resetProviderProfileBaseline} from '../lib/storage.js';
+import {selectProviderProfile,renameProviderProfile,previewProviderProfileRemoval,removeProviderProfile,resetProviderProfileBaseline} from './library-pages.js';
 import {createContentsWorkspace} from './contents-workspace.js';
 import {createContentsScanProgress} from './contents-scan-progress.js';
 import {bindPerformanceDiagnostics} from './performance-diagnostics.js';
 import '../lib/contents-performance.js';
 import {bookToolHelp} from './book-tool-help.js';
 import { createWorkspaceNavigation } from './workspaces.js';
-import { getCommittedLibraryView, getUiPreferences, saveUiPreferences, saveComicCoverageMerge, removeComicCoverageMerge, saveOwnershipPolicy } from '../lib/storage.js';
-import {getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled} from '../lib/storage.js';
-import {acquireEnrichmentRun,commitEnrichmentBatch,finishEnrichmentRun} from '../lib/storage.js';
-import {saveEnrichmentReview,dismissEnrichmentReview,undoEnrichmentSelection} from '../lib/storage.js';
+import { getCommittedLibraryView, getUiPreferences, saveUiPreferences, saveComicCoverageMerge, removeComicCoverageMerge, saveOwnershipPolicy } from './library-pages.js';
+import {getProviderDiagnosticsEnabled,saveProviderDiagnosticsEnabled} from './library-pages.js';
+import {acquireEnrichmentRun,commitEnrichmentBatch,finishEnrichmentRun} from './library-pages.js';
+import {saveEnrichmentReview,dismissEnrichmentReview,undoEnrichmentSelection} from './library-pages.js';
 import {enrichmentQuery,enrichmentStages} from '../lib/enrichment.js';
 import {createEnrichmentEvidence} from './enrichment-evidence.js';
 import {createLocalMetadataTools} from './local-metadata-tools.js';
 import {createTitleAliasTools} from './title-aliases.js';
-import {saveTitleAliases} from '../lib/storage.js';
+import {saveTitleAliases} from './library-pages.js';
 import {createOwnershipReviewTools,createPurchaseEvidenceWorkbench} from './ownership-review.js';
 import {effectiveOwnershipRecord} from '../lib/ownership.js';
 import {createReadingTools,createReadingWorkbench} from './reading.js';
-import {saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder} from '../lib/storage.js';
+import {saveReadingState,removeReadingState,saveReadingOrder,removeReadingOrder} from './library-pages.js';
 import {createRemindersView,requestReminderPermissions} from './reminders.js';
-import {removeCompanionFeed,saveReminderReview,getReminderNotificationSettings,saveReminderNotificationSettings} from '../lib/storage.js';
+import {removeCompanionFeed,saveReminderReview,getReminderNotificationSettings,saveReminderNotificationSettings} from './library-pages.js';
 import {createSyncHealthView} from './sync-health.js';
-import {cancelProviderScan} from '../lib/storage.js';
-import {saveOwnershipReview,removeOwnershipReview,saveOwnershipCorrections,importPurchaseEvidence,refreshPurchaseEvidence,applyPurchaseEvidence,dismissPurchaseEvidence} from '../lib/storage.js';
+import {cancelProviderScan} from './library-pages.js';
+import {saveOwnershipReview,removeOwnershipReview,saveOwnershipCorrections,importPurchaseEvidence,refreshPurchaseEvidence,applyPurchaseEvidence,dismissPurchaseEvidence} from './library-pages.js';
 import {createEnrichmentWorkbench} from './enrichment-workbench.js';
-import {bookReviewCounts,receiptReviewCounts} from './review-status.js';
-import {applyReviewedEnrichments,dismissEnrichmentReviews,undoEnrichmentSelections} from '../lib/storage.js';
-import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, exportLegacyBackup, getDowngradeState, checkDowngradeBackup, prepareLibraryForDowngrade, cancelDowngradePreparation, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from '../lib/storage.js';
+import {bookReviewCounts,receiptReviewCounts} from './library-rows.js';
+import {applyReviewedEnrichments,dismissEnrichmentReviews,undoEnrichmentSelections} from './library-pages.js';
+import { addAllowedExternalClientId, clearGoogleBooksEnrichmentJob, compactStorage, createBackup, clearDatabase, exportBackupBlob, exportLegacyBackup, getDowngradeState, checkDowngradeBackup, prepareLibraryForDowngrade, cancelDowngradePreparation, getDatabase, getLibraryRevisionDigest, beginBackupRestore, appendBackupRestoreChunk, validateBackupRestore, commitBackupRestore, abortBackupRestore, getRecoveryReplacementState, commitRecoveryReplacement, BACKUP_RESTORE_CHUNK_BYTES, getAllowedExternalClientIds, getGoogleBooksApiKey, getGoogleBooksEnrichmentJob, getShowEnrichmentActions, parseBackup, parseBackupPreferences, removeManualMatchDecision, restoreDatabase, saveAllowedExternalClientIds, saveGoogleBooksApiKey, saveGoogleBooksEnrichmentJob, saveGoogleBooksGenreHints, saveManualMatchDecision,savePreferredDisplayTitle, saveShowEnrichmentActions, startGoogleBooksEnrichmentJob } from './library-pages.js';
 import { DATABASE_STORAGE_KEY, GOOGLE_BOOKS_API_KEY_STORAGE_KEY, GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY, SHOW_ENRICHMENT_ACTIONS_STORAGE_KEY } from '../lib/constants.js';
 import {OBSERVATION_KEY,OBSERVATION_HEAD_KEY} from '../lib/observation-overlays.js';
 import { findDuplicateCandidates } from '../lib/duplicate-review.js';
@@ -63,10 +65,10 @@ import { comicMangaEvidence, libraryBroadGenreValues } from '../lib/genre-hints.
 import { googleBooksEnrichment, googleBooksGenreHint, googleBooksGenreHintCandidate, googleBooksMatchClassification, highConfidenceGoogleBooksCandidate } from '../lib/google-books.js';
 import { openLibraryEnrichment } from '../lib/open-library.js';
 import { compareTitles } from '../lib/title-sort.js';
-import { saveContentReview, confirmContentsSuggestions, removeContentReview,saveCoverageResolutions,saveCoverageReferenceDecision } from '../lib/storage.js';
+import { saveContentReview, confirmContentsSuggestions, removeContentReview,saveCoverageResolutions,saveCoverageReferenceDecision } from './library-pages.js';
 import { createContentsEditor } from './contents-editor.js';
 import { createEvidenceInspector } from './evidence-inspector.js';
-import { separateEdition, undoEditionSeparation } from '../lib/storage.js';
+import { separateEdition, undoEditionSeparation } from './library-pages.js';
 import { createSeriesCoverageView } from './series-coverage.js';
 import {createCollectionOverlapView} from './collection-overlap.js';
 import {createComicCoverageView} from './comic-coverage.js';
@@ -111,16 +113,16 @@ const selectedAccessRecords=new Map(),accessSelection=document.createElement('di
 accessSelection.className='actions';accessSelection.setAttribute('aria-label','Selected access changes');accessSelection.hidden=true;accessResult.setAttribute('role','status');
 document.querySelector('#library-pagination').before(accessSelection,accessResult);
 function updateAccessSelection(){
-  const current=new Map(Object.values(database?.providerItems??{}).map(record=>[record.recordRef,record]));for(const [ref,scope]of selectedAccessRecords){const record=current.get(ref);if(!record||record.provider!==scope.provider||record.profileId!==scope.profileId)selectedAccessRecords.delete(ref);}
+  const current=new Map(recordsByRef(database,[...selectedAccessRecords.keys()]).map(record=>[record.recordRef,record]));for(const [ref,scope]of selectedAccessRecords){const record=current.get(ref);if(!record||record.provider!==scope.provider||record.profileId!==scope.profileId)selectedAccessRecords.delete(ref);}
   accessSelection.hidden=!selectedAccessRecords.size;accessSelection.replaceChildren();if(!selectedAccessRecords.size)return;
   const count=document.createElement('span');count.textContent=selectedAccessRecords.size+' selected copies';
-  const edit=document.createElement('button');edit.type='button';edit.textContent='Change access for selected';edit.addEventListener('click',()=>editAccess(Object.values(database.providerItems).filter(record=>selectedAccessRecords.has(record.recordRef)),true));
+  const edit=document.createElement('button');edit.type='button';edit.textContent='Change access for selected';edit.addEventListener('click',()=>editAccess(recordsByRef(database,[...selectedAccessRecords.keys()]),true));
   const clear=document.createElement('button');clear.type='button';clear.textContent='Clear selection';clear.addEventListener('click',()=>{selectedAccessRecords.clear();render();});accessSelection.append(count,edit,clear);
 }
 function editAccess(records,bulk=false){
   if(!drafts.allowNavigation())return;
   updateAccessSelection();
-  if(bulk||records.some(record=>selectedAccessRecords.has(record.recordRef))){bulk=true;records=Object.values(database.providerItems).filter(record=>selectedAccessRecords.has(record.recordRef));}
+  if(bulk||records.some(record=>selectedAccessRecords.has(record.recordRef))){bulk=true;records=recordsByRef(database,[...selectedAccessRecords.keys()]);}
   openQuickAccessEditor(records,database,{selectedRefs:bulk?records.map(r=>r.recordRef):undefined,save:async(targets,value)=>applyMutationDelta(database,await compactStorage.saveOwnershipCorrections(targets,value)),saved:(updated,count,cleared)=>{database=updated;selectedAccessRecords.clear();accessResult.textContent=count+' '+(count===1?'copy':'copies')+(cleared?' restored to provider-derived access.':' updated.');render();}});
 }
 const unlinkedAddOnsSection = document.querySelector('#unlinked-add-ons-section');
@@ -154,7 +156,7 @@ const draftMessage=document.createElement('span'),discardDrafts=document.createE
 function draftStamp(scope){
   if(scope.matches('.reading-order-draft'))return JSON.stringify(scope.dataset.readingOrder?database?.readingOrders?.[scope.dataset.readingOrder]??null:'new-order');
   const exact=scope.closest('[data-reading-record],[data-ownership-record]'),refs=exact?[exact.dataset.readingRecord??exact.dataset.ownershipRecord]:scope.closest('#contents-book-review')?[scope.closest('#contents-book-review').dataset.recordRef]:JSON.parse(scope.closest('li[data-record-refs]')?.dataset.recordRefs??'[]');
-  const records=Object.values(database?.providerItems??{}).filter(record=>refs.includes(record.recordRef));
+  const records=recordsByRef(database,refs);
   const reading=scope.matches('[data-reading-record]'),ownership=scope.matches('[data-ownership-record]');
   const values=records.map(record=>{
     if(reading)return [record.id,record.recordRef,record.title,record.profileId,database.readingStates?.[record.recordRef]];
@@ -162,7 +164,7 @@ function draftStamp(scope){
     const identity=[record.id,record.recordRef,record.title,record.profileId,record.ownership,metadata.authors,metadata.series,metadata.isbn,metadata.language,metadata.edition,metadata.volume,metadata.issue,enrichment.googleBooks,enrichment.openLibrary,enrichment.localMetadata];
     return ownership?[identity,database.ownershipReviews?.[record.recordRef],database.ownershipPolicy]:[identity,source?.statement,source?.parseInput,source?.checkedAt,database.contentReviews?.[record.id],database.titleAliases?.[record.recordRef]];
   });
-  return JSON.stringify([values,reading||ownership?null:Object.values(database?.canonicalItems??{}).filter(item=>item.providerItemIds.some(id=>records.some(record=>record.id===id))).map(item=>[item.id,item.providerItemIds]),reading||ownership?null:Object.values(database?.enrichmentReviews??{}).filter(review=>review.recordRefs?.some(ref=>refs.includes(ref)))]);
+  return JSON.stringify([values,reading||ownership?null:editionsOf(database,records).map(item=>[item.id,item.providerItemIds]),reading||ownership?null:Object.values(database?.enrichmentReviews??{}).filter(review=>review.recordRefs?.some(ref=>refs.includes(ref)))]);
 
 }
 const drafts=createDraftGuard({stamp:draftStamp});
@@ -285,7 +287,7 @@ function openContentsRecord(ref){
   if(!contentsWorkspace.open(ref)){contentsWorkspace.close();document.querySelector('#workspace-status').textContent='That book is no longer in the current library. Search saved collections below.';if(!restoringRoute)pushRoute('#contents');}
 }
 function openLibraryRecord(ref,{returnToOrigin=false,section=null}={}){
-  const record=Object.values(database.providerItems).find(record=>record.recordRef===ref);
+  const record=recordsByRef(database,[ref])[0];
   if(!record){document.querySelector('#workspace-status').textContent='That record is no longer in the current library.';return;}
   const restoredOrigin=reviewOrigin?.ref===ref&&reviewOrigin.workspace==='library'?{ref,workspace:reviewOrigin.workspace,search:reviewOrigin.view.search,filters:reviewOrigin.view,sort:reviewOrigin.view.sort,page:reviewOrigin.view.page,scroll:reviewOrigin.scroll}:null;
   const origin=returnToOrigin?(restoredOrigin??(contentsLibraryOrigin?.ref===ref?contentsLibraryOrigin:null)):null;
@@ -404,7 +406,7 @@ function filtersAreActive(filters, query) {return Boolean(query)||Object.entries
 
 let browseFacetDatabase;
 function populateBrowseFilters(browse){
-  if(browseFacetDatabase===browse.database)return;browseFacetDatabase=browse.database;
+  if(browseFacetDatabase===browse.facets)return;browseFacetDatabase=browse.facets;
   for(const [field,all,options]of [[accountFilter,'All accounts',browse.accountOptions],[seriesFilter,'Any series',browse.seriesOptions.map(value=>({value,label:value}))],[genreFilter,'Any genre',browse.genreOptions.map(value=>({value,label:value}))]]){
     const selected=field.dataset.pendingValue??field.value;
     field.replaceChildren(...[{value:'all',label:all},...options].map(({value,label})=>Object.assign(textElement('option',label),{value})));
@@ -753,7 +755,7 @@ function render(timing = null) {
   let endSegment=timing?.begin('options_workbench');
   try {
   if(workspace.workspace==='providers')providerAccountsView.update(database);
-  renderOnboarding(database);
+  renderOnboarding(withoutTitles(database));
   if(!enrichmentWorkbench){
     enrichmentWorkbench=createEnrichmentWorkbench({
       apply:async selections=>{database=await drafts.commit(()=>applyReviewedEnrichments(selections));googleBooksSearches.clear();openLibrarySearches.clear();},
@@ -767,7 +769,7 @@ function render(timing = null) {
   if(workspace.workspace==='books')enrichmentWorkbench.element.open=true;
   enrichmentWorkbench.update(database);
   endSegment?.();endSegment=timing?.begin('options_dashboards');
-  const receiptWorkbench=createPurchaseEvidenceWorkbench(database,{
+  const receiptWorkbench=createPurchaseEvidenceWorkbench(receiptRecords(database),{
     save:async()=>{},import:async entries=>{database=await importPurchaseEvidence(entries);},retry:async()=>{database=await refreshPurchaseEvidence();},
     apply:async(...args)=>{database=await applyPurchaseEvidence(...args);},dismiss:async id=>{database=await dismissPurchaseEvidence(id);},refresh:render
   });
@@ -776,7 +778,7 @@ function render(timing = null) {
   const syncDashboard=createSyncHealthView(database,{cancel:async(...args)=>{database=await cancelProviderScan(...args);},refresh:render});
   const priorSync=document.querySelector('#sync-health-dashboard');syncDashboard.open=priorSync?.open??false;
   if(priorSync)priorSync.replaceWith(syncDashboard);else document.querySelector('#providers-workspace').append(syncDashboard);
-  const reminderDashboard=createRemindersView(database,{
+  const reminderDashboard=createRemindersView(reminderRecords(database),{
     removeFeed:async clientId=>{database=applyMutationDelta(database,await compactStorage.removeCompanionFeed(clientId));},review:async(...args)=>{database=applyMutationDelta(database,await compactStorage.saveReminderReview(...args));},refresh:render,inspect:ref=>openLibraryRecord(ref,{section:'library'}),
     requestPermission:()=>requestReminderPermissions(chrome),notificationSettings:getReminderNotificationSettings,notifications:saveReminderNotificationSettings,reviewSource:reviewCompanionSource
   });const priorReminders=document.querySelector('#entitlement-reminders');reminderDashboard.open=priorReminders?.open??false;
@@ -830,16 +832,16 @@ function render(timing = null) {
   const result=libraryBrowseResults(browse,{query,filters,sort:librarySort.value,workspace:workspace.workspace,page:libraryPage,size:workspace.pageSize,anchor:browseAnchor,countAcquisitions:true});
   browseAnchor='';lastBrowseResult=result;libraryPage=result.page;
   for(const option of acquisitionsFilter.options){const n=Number(option.value);option.textContent=option.value==='all'?'All saved items':`Owned ${n}+ (${result.acquisitionThresholdCounts[n]})`;}
-  const canonical=result.matches.map(row=>row.canonical);
+  const canonical=result.matches;
   renderActiveFilters(filters);
-  document.querySelector('#library-no-results').hidden=canonical.length>0||!Object.keys(database.providerItems).length;
-  const visibleRecords=result.matches.flatMap(row=>row.qualifying);
-  const types=new Map();for(const item of canonical)types.set(item.mediaType,(types.get(item.mediaType)??0)+1);
+  document.querySelector('#library-no-results').hidden=canonical.length>0||!Object.keys(withoutTitles(database).providerItems).length;
+  const visibleRecords={length:result.summary.records};
+  const types=result.summary.types;
   const labels={game:'game',software:'software item',audiobook:'audiobook',book:'book',movie:'movie',tv:'TV title'};
   const counts=[...types].map(([type,count])=>count+' '+(labels[type]??type)+(count===1?'':'s'));
   const canShowAddOns=(filters.mediaType==='all'||filters.mediaType==='game')&&filters.dlc!=='without';
   const orphanValues=(workspace.workspace==='library'&&canShowAddOns&&['all','1'].includes(filters.acquisitions)?browse.addOns:[]).filter(value=>(filters.acquisitions==='all'||['owned','claimed'].includes(effectiveOwnershipRecord(value.record,database).ownership))&&!linkedAddOnIds.has(value.record.id)&&recordQualifies(value,filters,database)&&recordSearchRank(value,searchKey(query))!==null).sort((a,b)=>compareTitles(a.record.title,b.record.title));
-  const visibleAddOnCount=canShowAddOns?new Set([...result.matches.flatMap(row=>row.addons),...orphanValues].map(value=>value.record.id)).size:0;
+  const visibleAddOnCount=canShowAddOns?result.summary.addOns(orphanValues):0;
   const summaryText=result.total+' catalog '+(result.total===1?'item':'items')+(filtersAreActive(filters,query)?' matching search / filters':'')+'. '+counts.join(' / ')+(visibleRecords.length?' \u00b7 '+visibleRecords.length+' matching account records':'')+(visibleAddOnCount?' \u00b7 '+visibleAddOnCount+' DLC add-ons':'');
   if(summary.textContent!==summaryText)summary.textContent=summaryText;
 
@@ -847,7 +849,7 @@ function render(timing = null) {
   updateAccessSelection();
   libraryPaging.update({total:result.total,page:libraryPage,size:workspace.pageSize});
   libraryLayout.value=workspace.libraryLayout;
-  items.replaceChildren(...result.rows.map((row) => {
+  placeRows(items,result.rows,{layout:workspace.libraryLayout,filters,expanded:expandedLibraryRows,selected:selectedAccessRecords,information:filters.information},(row) => {
     const canonicalItem=row.canonical;
     const node = document.createElement('li');
     const records = canonicalItem.providerItemIds.map((id) => database.providerItems[id]);
@@ -891,7 +893,7 @@ function render(timing = null) {
     content.append(details);
     });
     return node;
-  }));
+  });
 
   endSegment?.();endSegment=timing?.begin('options_reviews');
   unlinkedAddOnsSection.hidden=workspace.workspace!=='library'||!orphanValues.length;
@@ -954,7 +956,7 @@ async function refreshView(context,diagnosticLookupId = null) {
 function showLibraryHealth(health){
   const notice=document.querySelector('#library-health-notice');if(!notice)return;
   notice.hidden=!health;
-  notice.textContent=!health?'':health.kind==='repair-pending'&&health.reason==='storage'
+  notice.textContent=!health?'':health.text?health.text:health.kind==='repair-pending'&&health.reason==='storage'
     ?'Your library is shown as it was last saved. Galactic Library could not save a one-time update, usually because browser storage is full or unavailable, so changes are paused. Browsing, searching, matching and Export backup still work, and nothing was removed. Free some browser storage or restart the browser; the update is retried automatically.'
     :health.kind==='repair-pending'
     ?'Your library is shown as it was last saved. A one-time update could not be completed safely because some saved scan details could not be verified, so changes are paused. Browsing, searching, matching and Export backup still work, and nothing was removed. To resume changes, use Restore backup with a recent backup.'
@@ -962,7 +964,7 @@ function showLibraryHealth(health){
   document.querySelector('#export-recovery-data')?.toggleAttribute('hidden',!health);
 }
 // Recovery data is an as-stored copy for investigation, not a backup.
-const exportRecoveryData=()=>exportRawLibraryData(libraryStorageArea(chrome,globalThis.indexedDB));
+const exportRecoveryData=async()=>exportRawLibraryData(libraryStorageArea(chrome,globalThis.indexedDB),undefined,storedLibrary);
 for(const button of document.querySelectorAll('#export-raw-library,#export-recovery-data'))button.addEventListener('click',()=>{
   const status=button.id==='export-raw-library'?document.querySelector('#library-load-status span'):backupStatus;
   exportRecoveryData().then(()=>{status.textContent='Recovery data download handed to your browser. It is not a backup and cannot be restored; keep it private.';},error=>{status.textContent='Could not export recovery data: '+error.message;});
@@ -990,17 +992,21 @@ document.querySelector('#backup-scope-help').textContent=BACKUP_SCOPE_HELP+' '+R
 document.querySelector('#clear-library-help').textContent=CLEAR_LIBRARY_HELP;
 const backupRestore=bindBackupRestore({input:document.querySelector('#import'),status:backupStatus,chunkedRestore:{begin:beginBackupRestore,append:appendBackupRestoreChunk,validate:validateBackupRestore,commit:commitBackupRestore,abort:abortBackupRestore,getDigest:getLibraryRevisionDigest,recoveryState:getRecoveryReplacementState,commitRecovery:commitRecoveryReplacement,chunkBytes:BACKUP_RESTORE_CHUNK_BYTES},exportRecovery:exportRecoveryData,parse:value=>({database:parseBackup(value),preferences:parseBackupPreferences(value)}),read:getDatabase,restore:value=>restoreDatabase(value.database,value.preferences),refresh:()=>{downgradePreparation.refreshState();return libraryLoader.reload();},exportCurrent:exportCurrentBackup,canLeave:()=>drafts.allowNavigation(),criticalControls:[document.querySelector('#clear')]});
 
-const downgradePreparation=bindDowngradePreparation({input:document.querySelector('#downgrade-backup'),status:olderVersionStatus,keep:document.querySelector('#keep-current-version'),restoreInput:document.querySelector('#full-library-backup'),restoreControl:document.querySelector('#restore-full-library'),reload:()=>libraryLoader.reload(),controls:[document.querySelector('#clear'),document.querySelector('#import')],
-  canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!legacyExporter.busy&&!clearOperation.busy,api:{state:getDowngradeState,begin:beginBackupRestore,append:appendBackupRestoreChunk,abort:abortBackupRestore,check:checkDowngradeBackup,prepare:prepareLibraryForDowngrade,cancel:cancelDowngradePreparation}});
+const downgradePreparation=bindDowngradePreparation({input:document.querySelector('#downgrade-backup'),version:document.querySelector('#older-version'),help:document.querySelector('#older-version-help'),status:olderVersionStatus,keep:document.querySelector('#keep-current-version'),restoreInput:document.querySelector('#full-library-backup'),restoreControl:document.querySelector('#restore-full-library'),reload:()=>libraryLoader.reload(),controls:[document.querySelector('#clear'),document.querySelector('#import')],
+  canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!legacyExporter.busy&&!clearOperation.busy&&!libraryStorage.busy,api:{state:getDowngradeState,begin:beginBackupRestore,append:appendBackupRestoreChunk,abort:abortBackupRestore,check:checkDowngradeBackup,prepare:prepareLibraryForDowngrade,cancel:cancelDowngradePreparation}});
 const downgradeStateChanged=()=>{downgradePreparation.refreshState();if(!downgradePreparation.busy)libraryLoader.reload().catch(()=>{});};
 downgradePreparation.refreshState();
 
 const clearOperation=createOperation({id:'library-clear',name:'Clearing local library...',status:backupStatus,controls:[document.querySelector('#clear'),document.querySelector('#import'),document.querySelector('#export')]});
 document.querySelector('#clear').addEventListener('click', async () => {
-  if(clearOperation.busy||backupRestore.busy||backupExporter.busy||downgradePreparation.busy)return;
+  if(clearOperation.busy||backupRestore.busy||backupExporter.busy||downgradePreparation.busy||libraryStorage.busy)return;
   if (!confirm(CLEAR_LIBRARY_WARNING)) return;
   clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}downgradePreparation.refreshState();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
 });
+const libraryStorage=bindLibraryStorage({panel:document.querySelector('#library-storage'),notice:document.querySelector('#library-storage-notice'),reload:()=>libraryLoader.reload(),
+  restore:()=>document.querySelector('#import').click(),clear:()=>document.querySelector('#clear').click(),openSettings:()=>{if(workspace.select('settings'))document.querySelector('#library-storage').scrollIntoView({block:'center'});},
+  saveCopy:async(kind,generation)=>handoffDownload(new Blob([JSON.stringify(await keptLibraryBackup(kind,generation),null,2)],{type:'application/json'}),kind==='previous'?'galactic-library-earlier-copy.json':'galactic-library-unused-library.json'),
+  canStart:()=>!backupRestore.busy&&!backupExporter.busy&&!downgradePreparation.busy&&!clearOperation.busy});
 downloadComixologyListButton.addEventListener('click', () => performAction({button:downloadComixologyListButton,status:backupStatus,name:'Preparing Comixology review list...',success:'Review list download handed to your browser.',task:() => {
   const blob = new Blob([comixologyReviewMarkdown(database.providerItems, 'Current Galactic Library')], { type: 'text/markdown' });
   handoffDownload(blob,'comixology-ownership-review.md');
@@ -1123,6 +1129,8 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 });
 chrome.runtime.onMessage?.addListener((message,sender)=>{
   if(sender.id===chrome.runtime.id&&message?.type==='GL_CONTENTS_TIMING_START'&&globalThis.GalacticContentsPerformance.validId(message.diagnosticLookupId)){contentsDiagnosticId=message.diagnosticLookupId;contentsDiagnosticExpires=Date.now()+60000;}
+  // A backup that waits for confirmation belongs to the library that was compared with it.
+  if(sender.id===chrome.runtime.id&&message?.type===LIBRARY_CHANGED_MESSAGE)backupRestore.changed();
   if(sender.id===chrome.runtime.id&&message?.type==='GL_KINDLE_CONTENTS_PROGRESS')contentsScanProgress.accept(message.runs??[]);
   if(sender.id===chrome.runtime.id&&message?.type===PRIVATE_STORAGE_CHANGED&&Array.isArray(message.keys)){
     if([DATABASE_STORAGE_KEY,OBSERVATION_KEY,OBSERVATION_HEAD_KEY].some(key=>message.keys.includes(key))){backupRestore.changed();contentsScanProgress.changed();}
@@ -1138,6 +1146,7 @@ contentsScanProgress.initialize();
 const loadLibrary=()=>refresh().catch(()=>{});
 document.querySelector('#retry-library-load').addEventListener('click',loadLibrary);
 loadLibrary();
+followLibrary({show:next=>{database=next;render();},reload:()=>refresh()});
 
 document.querySelector('#copy-galactic-extension-id').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(chrome.runtime.id);companionExtensionLinkStatus.textContent='Galactic Library ID copied.';}catch{companionExtensionLinkStatus.textContent='Copy the Galactic Library ID shown above into the companion settings.';}});
 

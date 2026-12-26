@@ -8,8 +8,6 @@
  * storage-writer.js. The difference is what is read and written: only the records a change names,
  * and only the changed records are returned. Two changes compare contents across all books and say
  * so below (`acrossBooks`); they still write a single record.
- *
- * Not part of the packaged extension until the new storage is activated.
  */
 import '../../shared/purchase-snapshot.js';
 import { comicCoverage } from '../lib/comic-coverage.js';

@@ -8,7 +8,7 @@ import { resolutionStamp } from './src/lib/coverage-resolution.js';
 import { libraryReminders } from './src/lib/reminders.js';
 
 const client = createStorageClient(message => chrome.runtime.sendMessage(message), { responseMode: 'delta' }), area = libraryStorageArea(chrome, indexedDB), values = Object.values, round = value => +value.toFixed(1);
-const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_DEVELOPMENT_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
+const call = async (operation, ...args) => { const reply = await chrome.runtime.sendMessage({ type: 'GL_LIBRARY_STORAGE', operation, args }); if (!reply?.ok) throw Error(`${reply?.error?.code}: ${reply?.error?.message}`); return reply.value; };
 export const summary = all => { const s = [...all].sort((a, b) => a - b); return { n: s.length, median: round(s[Math.floor(s.length / 2)]), p95: round(s[Math.min(s.length - 1, Math.ceil(s.length * 0.95) - 1)]), max: round(s.at(-1)) }; };
 const timed = async work => { const from = performance.now(), value = await work(); return [performance.now() - from, value]; };
 const text = async () => (await fetch('/bench-library.json')).text();
