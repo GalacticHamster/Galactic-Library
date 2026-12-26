@@ -57,9 +57,12 @@ export async function openExisting(factory, name) {
   }
 }
 
-/** Run requests in one transaction. Success is reported only after `complete`. */
-export async function transact(database, stores, mode, work) {
-  const transaction = mode === 'readwrite' ? database.transaction(stores, mode, { durability: 'strict' }) : database.transaction(stores, mode);
+/**
+ * Run requests in one transaction. Success is reported only after `complete`. `durability`: everything of the library is on
+ * the disk then. Only data that can be calculated again is saved 'relaxed': a power failure may take back its last steps.
+ */
+export async function transact(database, stores, mode, work, durability = 'strict') {
+  const transaction = mode === 'readwrite' ? database.transaction(stores, mode, { durability }) : database.transaction(stores, mode);
   const finished = new Promise((resolve, reject) => { transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error); });
   finished.catch(() => {});
   let value;

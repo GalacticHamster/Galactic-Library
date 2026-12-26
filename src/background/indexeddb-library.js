@@ -66,9 +66,9 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
     if (!state?.ready || state.generation !== generation) { database.close(); fail('storage-not-found', 'The library database is incomplete.'); }
     return database;
   })().catch(error => { opening = null; throw error; });
-  async function run(stores, mode, work) {
+  async function run(stores, mode, work, durability) {
     const database = await connect();
-    try { return await transact(database, stores, mode, work); }
+    try { return await transact(database, stores, mode, work, durability); }
     catch (error) {
       // Two cases in which nothing was saved and a second attempt is safe: the browser closed the connection
       // while it was idle, or it is Firefox after a full storage, where the next write may only delete.
@@ -76,7 +76,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       // A read that already delivered records is not repeated, because its caller has collected them.
       if (error instanceof StorageInterfaceError && mode !== 'readwrite') throw error;
       if (!(error instanceof StorageInterfaceError)) opening = null;
-      return transact(await connect(), stores, mode, work).catch(again => { throw storageError(again); });
+      return transact(await connect(), stores, mode, work, durability).catch(again => { throw storageError(again); });
     }
   }
   const read = (stores, work) => run([stores].flat(), 'readonly', work);
@@ -412,7 +412,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   const LOOKUP_WORK = ['lookup', 'keys', 0, 0], lookupReady = row => row?.version === LOOKUP_KEYS_VERSION && !row.building;
   const lookupPosition = (after, done) => ({ kind: LOOKUP_WORK[0], id: LOOKUP_WORK[1], batch: LOOKUP_WORK[2], part: LOOKUP_WORK[3], version: LOOKUP_KEYS_VERSION, after, done });
   const lookupKeysReady = async () => lookupReady(await read('meta', tx => answer(tx.objectStore('meta').get('lookupKeys'))));
-  async function buildLookupKeys(limit = 100) {
+  async function buildLookupKeys(limit = 500) {
     let { ready, position } = await read(['meta', 'work'], async tx => ({ ready: lookupReady(await answer(tx.objectStore('meta').get('lookupKeys'))), position: await answer(tx.objectStore('work').get(LOOKUP_WORK)) }));
     if (ready) return { done: true, built: 0 };
     if (position?.version !== LOOKUP_KEYS_VERSION) {
@@ -430,7 +430,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       for (const row of rows) tx.objectStore('keys').put(row);
       if (last) { tx.objectStore('work').delete(LOOKUP_WORK); tx.objectStore('meta').put({ key: 'lookupKeys', version: LOOKUP_KEYS_VERSION }); } else tx.objectStore('work').put(lookupPosition(group.at(-1).recordRef, position.done + group.length));
       return { done: last, built: group.length };
-    });
+    }, 'relaxed');
   }
   /** Everyone who needs the keys waits for the same work. */
   let finishing = null;
@@ -441,7 +441,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   const dropStaleKeys = async () => { while (await run(['items', 'keys', 'work'], 'readwrite', async tx => {
     const [row] = await answer(tx.objectStore('work').getAll(range(STALE_KEYS), 1)); if (!row) return false;
     const held = await present(tx.objectStore('items'), row.refs); for (const ref of row.refs) if (!held.has(ref)) tx.objectStore('keys').delete(ref); tx.objectStore('work').delete(primary('work')(row)); return true;
-  })); };
+  }, 'relaxed')); };
   const finishLookupKeys = () => finishing ??= (async () => { let built = 0; await dropStaleKeys(); for (;;) { const step = await buildLookupKeys(); built += step.built; if (step.done) return { built }; } })().finally(() => { finishing = null; });
   /** Lookup keys that are missing, unfinished or built by other rules are completed before they are trusted. */
   const ensureLookupKeys = async () => { if (!await lookupKeysReady()) await finishLookupKeys(); };
@@ -479,14 +479,22 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
   const emptyEntry = (part, ref) => (part === 'list' ? [ref, '', [], [], [], [], '', [], 0, '', [], '', ''] : { ref, media: '', base: '', own: '', info: '', mask: 0, length: 0, keys: new Uint32Array(0) });
   const allEntries = (part, items, rows) => { const known = new Map(entriesFor(part, rows).map((entry, index) => [rows[index].item.recordRef, entry])); return items.map(item => known.get(item.recordRef) ?? emptyEntry(part, item.recordRef)); };
 
-  /** One step of building the blocks. It can stop at any time and continue in another background. */
+  /**
+   * One step of building the blocks. It can stop at any time and continue in another background. Opening a transaction that
+   * writes takes Chrome tens of milliseconds in a large database, so a step saves several blocks and lets others work between them.
+   */
+  const STEP_BLOCKS = 4;
   async function buildBlocks() {
     const { state, sequence, items, rows } = await read(['meta', 'items', 'userData'], async tx => {
       const state = usableBlocks(await answer(tx.objectStore('meta').get(BLOCKS))), { sequence } = await readState(tx); if (state?.complete) return { state };
-      const items = await answer(tx.objectStore('items').getAll(state?.after ? Range.lowerBound(state.after, true) : null, BLOCK_SIZE)); return { state, sequence, items, rows: await withDetails(tx, items.filter(item => readable('items', item))) };
+      const items = await answer(tx.objectStore('items').getAll(state?.after ? Range.lowerBound(state.after, true) : null, BLOCK_SIZE * STEP_BLOCKS)); return { state, sequence, items, rows: await withDetails(tx, items.filter(item => readable('items', item))) };
     });
     if (state?.complete) return { done: true, built: 0 };
-    const last = items.length < BLOCK_SIZE, start = state?.after ? items[0]?.recordRef : '', blocks = items.length || !state ? BLOCK_PARTS.map(part => packBlock(part, start, allEntries(part, items, rows))) : [];
+    const last = items.length < BLOCK_SIZE * STEP_BLOCKS, blocks = [], details = new Map(rows.map(row => [row.item.recordRef, row]));
+    for (let at = 0; at < items.length || at === 0 && !state; at += BLOCK_SIZE) {
+      if (at) await new Promise(done => setTimeout(done)); const group = items.slice(at, at + BLOCK_SIZE), known = group.map(item => details.get(item.recordRef)).filter(Boolean), start = state?.after || at ? group[0].recordRef : '';
+      blocks.push(...BLOCK_PARTS.map(part => packBlock(part, start, allEntries(part, group, known))));
+    }
     return run(['meta', BLOCKS], 'readwrite', async tx => {
       const meta = tx.objectStore('meta'), now = usableBlocks(await answer(meta.get(BLOCKS)));
       // A change or another background was faster. The step is simply repeated from the current state.
@@ -494,7 +502,7 @@ export function createIndexedDbStoreAdapter({ indexedDB: factory = globalThis.in
       if (!state) tx.objectStore(BLOCKS).clear();
       for (const block of blocks) tx.objectStore(BLOCKS).put(block);
       meta.put({ key: BLOCKS, version, after: items.at(-1)?.recordRef ?? state?.after ?? '', done: (state?.done ?? 0) + items.length, complete: last }); return { done: last, built: items.length };
-    });
+    }, 'relaxed');
   }
   let building = null, holding = 0;
   /** While a large import is saved, building would start over after every group. Whoever holds it back calls finishBlocks afterwards. */

@@ -25,6 +25,8 @@ export const LIBRARY_CHANGED_MESSAGE = 'GL_LIBRARY_CHANGED', MAX_NAMED_CHANGES =
 /** Single records for a page that cannot open the database itself (a private window in Firefox). */
 export const LIBRARY_RECORDS_MESSAGE = 'GL_LIBRARY_RECORDS'; const RECORD_READS = ['getRevision', 'readRecords', 'listCompanionFeeds'];
 const OPERATIONS = ['state', 'migrate', 'beginRestore', 'appendRestore', 'checkRestore', 'restore', 'currentToken', 'clear', 'deletePrevious', 'restorePrevious', 'restoreLeftover', 'deleteLeftover', 'previewRepair', 'repair', 'prepareForOlderVersion', 'finishPreparation', 'cancelPreparation', 'start', 'finishLookupKeys'];
+/** Settings that never belonged to the library. They stay in extension storage and do not wait for the library. */
+export const SETTINGS_OPERATIONS = Object.freeze(['getUiPreferences', 'saveUiPreferences', 'getShowEnrichmentActions', 'saveShowEnrichmentActions', 'getProviderDiagnosticsEnabled', 'saveProviderDiagnosticsEnabled', 'getAllowedExternalClientIds', 'saveAllowedExternalClientIds', 'addAllowedExternalClientId', 'getReminderNotificationSettings', 'saveReminderNotificationSettings', 'reserveReminderNotification', 'releaseReminderNotification', 'getGoogleBooksApiKey', 'saveGoogleBooksApiKey']);
 const PROGRESS_MS = 400;
 /** Versions before 1.4.0 cannot read the new storage. */
 export const isOlder = version => { const [major = 0, minor = 0] = String(version ?? '').split('.').map(Number); return major < 1 || major === 1 && minor < 4; };
@@ -109,7 +111,7 @@ export function routeOperations(writer) {
   const reading = async (operation, args, timing, options) => { const storage = await (await lifecycle())?.currentStorage(); return storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options); };
   let whole = null;
   const routed = async (operation, args, timing, options) => {
-    await whole;
+    await whole; if (SETTINGS_OPERATIONS.includes(operation)) return writer.execute(operation, args, timing, options);
     const found = await target(operation); if (found) { const end = timing?.begin?.('storage_write'); try { return await (await lifecycle()).awake(() => found(args, options)); } finally { end?.(); } }
     // The existing storage may hold the current library while a library that was moved earlier is still kept.
     const life = operation === 'removeProviderProfile' ? await lifecycle() : null; await life?.forgetAccount(args[0], 'before');

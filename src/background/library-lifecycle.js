@@ -171,7 +171,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    * interrupted. Never decides between two libraries: it only follows what the library key says.
    */
   const start = () => alone('start', async () => {
-    const saved = await read(DATABASE_STORAGE_KEY, DOWNGRADE_STORAGE_KEY, ...Object.values(LIFECYCLE_KEYS));
+    // The copy of the previous library can be large and every first request waits here, so it is read only when it has to be looked at.
+    const saved = await read(DATABASE_STORAGE_KEY, DOWNGRADE_STORAGE_KEY, ...Object.values(LIFECYCLE_KEYS).filter(key => key !== PREVIOUS));
     if (saved[CLEARING]) { return { finished: 'clear', ...await finishClear(saved[CLEARING]) }; }
     const value = saved[DATABASE_STORAGE_KEY], kind = libraryKind(value), result = {};
     if (kind === 'newer' || kind === 'unknown') return result; await tryTo(() => area.remove([FLUSH_KEY]));
@@ -206,9 +207,14 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     }
     if (leftovers.length) result.leftovers = leftovers.length;
     await tidy(); if (saved[FORGETTING]?.length) await tryTo(forgetAccounts);
-    const copy = saved[PREVIOUS];
-    // The copy belongs to one activated library. Anywhere else it would keep what the person replaced or deleted.
-    if (copy && (kind !== 'marker' || copy.generation !== (value.copyOf ?? value.generation) || now() - Date.parse(copy.savedAt) > KEEP_DAYS * DAY)) await tryTo(() => area.remove([PREVIOUS]));
+    const looked = (await read(INFO))[INFO], noted = kind === 'marker' && looked?.copy?.generation === value.generation && (looked.copy.until === null || now() < Date.parse(looked.copy.until));
+    if (!noted) {
+      const copy = (await read(PREVIOUS))[PREVIOUS]; let kept = copy ?? null;
+      // The copy belongs to one activated library. Anywhere else it would keep what the person replaced or deleted.
+      if (copy && (kind !== 'marker' || copy.generation !== (value.copyOf ?? value.generation) || now() - Date.parse(copy.savedAt) > KEEP_DAYS * DAY)) kept = await tryTo(() => area.remove([PREVIOUS])) ? null : undefined;
+      // Noted only for a working library, and not when an unwanted copy could not be deleted. A new library is looked at again.
+      if (kind === 'marker' && kept !== undefined && looked?.generation === value.generation) await tryTo(() => area.set({ [INFO]: { ...looked, copy: { generation: value.generation, until: kept ? new Date(Date.parse(kept.savedAt) + KEEP_DAYS * DAY).toISOString() : null } } }));
+    }
     if (saved[RETURNED]?.cleanup?.length && known && !(await listLibraryGenerations(factory)).some(id => saved[RETURNED].cleanup.includes(id))) await tryTo(() => area.set({ [RETURNED]: { ...saved[RETURNED], cleanup: [] } }));
     return result;
   });
