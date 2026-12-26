@@ -24,7 +24,7 @@ import { googleBooksCandidatesFromSearch, googleBooksSearchUrl } from '../lib/go
 import { openLibraryCandidatesFromSearch, openLibrarySearchUrl } from '../lib/open-library.js';
 import { kindleContentsPlan } from '../lib/kindle-contents.js';
 import { createStorageWriter } from './storage-writer.js';
-import { answerFromRecords, purchaseWriter, registerLibraryService, reminderSource, routeOperations } from './library-service.js';
+import { answerFromRecords, connectionSteps, purchaseWriter, registerLibraryService, reminderSource, routeOperations } from './library-service.js';
 import { createStorageMessageHandler } from './storage-messages.js';
 import { completeProviderSnapshot, completedScope } from '../lib/provider-snapshot.js';
 import { providerScanMode } from '../lib/provider-scan-mode.js';
@@ -83,7 +83,7 @@ const migrateConsoleBindings = () => storageReady.then(() => storageWriter.execu
 const appearanceService = createAppearanceService(privateArea, storageWriter, chrome.runtime, storageReady);
 globalThis.GalacticHamsterTheme.register(appearanceService, chrome.runtime);
 const purchaseHandoff = createPurchaseHandoff({ runtime: chrome.runtime, area: privateArea, writer: purchaseWriter(storageWriter) }); purchaseHandoff.register();
-purchaseSync = chrome.alarms ? GalacticPurchaseSync.createCoordinator({ runtime: chrome.runtime, area: privateArea, alarms: chrome.alarms, service: purchaseHandoff, role: 'gl', serialize: work => storageWriter.runExclusive(work), ensureAccount: provider => storageWriter.ensurePurchaseAccount(provider), catalog: async provider => (await purchaseAccounts(await storageWriter.purchaseLibrary(), provider)).map(a => ({ ...a, stableId: a.accountRef })), busy: async provider => Boolean((await storageWriter.runningScans())[provider]), onActive: async () => { purchaseSyncActive = true; await observePurchaseSync(undefined, true); } }) : null;
+purchaseSync = chrome.alarms ? GalacticPurchaseSync.createCoordinator({ runtime: chrome.runtime, area: privateArea, alarms: chrome.alarms, service: purchaseHandoff, role: 'gl', serialize: connectionSteps(storageWriter), ensureAccount: provider => storageWriter.ensurePurchaseAccount(provider), catalog: async provider => (await purchaseAccounts(await storageWriter.purchaseLibrary(), provider)).map(a => ({ ...a, stableId: a.accountRef })), busy: async provider => Boolean((await storageWriter.runningScans())[provider]), onActive: async () => { purchaseSyncActive = true; await observePurchaseSync(undefined, true); } }) : null;
 purchaseSync?.register();
 let purchaseSignatures = {}, purchaseSyncActive = false;
 async function resumeRestoredPurchaseSync() {

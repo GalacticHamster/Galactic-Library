@@ -40,6 +40,8 @@ async function arrived(label, seconds = 90) {
   const reply = await evaluate(`return chrome.runtime.sendMessage({type:'MATCH_ITEMS',apiVersion:2,items:[{title:${JSON.stringify(bought[0])},mediaType:'book'},{title:'Never bought',mediaType:'book'}]});`); assert.deepEqual(reply.results.map(result => result.owned), [true, false], `${label}: matching`);
   console.log(`PASS ${firefox ? 'Firefox' : 'Chrome'} ${providers.join(' and ')}: ${label}, ${bought.length} purchases each`); return states;
 }
+/** What each extension saved about the connection, to tell a known defect from a new one. */
+async function states() { for (const role of ['gl', ...providers]) { await open(role); console.log(role, await evaluate(`const all=await chrome.storage.local.get(null);const {libraryStorageArea}=await import('./src/background/private-storage.js').catch(()=>({}));const own=libraryStorageArea?await libraryStorageArea(chrome,indexedDB).get(null):all;return JSON.stringify({at:new Date().toISOString(),sync:own.galacticPurchaseSync??all.galacticPurchaseSync,sharing:own.galacticPurchaseSharing??all.galacticPurchaseSharing}).slice(0,1800);`)); } }
 try {
   await install('gl', 'first', 'options.html'); for (const provider of providers) await install(provider, provider);
   // Disposable profiles have identities of their own, so each extension is told the other one's, as in Advanced settings.
@@ -55,7 +57,7 @@ try {
       await evaluate(`${HELP}const text=${JSON.stringify(text)},{restoreToken}=await S.beginBackupRestore({totalBytes:new TextEncoder().encode(text).length});for(let at=0,i=0;at<text.length;at+=1e6,i++)await S.appendBackupRestoreChunk(restoreToken,i,text.slice(at,at+1e6));await S.commitBackupRestore(restoreToken,{confirmed:true,expectedDigest:(await S.getLibraryRevisionDigest()).digest});return true;`); await buy(`Round ${n}, after the restore`);
       try { await arrived(`round ${n}, after`, 30); } catch (error) {
         missing++; console.log(`MISSING in round ${n}: ${error.message.slice(0, 90)}`);
-        for (const role of ['gl', ...providers]) { await open(role); console.log(role, await evaluate(`const all=await chrome.storage.local.get(null);const {libraryStorageArea}=await import('./src/background/private-storage.js').catch(()=>({}));const own=libraryStorageArea?await libraryStorageArea(chrome,indexedDB).get(null):all;return JSON.stringify({at:new Date().toISOString(),sync:own.galacticPurchaseSync??all.galacticPurchaseSync,sharing:own.galacticPurchaseSharing??all.galacticPurchaseSharing}).slice(0,1800);`)); }
+        await states();
         // Whether it recovers by itself, and how long that takes.
         const since = Date.now(); console.log(await arrived(`round ${n}, later`, 150).then(() => `recovered after another ${Math.round((Date.now() - since) / 1000)} s`, () => 'did not recover in 150 s')); break;
       }
@@ -72,4 +74,4 @@ try {
   assert.equal(await install('gl', 'older', 'options.html'), older); await arrived(`back in ${older}`); await buy(`Bought with ${older} again`); await arrived(`used in ${older}`);
   await install('gl', 'next', 'options.html'); await until('second move', `${HELP}const s=await call('state');if(s.status==='old')await call('migrate').catch(()=>{});return (await call('state')).status==='active';`, 60); await buy('Bought after the second update'); await arrived('updated again');
   console.log(`All passed in ${Math.round((Date.now() - started) / 1000)} s.`);
-} catch (error) { if (!error.finished) { console.error(`FAIL ${firefox ? 'Firefox' : 'Chrome'} ${label}\n${error.stack.slice(0, 1500)}`); process.exitCode = 1; } } finally { await lab.dispose(); }
+} catch (error) { if (!error.finished) { console.error(`FAIL ${firefox ? 'Firefox' : 'Chrome'} ${label}\n${error.stack.slice(0, 1500)}`); process.exitCode = 1; await states().catch(() => {}); } } finally { await lab.dispose(); }

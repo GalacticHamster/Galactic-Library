@@ -162,6 +162,15 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   }
   /** The writer refuses other work while the library is prepared for 1.2.0; replacing it must still be possible. */
   const exclusive = async work => ((await read(DOWNGRADE_STORAGE_KEY))[DOWNGRADE_STORAGE_KEY] ? work() : writer.runExclusive(work));
+  /**
+   * Steps of the companion connections: short notes in extension storage, never a change of the library. A replacement
+   * renews the connections in its deciding write. Until each companion has agreed, a purchase saved there meets a
+   * connection that no longer exists, so these steps do not wait until that write has certainly reached the disk.
+   * They are saved after it in the same place and cannot reach the disk without it. Changes of the library do wait.
+   */
+  let renewing = null;
+  const connections = work => { if (!renewing) return writer.runExclusive(work); const step = renewing.then(work); renewing = step.then(() => {}, () => {}); return step; };
+  async function connectionsSettled() { for (let last = null; last !== renewing;) { last = renewing; await last; } renewing = null; }
   const freeze = (generation, frozen) => generationState(factory, generation, { frozen });
 
   // --- Start ------------------------------------------------------------------------------
@@ -360,7 +369,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     await tryTo(secure);
     await tryTo(() => generationState(factory, generation, { activatedAt }));
     await tryTo(() => area.remove([OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, MIGRATION, RETURNED]));
-    await dropAdapter(); writer.invalidateObservationSnapshot?.(); writer.invalidateQuerySnapshot?.(null, 'library-moved');
+    if (adapter && adapter.generation !== generation) await dropAdapter(); writer.invalidateObservationSnapshot?.(); writer.invalidateQuerySnapshot?.(null, 'library-moved');
     await tryTo(tidy);
   }
 
@@ -433,7 +442,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
         const { updates: settings, disconnected } = keepSettings ? { updates: {}, disconnected: [] } : await replacementSettings(library, preferences), activatedAt = at(), copyOf = keepSettings && former ? { copyOf: before.copyOf ?? former } : {}; report('activating');
         await decide({ ...settings, ...jobs, [INFO]: { format: 1, generation, activatedAt, persisted, cleanup: [...new Set([...(info?.cleanup ?? []), ...(former ? [former] : [])])] }, [DATABASE_STORAGE_KEY]: { schemaVersion: MARKER_VERSION, storage: 'indexeddb-v1', generation, activatedAt, ...copyOf } },
           stored => stored?.generation === generation, 'The restored library could not be saved. Your library was not changed.');
-        frozen = null; await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate');
+        frozen = null; await dropAdapter(); renewing = Promise.resolve();
+        try { await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate'); } finally { await connectionsSettled(); }
         if (disconnected.length) await tryTo(() => onPurchaseSyncInvalidated(disconnected));
       });
       return { restored: true, generation, items, timings };
@@ -648,5 +658,5 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
     if (removed.length) await area.set({ [PROFILE_HINTS]: null }); await area.remove([FORGETTING]);
   }
 
-  return Object.freeze({ awake, operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, checkForOlderVersion, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, isMoved, restoreLibrary, abortRestore, readForRepair, finishLookupKeys, openLibrary, personalChanges, settled: () => forgetting, close: dropAdapter, progress: () => progress });
+  return Object.freeze({ awake, connections, operations, forgetAccount, matching, currentStorage, start, state, migrate, beginRestore, appendRestore, checkRestore, restore, currentToken, clear, exportPrevious, deletePrevious, restorePrevious, exportLeftover, restoreLeftover, deleteLeftover, previewRepair, repair, exportCurrent, checkForOlderVersion, prepareForOlderVersion, finishPreparation, cancelPreparation, olderVersionRan, isMoved, restoreLibrary, abortRestore, readForRepair, finishLookupKeys, openLibrary, personalChanges, settled: () => forgetting, close: dropAdapter, progress: () => progress });
 }

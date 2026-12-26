@@ -141,6 +141,8 @@ export function routeOperations(writer) {
     async runningScans() { const work = await (await operations())?.readWork(); return (work ?? await current.area.get({ [SCANS_KEY]: {} }))[SCANS_KEY] ?? {}; },
   });
 }
+/** The notes of purchase sharing about its connections, one after the other (library-lifecycle.js, `connections`). */
+export const connectionSteps = writer => work => (current ? current.life.connections(work) : writer.runExclusive(work));
 /** Purchase sharing needs the Humble and Fanatical accounts only. */
 export const purchaseWriter = writer => ({ ...writer, getQueryDatabase: () => writer.purchaseLibrary() });
 
