@@ -40,15 +40,22 @@ IDBFactory.prototype.deleteDatabase = function (name) {
   const own = hook, request = deleteDatabase.call(this, name); if (fault) request.addEventListener('success', () => { own.dead = true; }); return request;
 };
 /** The database pages are closed by the end of the background; the test does it by hand. */
-function control(plan = null) { const own = { count: 0, dead: false, log: [], step(kind) { own.count++; own.log.push(kind); return plan && own.count === plan.step ? plan.mode : null; } }; return own; }
+function control(plan = null) { const own = { count: 0, dead: false, log: [], safe: null, writes: [], step(kind) { own.count++; own.log.push(kind); return plan && own.count === plan.step ? plan.mode : null; } }; return own; }
 function faultyArea(own) {
   const alive = () => { if (own.dead) throw Error('The background has stopped'); };
   const write = async (label, apply) => { alive(); const fault = own.step(label); if (fault === 'reject') throw Error('Synthetic write failure'); if (fault === 'crash-before') { own.dead = true; alive(); } await apply(); if (fault === 'lost') throw Error('The answer was lost'); if (fault === 'crash-after') { own.dead = true; alive(); } alive(); };
+  // A power failure: extension storage keeps what was flushed and any beginning of the later writes, databases and their deletions stay.
+  const saved = (label, name, value) => write(label, async () => { await real[name](value); own.writes.push([name, copy(value)]); });
+  if (own.safe) return { flush: () => write('flush', async () => { await real.flush?.(); own.safe = await real.get(null); own.writes = []; }), get: async keys => { alive(); return real.get(keys); }, set: values => saved(`set ${Object.keys(values).join()}`, 'set', values), remove: keys => saved(`remove ${[keys].flat().join()}`, 'remove', keys) };
   return { ...(real.flush ? { flush: () => write('flush', () => real.flush()) } : {}), get: async keys => { alive(); return real.get(keys); }, set: values => write(`set ${Object.keys(values).join()}`, () => real.set(values)), remove: keys => write(`remove ${[keys].flat().join()}`, () => real.remove(keys)) };
 }
+/** `share`: how much of what was not flushed reached the disk by itself. */
+async function cutPower(own, share) {
+  await real.remove(Object.keys(await real.get(null))); await real.set(own.safe); const kept = Math.floor(own.writes.length * share); for (const [name, value] of own.writes.slice(0, kept)) await real[name](value); return own.writes.length - kept;
+}
 const running = [];
-function boot({ plan = null, ...options } = {}) {
-  const own = control(plan), area = faultyArea(own), writer = createStorageWriter(area, Promise.resolve(), { observationCompletions: true, appVersion: () => '1.4.0' });
+function boot({ plan = null, safe = null, ...options } = {}) {
+  const own = control(plan); own.safe = safe; const area = faultyArea(own), writer = createStorageWriter(area, Promise.resolve(), { observationCompletions: true, appVersion: () => '1.4.0' });
   const life = createLibraryLifecycle({ area, indexedDB, writer, appVersion: () => '1.4.0', storageManager: null, deletePatience: 400, ...options }); hook = own;
   const process = { own, area, writer, life, async end() { own.dead = true; hook = null; await life.close(); } }; running.push(process); return process;
 }
@@ -132,7 +139,8 @@ const groups = {
     return {};
   },
   /** Every single saved step of every operation, refused, answered too late, or the last one before the end. */
-  async interruptions({ operation, modes = ['reject', 'lost', 'crash-before', 'crash-after'] }) {
+  async interruptions({ operation, modes = ['reject', 'lost', 'crash-before', 'crash-after'], power = false }) {
+    const shares = [0, 0.5, 0.99]; if (power) modes = shares.map(share => `power, ${share} saved`); let lost = 0; const safely = async () => (power ? { safe: await real.get(null) } : {});
     const stored = (await prepare()).current, base = json(await (await fresh(stored)).writer.execute('getDatabase')), backup = createBackup(other), nothing = null;
     const operations = {
       migrate: { setup: () => fresh(stored), run: process => process.life.migrate(), before: () => base, after: () => base, end: 'marker' },
@@ -144,17 +152,17 @@ const groups = {
       repair: { setup: async () => { const process = await moved(stored); await process.life.close(); process.lost = await damageTitle((await real.get({ [KEY]: null }))[KEY].generation); return process; }, run: async process => { const { expected } = await process.life.previewRepair(); return process.life.repair({ ...YES, expected }); }, before: null, after: null, end: 'marker' },
       'older-clear': { setup: async () => { const process = await moved(stored); await real.remove([KEY]); return process; }, run: process => process.life.start(), before: () => nothing, after: () => nothing, end: 'none' },
     }[operation];
-    const { setup, run, before, after, end } = operations, counting = await setup(), first = boot(); await run(first, counting); const steps = first.own.count, log = first.own.log; let decided = 0, returned = 0, cases = 0;
-    for (const mode of modes) for (let step = 1; step <= steps; step++) {
+    const { setup, run, before, after, end } = operations, counting = await setup(), first = boot(await safely()); await run(first, counting); const steps = first.own.count, log = first.own.log; let decided = 0, returned = 0, cases = 0;
+    for (const mode of modes) for (let step = 1; step <= steps + (power ? 1 : 0); step++) {
       const context = await setup(), label = `${operation}, step ${step} of ${steps} (${log[step - 1]}), ${mode}`; await context.life.close(); running.splice(running.indexOf(context), 1);
-      const process = boot({ plan: { step, mode } }); let outcome; try { outcome = { value: await run(process, context) }; } catch (error) { outcome = { error }; if (!error.code && !/stopped|failure|lost|disk/iu.test(error.message)) throw Error(`${label}: ${error.stack}`); }
-      await endAll(); cases++;
+      const process = boot({ plan: { step, mode: power ? 'crash-after' : mode }, ...await safely() }); let outcome; try { outcome = { value: await run(process, context) }; } catch (error) { outcome = { error }; if (!error.code && !/stopped|failure|lost|disk/iu.test(error.message)) throw Error(`${label}: ${error.stack}`); }
+      await endAll(); cases++; if (power) lost += await cutPower(process.own, shares[modes.indexOf(mode)]);
       try {
         const next = boot(); await next.life.start(); let kind = libraryKind((await real.get({ [KEY]: null }))[KEY]);
         if (before) {
           const found = await current(next), isAfter = kind === end && (operation !== 'clear' || found === null) && (after(context) === null ? found === null : equalStoredJson(json(found), json(after(context))));
           if (!isAfter) { same(found, before(context), 'the library before the operation'); returned++; } else decided++;
-          if (outcome.value && !isAfter) throw Error('reported as finished, but it was not');
+          if (outcome.value && !isAfter && !(power && process.own.dead)) throw Error('reported as finished, but it was not');
           if (outcome.error && outcome.error.code !== 'unconfirmed' && isAfter && ['reject', 'lost'].includes(mode) && end !== 'none' && !process.own.dead) throw Error(`reported as failed (${outcome.error.message}), but it was finished`);
           if (!isAfter) { if (end !== 'none' || kind !== 'none') await run(next, context); kind = libraryKind((await real.get({ [KEY]: null }))[KEY]); const last = await current(next); if (after(context) === null) assert.equal(last, null); else same(last, after(context), 'repeating finishes the operation'); }
         } else {
@@ -168,18 +176,19 @@ const groups = {
         if (end === 'marker') await inspect({ generation: value[KEY].generation }); if (operation === 'clear') assert.deepEqual(Object.keys(await real.get(null)).filter(key => !/Observation|observation|galacticPurchaseSharing|galacticHamsterAppearance|InstallSecret|ConsoleBindingMigration|Clearing|StorageInfo/u.test(key) && (value[key] ?? null) !== null), [], 'nothing of the library is left');
       } catch (error) { throw Error(`${label}: ${error.message}\n${outcome.error?.message ?? 'finished'}\n${error.stack}`); }
     }
-    return { steps, cases, before: returned, after: decided };
+    return { steps, cases, before: returned, after: decided, ...(power ? { lostWrites: lost } : {}) };
   },
   /** An account that is removed also leaves the copy of the previous library and a library that is only kept, wherever the background ends. */
-  async forgetting({ modes = ['reject', 'lost', 'crash-before', 'crash-after'] } = {}) {
+  async forgetting({ modes = ['reject', 'lost', 'crash-before', 'crash-after'], power = false } = {}) {
+    const shares = [0, 0.5, 0.99]; if (power) modes = shares.map(share => `power, ${share} saved`); const safely = async () => (power ? { safe: await real.get(null) } : {});
     const stored = (await prepare()).current, base = json(await (await fresh(stored)).writer.execute('getDatabase')), account = Object.values(base.providerProfiles).find(entry => Object.values(base.providerItems).some(item => item.profileId === entry.profileId)), { profileId } = account;
     // One library was moved, an older version saved one again, and that one was moved as well: a current library, a copy, and a library that is only kept.
     const setup = async () => { const first = await moved(stored); await first.life.close(); await real.set({ [KEY]: base }); const next = boot(); await next.life.start(); await next.life.migrate(); assert.equal((await databases()).length, 2); await endAll(); };
     const run = async process => { const operations = await process.life.operations(), { dependencyStamp } = await operations.execute('previewProviderProfileRemoval', [profileId]); await operations.execute('removeProviderProfile', [profileId, dependencyStamp, true]); };
     const places = async process => { const value = await real.get(null), copied = value[PREVIOUS] ? JSON.stringify(await unpackLibrary(value[PREVIOUS])).includes(profileId) : false, kept = []; for (const generation of await databases()) if (generation !== value[KEY].generation) { const adapter = createIndexedDbStoreAdapter({ indexedDB, generation, settingsArea: real }); try { kept.push(JSON.stringify((await adapter.readLibrary()).library).includes(profileId)); } finally { await adapter.close(); } } return { current: JSON.stringify(await current(process)).includes(profileId), copied, kept: kept.some(Boolean), note: Boolean(value[FORGETTING]) }; };
-    await setup(); const counting = boot(); await counting.life.start(); counting.own.count = 0; await run(counting); const steps = counting.own.count; assert.deepEqual(await places(counting), { current: false, copied: false, kept: false, note: false }); assert.ok((await counting.life.state()).previous, 'the copy stays, without the account'); let before = 0, after = 0;
-    for (const mode of modes) for (let step = 1; step <= steps; step++) {
-      await setup(); const process = boot({ plan: { step, mode } }); await run(process).catch(() => {}); await endAll(); const next = boot(); await next.life.start(); const found = await places(next), about = `step ${step} of ${steps}, ${mode}: ${JSON.stringify(found)}`;
+    await setup(); const counting = boot(await safely()); await counting.life.start(); counting.own.count = 0; await run(counting); const steps = counting.own.count; assert.deepEqual(await places(counting), { current: false, copied: false, kept: false, note: false }); assert.ok((await counting.life.state()).previous, 'the copy stays, without the account'); let before = 0, after = 0;
+    for (const mode of modes) for (let step = 1; step <= steps + (power ? 1 : 0); step++) {
+      await setup(); const process = boot({ plan: { step, mode: power ? 'crash-after' : mode }, ...await safely() }); let finished = false; await run(process).then(() => { finished = true; }, () => {}); await endAll(); if (power) await cutPower(process.own, shares[modes.indexOf(mode)]); const next = boot(); await next.life.start(); const found = await places(next), about = `step ${step} of ${steps}, ${mode}: ${JSON.stringify(found)}`; if (finished && !process.own.dead) assert.equal(found.current, false, `reported as removed; ${about}`);
       if (found.current) { before++; assert.deepEqual(found, { current: true, copied: true, kept: true, note: false }, about); await run(next); assert.deepEqual(await places(next), { current: false, copied: false, kept: false, note: false }, about); } else { after++; assert.deepEqual(found, { current: false, copied: false, kept: false, note: false }, about); }
       const last = boot(); await last.life.start(); assert.equal((await places(last)).current, false, about);
     }
