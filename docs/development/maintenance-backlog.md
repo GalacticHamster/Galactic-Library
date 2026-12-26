@@ -63,6 +63,7 @@ Accepted defects that do not block a release. Each entry stays open until its co
 **Evidence.**
 
 - `tests/purchase-sync.test.mjs`, "PS-3 observed behavior" and "PS-3 known failure" (marked `todo`), force the order with the unchanged sharing code.
-- `node scripts/check-phase3b-sharing-browser.mjs --companion=humble,fanatical --restores=15` saves a purchase directly after each restore. In Chrome it failed in 1 of 28 restores with the new storage and in none of 30 with 1.3.1. One earlier run with the new storage failed in the same step. The storage of the library is not involved, but a restore returns sooner there, so the script reaches the short interval more often.
+- `node scripts/check-phase3b-sharing-browser.mjs --companion=humble,fanatical --restores=15` saves a purchase directly after each restore. With 1.3.1 it did not fail in 110 restores in Chrome. A recorded sequence of messages showed the cause: the companion saved the purchase while it was checking the accounts for the renewal.
+- The first builds of the new storage failed in about 1 of 15 restores in Chrome. They renewed the connection only after the restored library had been secured on the disk, about 0.3 s later than 1.3.1. **Corrected in Phase 3B milestone 6:** the renewal now comes first again, and 100 restores passed. The rare case itself remains, as in the released versions.
 
 **Proposed correction.** When the setup of a renewal was not accepted and the companion still holds exactly the relationship that it should replace, for the same two accounts, the next discovery should start the renewal again with current data instead of comparing the two identities.

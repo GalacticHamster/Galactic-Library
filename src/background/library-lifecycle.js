@@ -54,7 +54,7 @@ const NOTIFICATIONS = 'galacticLibraryReminderNotifications', PROFILE_HINTS = 'g
 const SOURCE = [DATABASE_STORAGE_KEY, OBSERVATION_KEY, OBSERVATION_HEAD_KEY, PROVIDER_CHECKS_KEY, SCANS];
 const DAY = 24 * 60 * 60 * 1000;
 export const KEEP_DAYS = 30;
-const ACTIVE_WORK_MS = 10 * 60 * 1000, MAX_AUTOMATIC_FAILURES = 3, SPACE_FACTOR = 4, SESSION_MS = 10 * 60 * 1000, MAX_BACKUP_BYTES = 200 * 1024 * 1024;
+const CONNECTIONS = globalThis.GalacticPurchaseSync.KEY, RENEWAL_MS = 400, ACTIVE_WORK_MS = 10 * 60 * 1000, MAX_AUTOMATIC_FAILURES = 3, SPACE_FACTOR = 4, SESSION_MS = 10 * 60 * 1000, MAX_BACKUP_BYTES = 200 * 1024 * 1024;
 
 export class LifecycleError extends Error {
   constructor(code, message, { cause, details } = {}) { super(message, { cause }); this.name = 'LifecycleError'; this.code = code; if (details) this.details = details; }
@@ -167,9 +167,20 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    * renews the connections in its deciding write. Until each companion has agreed, a purchase saved there meets a
    * connection that no longer exists, so these steps do not wait until that write has certainly reached the disk.
    * They are saved after it in the same place and cannot reach the disk without it. Changes of the library do wait.
+   * The browser reports the write before it is confirmed here, so steps that come early wait for the decision only.
    */
   let renewing = null;
   const connections = work => { if (!renewing) return writer.runExclusive(work); const step = renewing.then(work); renewing = step.then(() => {}, () => {}); return step; };
+  /** From here connection steps wait for the answer of `work`, the deciding write, and no longer for the whole replacement. */
+  async function decideConnections(work) { let go; renewing = new Promise(done => { go = done; }); try { return await work(); } finally { go(); } }
+  /**
+   * Lets the companions agree first, which normally takes less than 100 ms: securing the deciding write keeps the extension
+   * storage of Chrome busy, and every step of the renewal would wait behind it. A companion that does not answer is not waited for.
+   */
+  async function connectionsRenewed(names) {
+    const until = performance.now() + RENEWAL_MS;
+    while (names.length && performance.now() < until) { const saved = (await read(CONNECTIONS))[CONNECTIONS] ?? {}; names = names.filter(name => saved[name]?.recovery || saved[name]?.setup && saved[name].status !== 'attention'); if (names.length) await new Promise(done => setTimeout(done, 10)); }
+  }
   async function connectionsSettled() { for (let last = null; last !== renewing;) { last = renewing; await last; } renewing = null; }
   const freeze = (generation, frozen) => generationState(factory, generation, { frozen });
 
@@ -440,10 +451,11 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
         if (keepSettings) { jobs = { ...noJobs }; if (former) await tryTo(async () => { jobs = await jobsOf(former); }); }
         if (expected !== null && await currentToken() !== expected) stop('changed', 'Your library changed while the backup was being reviewed. Select the backup again to confirm.');
         const { updates: settings, disconnected } = keepSettings ? { updates: {}, disconnected: [] } : await replacementSettings(library, preferences), activatedAt = at(), copyOf = keepSettings && former ? { copyOf: before.copyOf ?? former } : {}; report('activating');
-        await decide({ ...settings, ...jobs, [INFO]: { format: 1, generation, activatedAt, persisted, cleanup: [...new Set([...(info?.cleanup ?? []), ...(former ? [former] : [])])] }, [DATABASE_STORAGE_KEY]: { schemaVersion: MARKER_VERSION, storage: 'indexeddb-v1', generation, activatedAt, ...copyOf } },
-          stored => stored?.generation === generation, 'The restored library could not be saved. Your library was not changed.');
-        frozen = null; await dropAdapter(); renewing = Promise.resolve();
-        try { await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate'); } finally { await connectionsSettled(); }
+        try {
+          await decideConnections(() => decide({ ...settings, ...jobs, [INFO]: { format: 1, generation, activatedAt, persisted, cleanup: [...new Set([...(info?.cleanup ?? []), ...(former ? [former] : [])])] }, [DATABASE_STORAGE_KEY]: { schemaVersion: MARKER_VERSION, storage: 'indexeddb-v1', generation, activatedAt, ...copyOf } },
+            stored => stored?.generation === generation, 'The restored library could not be saved. Your library was not changed.'));
+          frozen = null; await dropAdapter(); await tryTo(() => connectionsRenewed(Object.entries(settings[CONNECTIONS] ?? {}).filter(([, value]) => value?.recovery).map(([name]) => name))); await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate');
+        } finally { await connectionsSettled(); }
         if (disconnected.length) await tryTo(() => onPurchaseSyncInvalidated(disconnected));
       });
       return { restored: true, generation, items, timings };
