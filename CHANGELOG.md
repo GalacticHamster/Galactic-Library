@@ -1,5 +1,11 @@
 # Release notes
 
+## 1.3.1
+
+- **Libraries with many reading orders or reminder reviews (defect in 1.2.0 and 1.3.0):** Galactic Library saved up to 10,000 reading orders and 500,000 dismissed or snoozed reminders, but accepted only 1,000 and 100,000 when it checked the whole library. The titles in all reading orders together had a similar limit of 100,000. Above these numbers, scans, matching decisions and Export backup stopped with "Too many reading orders", "Reading orders contain too many entries" or "Too many reminder reviews", and the library could stop opening, for example after an update. Both checks now use the same numbers. After updating, such a library opens with everything in it. You do not need to restore a backup, scan again or remove anything.
+- **Going back to an older version:** 1.3.0 and earlier cannot open a library above those numbers. **Export for an older version** and **Prepare library for downgrade** now say so and change nothing.
+- **Compatibility:** The library format, permissions, extension IDs and companion connections are unchanged. Libraries within the older numbers can still be used with 1.3.0. Works with the same Humble Library and Fanatical Library versions as 1.3.0.
+
 ## 1.3.0
 
 - **Library loading after an upgrade (defect in the published 1.1.0 and 1.2.0):** A library that held saved scan receipts could fail to open after an upgrade with "Saved observation information is damaged or does not belong to this library", although nothing was damaged. The one-time upgrade repair now checks those receipts against the library they belong to and completes normally; your records, history, corrections and settings are kept. Receipts that genuinely do not belong to the library are still refused, and pending scan information is never discarded by an upgrade repair.

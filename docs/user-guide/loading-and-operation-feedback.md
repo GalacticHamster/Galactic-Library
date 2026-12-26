@@ -34,7 +34,9 @@ Galactic Library 1.3.0 saves the library in a newer format. Version 1.2.0 and ea
 
 Keep a normal backup as well. Only the normal backup contains everything.
 
-**Prepare library for downgrade** converts the library already in this browser, so settings, API keys and companion links stay. Use it only if you can install 1.2.0 over 1.3.0 yourself, from an unpacked folder or a Firefox add-on file. Browser stores install only the current version, and automatic updates must be off or the browser may update again.
+Version 1.3.0 and earlier can open at most 1,000 reading orders, 100,000 titles in all reading orders together, and 100,000 dismissed or snoozed reminders. If your library has more, both ways back stop with an explanation and change nothing. Keep using this version, or remove some first.
+
+**Prepare library for downgrade** converts the library already in this browser, so settings, API keys and companion links stay. Use it only if you can install 1.2.0 over this version yourself, from an unpacked folder or a Firefox add-on file. Browser stores install only the current version, and automatic updates must be off or the browser may update again.
 
 1. Choose **Export backup** and save the file.
 2. Choose **Select saved backup** and pick that file. Galactic Library checks that it matches your current library.

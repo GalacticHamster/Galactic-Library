@@ -38,11 +38,23 @@ function legacyRecord(item, report) {
   return record;
 }
 
+// Versions up to 1.3.0 saved more reading orders and reminder reviews than they could open again.
+const OLDER_LIMITS = [
+  ['reading orders', 1000, database => Object.keys(database.readingOrders ?? {}).length],
+  ['titles in all reading orders together', 100000, database => Object.values(database.readingOrders ?? {}).reduce((sum, order) => sum + order.recordRefs.length, 0)],
+  ['dismissed or snoozed reminders', 100000, database => Object.keys(database.reminderReviews ?? {}).length],
+];
+/** An older version must never receive a library it could not open. Nothing is left out silently instead. */
+function refuseTooLarge(database) {
+  for (const [name, most, count] of OLDER_LIMITS) if (count(database) > most) throw Error(`Galactic Library 1.3.0 and earlier can open a library with at most ${most.toLocaleString('en-US')} ${name}. Yours has ${count(database).toLocaleString('en-US')}. Nothing was changed. Keep using this version, or remove some of them first. Export backup saves everything for this version.`);
+}
+
 /**
  * Returns `{ database, report }`. `database` must be a validated current library;
  * it is not modified. `report` lists what format 13 cannot represent.
  */
 export function projectLegacyDatabase(database) {
+  refuseTooLarge(database);
   const report = { consoleAccounts: [], accountLinks: 0, pendingRemovals: 0, multipleAccessRecords: 0, productIdentifiers: 0, shownUnconfirmed: 0, manning: false };
   const providerItems = Object.fromEntries(Object.entries(database.providerItems).map(([id, item]) => [id, legacyRecord(item, report)]));
   // A game delivered through a key that cannot be claimed is stored by older

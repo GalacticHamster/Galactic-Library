@@ -27,3 +27,24 @@ Accepted defects that do not block a release. Each entry stays open until its co
 - The same file, "PS-1 observed behavior": proves that nothing is lost, which actions do not help, and that one repair from either side recovers.
 - `node scripts/check-purchase-handoff-browser.mjs --pairing-race [--firefox]`: reproduces the collision between the installed extensions and recovers through the visible control. It fails when the collision can no longer be reproduced, so that this entry is reviewed.
 - The normal path is covered separately, by `--native-upgrade`, `--native` and `--automatic`. Those checks let automatic setup finish first and say nothing about PS-1.
+
+## PS-2: a disconnected companion is connected again automatically
+
+**Status:** open. The expected behavior is decided; the correction is deferred. Present in the finalized Galactic Library 1.3.0 and 1.3.1. Consider correcting it together with PS-1 in one later maintenance release for reliable companion connections.
+
+**Affected extensions.** Galactic Library with Humble Library or Fanatical Library. The behavior is in the shared `purchase-sync.js`.
+
+**Observed behavior.** Disconnecting removes the relationship in both extensions but leaves automatic sharing on. At its next discovery, for example when its background worker starts again, Galactic Library connects the two accounts again if each extension has exactly one saved account. A discovery within a minute of the previous one is skipped, so the connection sometimes stays removed for a while.
+
+**Effect.** No purchases are lost or assigned to another account. Sharing resumes although the person disconnected it.
+
+**Expected behavior.** Disconnecting also turns automatic sharing off for that companion, and that choice is saved. The extensions do not connect again by themselves, whether after a restart, an update, a new discovery or a restored backup. Sharing resumes only after the person connects the companion again. Purchases that were already shared stay.
+
+**How to stop sharing until then.** Turn off automatic sharing for the store in either extension. That choice is remembered.
+
+**Reproduction evidence.**
+
+- The last step of `node scripts/check-purchase-handoff-browser.mjs --automatic` disconnects the companion and expects no relationship. In Chrome it failed in 3 of 10 runs with 1.3.1 and in none of 8 with 1.3.0. The sharing code is the same in both.
+- Run in a controlled order, the released 1.3.0 code connects the two accounts again at the first discovery that is not skipped. The difference between the runs is therefore only whether that discovery happens before the check reads the state.
+
+**Notes for the correction.** The disconnect choice must be saved in the same step as the removed relationship. An older companion can still ask to connect; that request must not undo the choice. Legacy disconnected states from before the opt-out model are not explicit choices and keep their current treatment. The correction needs mixed-version checks, and the check above must pass repeatedly in both browsers.
