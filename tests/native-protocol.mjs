@@ -1,5 +1,11 @@
 import {createConnection,createServer} from 'node:net';
 import {setTimeout as pause} from 'node:timers/promises';
+import {mkdirSync} from 'node:fs';
+import {homedir} from 'node:os';
+import {join} from 'node:path';
+
+/** Files that a tested page hands to the browser. Kept apart from a person's own downloads. */
+export const TEST_DOWNLOADS=process.env.GL_TEST_DOWNLOADS??join(homedir(),'Downloads','Galactic Library test files');
 
 function commands(write,timeoutMs=20000){
   let next=0;const pending=new Map();
@@ -11,6 +17,7 @@ export function chromePipe(child,{timeoutMs=20000}={}){
   child.on('error',error=>protocol.fail(error));child.on('exit',()=>protocol.fail(new Error('Chrome exited.')));
   // Protocol events (for example request interception); returns an unsubscribe function.
   protocol.on=listener=>{listeners.add(listener);return ()=>listeners.delete(listener);};
+  mkdirSync(TEST_DOWNLOADS,{recursive:true});protocol.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:TEST_DOWNLOADS}).catch(()=>{/* the browser ended first */});
   return protocol;
 }
 export async function freePort(){const server=createServer();await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
@@ -22,5 +29,16 @@ export async function firefoxMarionette(port,{timeoutMs=20000}={}){
   if(!socket)throw new Error('Firefox did not start its local Marionette server.');
   const protocol=commands(({id,method,params})=>{const body=JSON.stringify([0,id,method,params]);socket.write(`${Buffer.byteLength(body)}:${body}`);},timeoutMs);let input=Buffer.alloc(0);
   socket.on('data',chunk=>{input=Buffer.concat([input,chunk]);while(true){const colon=input.indexOf(58);if(colon<0)break;const length=Number(input.subarray(0,colon).toString());if(!Number.isSafeInteger(length)||length<1||length>8*1024*1024){protocol.fail(new Error('Invalid Firefox response frame.'));socket.destroy();break;}if(input.length<colon+1+length)break;const value=JSON.parse(input.subarray(colon+1,colon+1+length));input=input.subarray(colon+1+length);if(Array.isArray(value)&&value[0]===1)protocol.receive(value[1],value[2],value[3]);}});
-  socket.on('error',error=>protocol.fail(error));socket.on('close',()=>protocol.fail(new Error('Firefox connection closed.')));return {...protocol,close:()=>socket.destroy()};
+  socket.on('error',error=>protocol.fail(error));socket.on('close',()=>protocol.fail(new Error('Firefox connection closed.')));
+  const {send}=protocol;
+  protocol.send=async(method,...rest)=>{
+    const answer=await send(method,...rest);
+    if(method==='WebDriver:NewSession'){
+      mkdirSync(TEST_DOWNLOADS,{recursive:true});await send('Marionette:SetContext',{value:'chrome'});
+      try{await send('WebDriver:ExecuteScript',{script:"Services.prefs.setStringPref('browser.download.dir',arguments[0]);Services.prefs.setIntPref('browser.download.folderList',2);",args:[TEST_DOWNLOADS],newSandbox:true});}
+      finally{await send('Marionette:SetContext',{value:'content'});}
+    }
+    return answer;
+  };
+  return {...protocol,close:()=>socket.destroy()};
 }
