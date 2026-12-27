@@ -8,6 +8,9 @@
 // tests/library-lifecycle.mjs. Disposable profiles and synthetic data only.
 //   node scripts/check-power-loss-browser.mjs [--only=move,restore,clear,prepare,account]
 //   --without-flush removes the protection from the tested copy. Then the check must fail.
+//   --unproven tests a Chrome whose storage no longer works as expected, and which is not listed as proven: nothing is
+//     synchronized at all. Then no library may be lost and a finished Clear must stay, because replaced data waits.
+// The browser that is tested counts as proven here. When the check has passed, add its version to PROVEN_CHROME.
 import assert from 'node:assert/strict';
 import { readdir, stat, truncate } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +20,9 @@ import { createRelease } from './release.mjs';
 
 const only = process.argv.find(value => value.startsWith('--only='))?.slice(7).split(','), started = Date.now(), quote = JSON.stringify;
 const files = new Map((await createRelease(undefined, undefined, 'chrome')).files), stored = structuredClone((await currentLibrary()).values); delete stored.galacticPurchaseSync;
-if (process.argv.includes('--without-flush')) files.set('src/background/storage-flush.js', Buffer.from("export const FLUSH_KEY='galacticLibraryFlush';export async function flushStorage(area){if(globalThis.document){const f=' '.repeat(4.4*2**20);await area.set({x:'1'+f});await area.set({x:'2'+f});await area.set({x:0});}}"));
+const unproven = process.argv.includes('--unproven');
+files.set('src/background/storage-flush.js', Buffer.from(files.get('src/background/storage-flush.js').toString('utf8').replace("if (typeof area?.flush === 'function') return true;", 'return true;')));
+if (unproven || process.argv.includes('--without-flush')) files.set('src/background/storage-flush.js', Buffer.from(`export const FLUSH_KEY='galacticLibraryFlush',SETTLE_MS=120000,flushIsProven=()=>${!unproven};` + "export async function flushStorage(area){if(globalThis.document){const f=' '.repeat(4.4*2**20);await area.set({x:'1'+f});await area.set({x:'2'+f});await area.set({x:0});}}"));
 files.set('test-power.html', Buffer.from('<!doctype html><meta charset="utf-8"><script type="module" src="test-power.js"></script>'));
 files.set('test-power.js', Buffer.from(`import * as S from './src/lib/storage.js';import {createLibraryLifecycle} from './src/background/library-lifecycle.js';import {unpackLibrary} from './src/lib/library-copy.js';import {flushStorage} from './src/background/storage-flush.js';
 const area=chrome.storage.local,KEY='galacticLibraryDatabase',life=()=>createLibraryLifecycle({area,indexedDB,writer:{},locks:null}),value=async()=>(await area.get(KEY))[KEY];
@@ -29,7 +34,7 @@ const read=async()=>{const now=await value(),kind=now===undefined||now===null?'n
   const copy=(await area.get('galacticLibraryPreviousLibrary')).galacticLibraryPreviousLibrary,text=JSON.stringify(library);return{kind,titles:Object.keys(library?.providerItems??{}).length,alias:/Changed after the move/.test(text),account:text.includes(globalThis.removed??'\\u0000'),copied:copy?JSON.stringify(await unpackLibrary(copy)).includes(globalThis.removed??'\\u0000'):null,databases:(await databases()).length};};
 // The library of a released version, certainly on the disk, before this version starts for the first time.
 const place=async values=>{await area.clear();await area.set(values);for(const name of await databases())await new Promise((y,n)=>{const r=indexedDB.deleteDatabase(name);r.onsuccess=y;r.onerror=n;});await flushStorage(area);return true;};
-Object.assign(globalThis,{S,place,area,value,databases,wait,send,backup,read,moved:()=>wait('moved',async()=>(await value())?.schemaVersion===15&&!(await area.get('galacticLibraryMigration')).galacticLibraryMigration),ready:true});`));
+Object.assign(globalThis,{S,sync:()=>flushStorage(area),place,area,value,databases,wait,send,backup,read,moved:()=>wait('moved',async()=>(await value())?.schemaVersion===15&&!(await area.get('galacticLibraryMigration')).galacticLibraryMigration),ready:true});`));
 
 const change = `const d=await S.getDatabase();await S.saveTitleAliases(Object.values(d.providerItems)[0].recordRef,['Changed after the move']);`;
 /** `run` performs the step. `gone`: the moment at which a database was deleted. `after`: what a person was told. */
@@ -49,7 +54,7 @@ async function check(name, step, moment) {
   const browser = await extensionBrowser({ files }); try {
     let evaluate = await browser.open('test-power.html'); const start = async () => { await browser.start(); evaluate = await browser.open('test-power.html'); };
     await evaluate(`await moved();return place(${quote(stored)});`); await browser.stop({ kill: true });
-    if (!step.starts) { await start(); await evaluate(`await moved();await wait('titles',async()=>(await read()).titles>0);${step.prepare ?? ''}return true;`); }
+    if (!step.starts) { await start(); await evaluate(`await moved();await wait('titles',async()=>(await read()).titles>0);${step.prepare ?? ''}${unproven ? 'await sync();' : ''}return true;`); } // Without the protection, only the tested step may be lost, not what is older.
     const removed = step.prepare?.includes('globalThis.removed') ? step.prepare.slice(step.prepare.indexOf('globalThis.removed')) : '';
     if (moment === 'control') { await evaluate(`await area.set({powerControl:'new'});return true;`); await browser.stop({ kill: true }); await cut(browser); await start(); return assert.equal(await evaluate(`return (await area.get('powerControl')).powerControl??null;`), null, 'the simulation removes what was not synchronized'); }
     if (step.starts) { if (moment === 'finished') { await start(); await evaluate('return moved();'); } else { await browser.start(); await new Promise(done => setTimeout(done, 250)); } }
@@ -58,10 +63,10 @@ async function check(name, step, moment) {
     await browser.stop({ kill: true }); const lost = await cut(browser); await start();
     // An unfinished step is finished by the next start; then the library is read as any page reads it.
     const found = await evaluate(`${removed}await wait('a library',async()=>{const now=await value();return now?.schemaVersion===15||now?.schemaVersion===14&&(await area.get('galacticLibraryReturnPrepared')).galacticLibraryReturnPrepared;});await new Promise(d=>setTimeout(d,400));return read();`);
-    if (moment === 'finished') assert(step.after(found), `${name}, finished: ${quote(found)}`); else assert(step.after(found) || step.before(found), `${name}, ${moment}: ${quote(found)}`); assert(found.databases <= 1, quote(found));
+    if (moment === 'finished' && (!unproven || name === 'clear')) assert(step.after(found), `${name}, finished: ${quote(found)}`); else assert(step.after(found) || step.before(found), `${name}, ${moment}: ${quote(found)}`); assert(unproven || found.databases <= 1, quote(found));
     console.log(`PASS Chrome: ${name}, power lost ${moment === 'finished' ? 'right after it finished' : step.starts ? 'during the work' : 'while a database is deleted'}: ${step.after(found) ? 'the new state' : 'the state before'} is complete (${lost} unsynchronized bytes removed)`);
   } finally { await browser.dispose(); }
 }
-const queue = [['control', steps.clear, 'control'], ...Object.entries(steps).filter(([name]) => !only || only.includes(name)).flatMap(([name, step]) => [[name, step, 'finished'], ...(name === 'account' ? [] : [[name, step, 'deleting']])])]; let failed = 0;
+const queue = [['control', steps.clear, 'control'], ...Object.entries(steps).filter(([name]) => (only ? only.includes(name) : !unproven || name !== 'account')).flatMap(([name, step]) => [[name, step, 'finished'], ...(name === 'account' || unproven && !['move', 'clear'].includes(name) ? [] : [[name, step, 'deleting']])])]; let failed = 0;
 await Promise.all([0, 1, 2].map(async () => { for (let next; (next = queue.shift());) try { await check(...next); if (next[0] === 'control') console.log('PASS Chrome: a value that was only confirmed is lost, as after a real power failure'); } catch (error) { failed++; console.error(`FAIL Chrome: ${next[0]}, ${next[2]}: ${error.stack}`.slice(0, 500)); } }));
-console.log(`Chrome: ${failed ? failed + ' failed' : 'all passed'} in ${Math.round((Date.now() - started) / 1000)} s`); process.exit(failed ? 1 : 0);
+console.log(`Chrome${unproven ? ', not proven' : ''}: ${failed ? failed + ' failed' : 'all passed'} in ${Math.round((Date.now() - started) / 1000)} s`); process.exit(failed ? 1 : 0);
