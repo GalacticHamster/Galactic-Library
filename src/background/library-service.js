@@ -104,11 +104,23 @@ const target = async operation => {
   const operations = await life.operations(); return operations?.operations.includes(operation) ? (args, options) => operations.execute(operation, args, { page: Boolean(options.senderContext) }) : null;
 };
 /**
+ * Read from the storage that holds the current library (`null`: the existing one). The library may move or be
+ * replaced while it is read; the reading then starts again in the new place. Any other failure is reported.
+ */
+const MAX_PLACES = 3;
+async function fromCurrent(read) {
+  const place = async () => (await (await lifecycle())?.currentStorage()) ?? null;
+  for (let tries = 1; ; tries++) {
+    const storage = await place();
+    try { return await read(storage); } catch (error) { if (tries === MAX_PLACES || await place().catch(() => storage) === storage) throw error; }
+  }
+}
+/**
  * Every operation goes to the library that is current when it is made: the new storage after the move, the
  * existing storage before it. Settings that never belonged to the library stay with the existing writer.
  */
 export function routeOperations(writer) {
-  const reading = async (operation, args, timing, options) => { const storage = await (await lifecycle())?.currentStorage(); return storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options); };
+  const reading = (operation, args, timing, options) => fromCurrent(storage => (storage && !(operation.endsWith('Slice') && !reads.has(args[0])) ? readForPage(current.area, storage, operation, args, options.senderContext ?? null) : writer.execute(operation, args, timing, options)));
   let whole = null;
   const routed = async (operation, args, timing, options) => {
     await whole; if (SETTINGS_OPERATIONS.includes(operation)) return writer.execute(operation, args, timing, options);
@@ -132,11 +144,11 @@ export function routeOperations(writer) {
   const operations = async () => (await lifecycle())?.operations();
   return Object.freeze({
     ...writer, ...Object.fromEntries(STORAGE_OPERATIONS.map(name => [name, (...args) => execute(name, args)])), execute,
-    async getQueryDatabase(options) { const storage = await (await lifecycle())?.currentStorage(); return storage ? (await storage.readLibrary()).library : writer.getQueryDatabase(options); },
-    async getProviderDatabase(provider, options) { return await (await operations())?.providerLibrary(provider) ?? writer.getProviderDatabase(provider, options); },
+    getQueryDatabase: options => fromCurrent(async storage => (storage ? (await storage.readLibrary()).library : writer.getQueryDatabase(options))),
+    getProviderDatabase: (provider, options) => fromCurrent(async () => await (await operations())?.providerLibrary(provider) ?? writer.getProviderDatabase(provider, options)),
     /** The accounts, and the titles of the selected account of one store. */
-    async providerLibrary(provider) { return await (await operations())?.providerLibrary(provider) ?? writer.execute('getDatabase'); },
-    async purchaseLibrary() { return await (await operations())?.purchaseLibrary() ?? writer.getQueryDatabase(); },
+    providerLibrary: provider => fromCurrent(async () => await (await operations())?.providerLibrary(provider) ?? writer.execute('getDatabase')),
+    purchaseLibrary: () => fromCurrent(async () => await (await operations())?.purchaseLibrary() ?? writer.getQueryDatabase()),
     /** The scans that are running now, from the place where the current library keeps them. */
     async runningScans() { const work = await (await operations())?.readWork(); return (work ?? await current.area.get({ [SCANS_KEY]: {} }))[SCANS_KEY] ?? {}; },
   });
@@ -147,9 +159,9 @@ export const connectionSteps = writer => work => (current ? current.life.connect
 export const purchaseWriter = writer => ({ ...writer, getQueryDatabase: () => writer.purchaseLibrary() });
 
 /** The answer to a request that only reads, or `null` while the existing storage is current. */
-export async function answerFromRecords(request, options = { cacheImmutableRecords: true, cacheCommittedProjection: true }) { await current?.started; return (await (await current?.life.matching())?.handle(request, options)) ?? null; }
+export const answerFromRecords = (request, options = { cacheImmutableRecords: true, cacheCommittedProjection: true }) => fromCurrent(async () => (await (await current?.life.matching())?.handle(request, options)) ?? null);
 /** Reminders need the few titles that can have one, not the library. */
-export const reminderSource = writer => ({ ...writer, async getDatabase() { await current?.started; const matching = await current?.life.matching(); return matching ? matching.reminderLibrary() : writer.getDatabase(); } });
+export const reminderSource = writer => ({ ...writer, getDatabase: () => fromCurrent(async () => { const matching = await current?.life.matching(); return matching ? matching.reminderLibrary() : writer.getDatabase(); }) });
 
 /** For pages that cannot open the database themselves (private windows in Firefox): in parts, as today. */
 const READS = ['getDatabase', 'getCommittedLibraryView', 'beginChunkedRead', 'readChunkedSlice', 'closeChunkedRead'], PART = 500000, reads = new Map(), READ_MS = 120000;

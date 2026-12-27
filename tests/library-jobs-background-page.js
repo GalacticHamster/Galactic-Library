@@ -2,10 +2,13 @@
 // Page of tests/library-jobs-background.mjs. The jobs run in the background (scripts/benchmark-phase3b/jobs-worker.js).
 import './personal.js';
 import { equalStoredJson } from './src/lib/data-equality.js';
+import { createStorageClient } from './src/lib/storage.js';
 const sorted = value => (value && typeof value === 'object' ? Array.isArray(value) ? value.map(sorted) : Object.fromEntries(Object.keys(value).sort().map(key => [key, sorted(value[key])])) : value);
 const pages = [], sleep = ms => new Promise(done => setTimeout(done, ms));
 Object.assign(globalThis, {
   sortedLibrary: sorted,
+  /** Clear library, as the Settings page does it. */
+  clearAll: () => createStorageClient(request => chrome.runtime.sendMessage(request)).clearDatabase(),
   async job(name, ...args) { const reply = await chrome.runtime.sendMessage({ type: 'BENCH_JOB', job: name, args }); if (!reply) throw Error('No answer from the background.'); if (reply.error) throw Error(reply.error); return reply.value; },
   /** The real library page, several times, inside this page. */
   async openPages(count) { for (let n = 0; n < count; n++) { const frame = document.createElement('iframe'); frame.src = '/options.html'; document.body.append(frame); pages.push(frame); } for (const frame of pages) for (let n = 0; !frame.contentDocument?.querySelector('#library-load-status')?.hidden || !frame.contentWindow.testDatabase; n++) { if (n > 300) throw Error('A library page did not open.'); await sleep(100); } },

@@ -50,7 +50,9 @@ try{
     claim.ownership='claimed';claim.acquiredAt='2025-07-29T00:00:00.000Z';
     claim.metadata={...claim.metadata,delivery:'Amazon Games library',collectedOn:'2025-07-29'};
     const packet=withPacket?await observationPacket(legacy,'amazon-games',{whole:true}):null;
-    const seed={galacticLibraryDatabase:legacy,galacticLibraryObservations:activeObservationEnvelope(await providerCheckDigest(legacy),packet),galacticLibraryObservationHead:OBSERVATION_REGISTRATION};
+    const seed={galacticLibraryDatabase:legacy,galacticLibraryObservations:activeObservationEnvelope(await providerCheckDigest(legacy),packet),galacticLibraryObservationHead:OBSERVATION_REGISTRATION,
+      // After three failed moves the library stays in the existing storage, whose own code the following checks test.
+      galacticLibraryMigration:{format:1,failures:3},galacticLibraryStorageInfo:null};
     await evaluate(`
       const P=await import('./src/background/private-storage.js');
       await P.createPrivateStorage(indexedDB).set(${JSON.stringify(seed)});
@@ -98,6 +100,15 @@ try{
     return true;
   `);
   assert(emptyCheck);console.log('PASS installed Firefox GL: empty successful/incomplete checks use private receipts, preserve successful baseline/catalog and flatten through backup/restore');
+  // The restore above moved the library again, as it should. The next checks need the existing storage once more.
+  await evaluate(`const S=await import('./src/lib/storage.js'),P=await import('./src/background/private-storage.js'),area=P.createPrivateStorage(indexedDB),kept=async()=>(await area.get({galacticLibraryDatabase:null})).galacticLibraryDatabase;
+    if(!await fetch(chrome.runtime.getURL('src/background/library-service.js')).then(r=>r.ok,()=>false))return true;
+    for(let n=0;n<200&&(await kept()).schemaVersion!==15;n++)await new Promise(done=>setTimeout(done,50));if((await kept()).schemaVersion!==15)throw Error('A restored library did not move');
+    const library=JSON.parse(JSON.stringify(await S.getDatabase()));await area.remove(['galacticLibraryStorageInfo','galacticLibraryObservationHead','galacticLibraryObservations','galacticLibraryProviderChecks']);await area.set({galacticLibraryDatabase:library,galacticLibraryMigration:{format:1,failures:3}});return true;`);
+  // A new background, because the running one remembers the former state.
+  await driver.send('WebDriver:Navigate',{url:'about:blank'});await driver.send('Marionette:SetContext',{value:'chrome'});
+  await driver.send('WebDriver:ExecuteAsyncScript',{script:'const done=arguments[arguments.length-1];const {extension}=WebExtensionPolicy.getByID(arguments[0]);extension.terminateBackground({ignoreDevToolsAttached:true,disableResetIdleForTest:true}).then(()=>done(true),error=>done({error:String(error)}));',args:[installed.id],newSandbox:true});
+  await driver.send('Marionette:SetContext',{value:'content'});await navigate(installed.id,installed.manifest.options_page);
   assert(await evaluate(`
     const S=await import('./src/lib/storage.js'),P=await import('./src/background/private-storage.js'),W=await import('./src/background/storage-writer.js'),C=await import('./src/lib/validation-certificate.js'),Q=await import('./src/lib/query-diagnostics.js');
     // Marionette imports modules into its sandbox while IDB returns page-realm
@@ -160,6 +171,8 @@ try{
     await navigate(fan.id,fan.manifest.options_page);
     assert(await evaluate(`const F=FanaticalLibrary,id=F.resolveGalacticId('',chrome.runtime);if(id!==${JSON.stringify(installed.id)})throw Error('Wrong automatic GL ID');const saved=await chrome.storage.local.get('galacticLibraryExtensionId');if(saved.galacticLibraryExtensionId!==undefined)throw Error('Automatic pairing wrote manual configuration');return (await F.testGalacticLink(message=>chrome.runtime.sendMessage(id,message))).advertised;`));console.log('PASS Firefox pairing: official FAN and GL automatically connect without manual settings');
     await navigate(installed.id,installed.manifest.options_page);
+    // The companions use the storage that a person has after the update.
+    assert(await evaluate(`const moved=await chrome.runtime.sendMessage({type:'GL_LIBRARY_STORAGE',operation:'migrate',args:[]});if(moved&&!moved.ok)throw Error(moved.error.message);const state=moved&&await chrome.runtime.sendMessage({type:'GL_LIBRARY_STORAGE',operation:'state',args:[]});if(moved&&state.value.kind!=='marker')throw Error('The library did not move: '+JSON.stringify(state));return true;`));
     // Cold-upgrade checks replace the disposable database; seed this scenario independently.
     await evaluate(`const S=await import('./src/lib/storage.js');await S.mergeProviderItems('gog',[{providerItemId:'native',title:'Native Firefox software',mediaType:'software',ownership:'owned'}]);return true;`);
     await evaluate(`const S=await import('./src/lib/storage.js');for(const id of ${JSON.stringify([fan.id,hb.id])}){const field=document.querySelector('#companion-extension-id');if(field.maxLength<id.length)throw Error('Pairing input truncates Firefox ID');field.value=id;document.querySelector('#add-companion-extension-id').click();for(let n=0;n<200&&!(await S.getAllowedExternalClientIds()).includes(id);n++)await new Promise(done=>setTimeout(done,20));if(!(await S.getAllowedExternalClientIds()).includes(id))throw Error('Pairing controls failed');}await S.mergeProviderItems('humble',[],{profileLabel:'central-synthetic'});await S.mergeProviderItems('gog',[{providerItemId:'doom',title:'Doom',mediaType:'game',ownership:'owned'}]);await S.mergeProviderItems('fanatical',[{providerItemId:'soft-copy',title:'Native Firefox software',mediaType:'software',ownership:'owned'}]);await S.mergeProviderItems('kindle',[{providerItemId:'collection',title:'Saga Collection',mediaType:'book',ownership:'owned',metadata:{authors:['Author'],run:'2020',language:'en'}}]);await S.saveContentReview('kindle:collection',{entries:[1,2].map(number=>({series:'Saga',run:'2020',unitType:'issue',number:String(number),language:'en',completeness:'full'})),statement:'Synthetic reviewed issues 1-2'});return true;`);

@@ -3,7 +3,7 @@
 // together with personal changes, matching and open library pages; with the background ended and the browser
 // killed during a large import; with a full storage; and in the old storage after a move that failed.
 // Synthetic data and disposable profiles only. Parts run in parallel, each in its own browser.
-//   node tests/library-jobs-background.mjs [--firefox] [--only=together,ended,full,failed]
+//   node tests/library-jobs-background.mjs [--firefox] [--only=together,ended,full,failed,moving]
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -12,12 +12,18 @@ import { benchmarkLibrary } from './helpers/benchmark-library.mjs';
 import { developmentFiles } from '../scripts/package-development.mjs';
 import { validateDatabase } from '../src/lib/models.js';
 
-const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox'), name = firefox ? 'Firefox' : 'Chrome', only = option('only', 'together,ended,full,failed').split(','), started = Date.now(), PAGE = 'library-storage.html', geckoId = 'galactic-library-storage-development@example.invalid'; let failed = 0, ran = 0;
+const option = (name, fallback) => process.argv.find(value => value.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback, firefox = process.argv.includes('--firefox'), name = firefox ? 'Firefox' : 'Chrome', only = option('only', 'together,ended,full,failed,moving').split(','), started = Date.now(), PAGE = 'library-storage.html', geckoId = 'galactic-library-storage-development@example.invalid'; let failed = 0, ran = 0;
 const local = path => readFile(new URL(path, import.meta.url)), files = await developmentFiles({ firefox }), append = (path, code) => files.set(path, Buffer.concat([files.get(path), Buffer.from('\n'), Buffer.from(code)]));
 for (const [label, size, seed] of [['small', 300, 1], ['large', 2000, 2]]) files.set(`test-${label}.json`, Buffer.from(JSON.stringify(validateDatabase(await benchmarkLibrary(size, seed)))));
 files.set('personal.js', await local('./personal-changes-background-page.js')); files.set('jobs.js', await local('./library-jobs-background-page.js'));
 files.set(PAGE, Buffer.from('<!doctype html><meta charset="utf-8"><title>Jobs</title><script type="module" src="jobs.js"></script>'));
 append('src/ui/options.js', "Object.defineProperty(globalThis,'testDatabase',{get:()=>database});\n"); append('src/background/service-worker.js', await local('../scripts/benchmark-phase3b/jobs-worker.js'));
+// Everything the background reads for store pages, companions, reminders and pages that cannot open the database, again and again.
+append('src/background/service-worker.js', `{ let going = null; const client = createStorageClientForTest(request => storageWriter.execute(request.operation, request.args).then(result => ({ ok: true, result }), error => ({ ok: false, error: error.message }))), count = library => Object.keys(library.providerItems).length, seen = {};
+  const reads = { query: async () => count(await storageWriter.getQueryDatabase()), accounts: async () => { await storageWriter.getProviderDatabase('gog'); }, store: async () => { await storageWriter.providerLibrary('gog'); }, purchases: async () => { await storageWriter.purchaseLibrary(); }, reminders: async () => { await reminderSource(storageWriter).getDatabase(); }, pages: async () => count(await storageWriter.execute('getDatabase', [])), view: async () => count((await readViewForTest(client)).database), match: async () => { const request = { type: 'MATCH_ITEMS', apiVersion: 1, items: [{ requestId: 'a', title: 'Synthetic', mediaType: 'game' }] }; if (!await answerFromRecords(request)) await storageWriter.getQueryDatabase(); } };
+  benchJobs.startReading = async () => { going = { stop: false, answers: {}, counts: [], failed: [] }; const state = going; state.work = Promise.all(Object.entries(reads).map(async ([name, read]) => { while (!state.stop) { try { const found = await read(); state.answers[name] = (state.answers[name] ?? 0) + 1; if (found !== undefined && !state.counts.includes(found)) state.counts.push(found); } catch (error) { state.failed.push(name + ': ' + error.message); } await new Promise(done => setTimeout(done, 1)); } })); };
+  benchJobs.stopReading = async () => { const { work, ...state } = going; going.stop = true; await work; const { answers, counts, failed } = going; return { answers, counts, failed }; }; }
+`); files.set('src/background/service-worker.js', Buffer.concat([Buffer.from("import { createStorageClient as createStorageClientForTest, readCommittedLibraryView as readViewForTest } from '../lib/storage.js';\n"), files.get('src/background/service-worker.js')]));
 const report = async (label, work) => { ran++; try { console.log(`PASS ${name}: ${label} ${JSON.stringify(await work() ?? {})}`); } catch (error) { failed++; console.error(`FAIL ${name}: ${label}\n${error.stack.slice(0, 1800)}`); } };
 async function withBrowser(work, change = value => value) { const browser = await extensionBrowser({ files: change(new Map(files)), firefox, geckoId }); try { await work(browser); } finally { await browser.dispose(); } }
 const patched = (path, from, to) => all => { const parts = all.get(path).toString('utf8').split(from); assert.equal(parts.length, 2, path); all.set(path, Buffer.from(parts.join(to))); return all; };
@@ -62,6 +68,14 @@ const parts = {
     await browser.stopBackground(); evaluate = await browser.open(PAGE); const kept = await evaluate(`${work}const before=await patient(about);const saved=JSON.stringify(sortedLibrary((await stored()).library));await area.set({'test-allow':1});await patient(()=>call('migrate'));const same=JSON.stringify(sortedLibrary((await stored()).library))===saved;return {before,same,after:await about()};`);
     assert.deepEqual(kept.before, old); assert.equal(kept.same, true); assert.deepEqual(kept.after, { ...old, place: 'new' }); return old;
   }), FAILED_MOVE),
+  moving: () => withBrowser(browser => report('everything is read while the library moves and while it is cleared', async () => {
+    const evaluate = await browser.open(PAGE), rounds = { moved: 0, cleared: 0 }, answers = {};
+    const during = async (allowed, steps) => { const found = await evaluate(`await job('startReading');try{${steps}}finally{globalThis.read=await job('stopReading');}return read;`); assert.deepEqual([...new Set(found.failed)], []); assert.ok(found.counts.every(value => allowed.includes(value)), `never a part of a library: ${found.counts}`); for (const [key, value] of Object.entries(found.answers)) answers[key] = (answers[key] ?? 0) + value; };
+    for (let n = 0; n < 6; n++) { const size = await evaluate("await place('small');return Object.keys((await stored()).library.providerItems).length;"); await during([size], "await call('migrate');"); rounds.moved++; }
+    // An empty library moves right after the old one is cleared, while the next page already asks for its accounts.
+    for (let n = 0; n < 12; n++) { const size = await evaluate("await place('small');await call('migrate');return Object.keys((await stored()).library.providerItems).length;"); await during([size, 0], "await clearAll();await call('finishLookupKeys');"); assert.equal(await evaluate("return (await call('state')).status;"), 'active'); rounds.cleared++; }
+    assert.equal(Object.keys(answers).length, 8); return { rounds, answers };
+  })),
 };
 const queue = Object.keys(parts).filter(part => only.includes(part)); await Promise.all([0, 1, 2].map(async () => { for (let part; (part = queue.shift());) await parts[part](); }));
 if (!ran) { failed++; console.log('FAIL Nothing was checked.'); } console.log(`${failed ? failed + ' failed' : 'All passed'} in ${Math.round((Date.now() - started) / 1000)} s.`); if (failed) process.exitCode = 1;

@@ -51,14 +51,18 @@ export const {
   getUiPreferences, saveUiPreferences, saveComicCoverageMerge, removeComicCoverageMerge, getShowEnrichmentActions, saveShowEnrichmentActions
 } = client;
 
+/** Parts of one reading belong together. When the library moved or the background restarted in between, everything is read again. */
 async function collectChunkedRead(api, kind, arg = null) {
+  try { return await collectParts(api, kind, arg); } catch (error) { if (!error.partial) throw error; return collectParts(api, kind, arg); }
+}
+async function collectParts(api, kind, arg) {
   const started = await api.beginChunkedRead(kind, arg);
   if (started.inline) return { inline: true, payload: started.payload, summary: started.summary };
   const chunks = [];
   let finished = false;
   try {
     for (let index = 0; index < started.chunkCount; index++) {
-      const slice = await api.readChunkedSlice(started.readToken, index);
+      const slice = await api.readChunkedSlice(started.readToken, index).catch(error => { throw Object.assign(Error(error.message, { cause: error }), { partial: true }); });
       chunks.push(slice.chunk);
       if (slice.done) { finished = true; break; }
     }

@@ -14,7 +14,7 @@ const UUID = '5f0c1a52-9d1b-4f6e-8a3c-2b7d4e6f8a90';
 export async function extensionBrowser({ files, firefox = false, geckoId, preferences = {}, companions = [], timeoutMs = 600000 }) {
   if (recording && !firefox) files = traced(files);
   const root = await mkdtemp(join(tmpdir(), 'gl-extension-')), profile = join(root, 'profile'), unpacked = join(root, 'extension'), archive = join(root, 'extension.xpi');
-  await mkdir(profile); let child, driver, exited, id, session, lastTarget;
+  await mkdir(profile); let child, driver, exited, id, session, lastTarget, installed = 0;
   if (firefox) await writeFile(archive, runtimeZip(files)); else for (const [name, bytes] of files) { const path = join(unpacked, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); }
   // Other synthetic extensions in the same profile: [{ files, geckoId, origins }]. `origins` are the pages they may read in Firefox.
   for (const [index, companion] of companions.entries()) { companion.path = join(root, `companion-${index}${firefox ? '.xpi' : ''}`); if (firefox) await writeFile(companion.path, runtimeZip(companion.files)); else for (const [name, bytes] of companion.files) { const path = join(companion.path, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); } }
@@ -39,7 +39,7 @@ export async function extensionBrowser({ files, firefox = false, geckoId, prefer
     } else {
       child = spawn(process.env.CHROME_PATH ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', ['--headless=new', '--no-first-run', '--no-default-browser-check', '--disable-background-networking', `--user-data-dir=${profile}`, '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] });
       exited = new Promise(done => child.once('exit', done)); driver = chromePipe(child, { timeoutMs });
-      ({ id } = await driver.send('Extensions.loadUnpacked', { path: unpacked })); lastTarget = null; for (const companion of companions) companion.id = (await driver.send('Extensions.loadUnpacked', { path: companion.path })).id;
+      ({ id } = await driver.send('Extensions.loadUnpacked', { path: unpacked })); installed = Date.now(); lastTarget = null; for (const companion of companions) companion.id = (await driver.send('Extensions.loadUnpacked', { path: companion.path })).id;
     }
   }
   /** Open a page of the extension or of `companion`, or a web address, and return a function that runs code in it. */
@@ -60,7 +60,8 @@ export async function extensionBrowser({ files, firefox = false, geckoId, prefer
   /** End the background the way the browser does when it is idle or short of memory. */
   async function stopBackground() {
     if (firefox) return privileged('const {extension}=WebExtensionPolicy.getByID(args[0]);await extension.terminateBackground({ignoreDevToolsAttached:true,disableResetIdleForTest:true});return true;', [geckoId]);
-    await driver.send('ServiceWorker.enable', {}, session); await driver.send('ServiceWorker.stopAllWorkers', {}, session);
+    // Chrome never starts a background again that was stopped within about 0.1 s of its installation (measured, with every version).
+    await pause(Math.max(0, installed + 1500 - Date.now())); await driver.send('ServiceWorker.enable', {}, session); await driver.send('ServiceWorker.stopAllWorkers', {}, session);
   }
   async function limitStorage(bytes) { if (firefox) return; await driver.send('Storage.overrideQuotaForOrigin', { origin: `chrome-extension://${id}`, ...(bytes ? { quotaSize: bytes } : {}) }, session); }
   async function stop({ kill = false } = {}) {
