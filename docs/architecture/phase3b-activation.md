@@ -1,6 +1,6 @@
 # Phase 3B, milestone 6: activation
 
-**Status: provisionally accepted. The corrections after the independent review wait for review. Not released.** The production code uses the new storage. Finished packages of 1.4.0 exist for disposable validation profiles only. Current candidate: 1.4.0-rc5, see [section 10](#10-corrections-after-the-independent-review). Sections 5 and 6 describe the candidate before it, rc4. The previous step is the [milestone 5 record](phase3b-scans-and-jobs.md), open points are in the [acceptance register](phase3b-acceptance-register.md).
+**Status: accepted, with the corrections after the independent review. Not released.** The production code uses the new storage. The accepted candidate is 1.4.0-rc5. The trial with the real library is carried out by its owner, see [section 10](#10-corrections-after-the-independent-review). Sections 5 and 6 describe the candidate before it, rc4. The previous step is the [milestone 5 record](phase3b-scans-and-jobs.md), open points are in the [acceptance register](phase3b-acceptance-register.md).
 
 ## 1. Summary
 
@@ -65,7 +65,9 @@ If power is lost before step 3, the former library is current, as before. After 
 - The operating system writes changed files within two minutes. This matters only in versions that are not proven.
 - In such a version, a power failure within these two minutes can lose the last deciding write. The former library is then current again, complete, and the newer one is still there and offered in Settings. The note of an account removal can be lost in the same way: the kept copies of that moment could then still contain the account.
 
-**Alternatives without these assumptions.** Both change the design and were not begun:
+**The two minutes are a mitigation, not a guarantee of durability.** The mechanism is accepted for 1.4.0 with these limits.
+
+**Alternatives without these assumptions.** Both change the design and were not begun. The first is recorded as [future work](../development/maintenance-backlog.md#future-work-a-durable-journal-for-the-library-lifecycle):
 
 | Alternative | Effect | Cost |
 |---|---|---|
@@ -257,7 +259,7 @@ These points are R17 in the register. The checks can now record what the backgro
 
 - **Synthetic libraries**, one computer, headless browsers. Real libraries follow in the trial by the owner (R6).
 - **Live store pages were not used.** Provider and network time is not part of any number.
-- **The complete release test run** and the acceptance with a real library are milestone 7.
+- **The acceptance with a real library** is milestone 7.
 
 ## 10. Corrections after the independent review
 
@@ -338,6 +340,6 @@ About 35 minutes, 5 more than planned: the defect found with F2 and the new Chro
 | rc5: update, 1.3.0, 1.2.0 and update again, with Humble Library, both browsers | Passed |
 | rc5: power failure, Chrome 158 | Passed |
 
-**Earlier evidence that still applies:** updates from every released version, companions, private window, limits, scans, imports, reading and matching, and the measurements of everyday use, scans and pages. The code of these areas is unchanged, except that the packages are 27 KB larger. These were not repeated with rc5 and belong to the release checks of milestone 7.
+**Earlier evidence that still applies:** updates from every released version, companions, private window, limits, scans, imports, reading and matching, and the measurements of everyday use, scans and pages. The code of these areas is unchanged, except that the packages are 27 KB larger. These were not repeated with rc5. The final verification [reuses them](phase3a/roadmap.md#milestone-7-release).
 
 **Replaced:** everything recorded for rc4 about the memory of the move, repeated attempts, cleaning after an account removal, Clear, and the preparation for 1.2.0.

@@ -85,14 +85,19 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 - The comparison with 1.2.0 and 1.3.0 shows no slower operation.
 - Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged.
 
-**Status: implemented, waiting for review.** Results and the requested performance exceptions are in the [milestone 6 record](../phase3b-activation.md).
+**Status: accepted.** Results, the corrections after the independent review and the approved performance exceptions are in the [milestone 6 record](../phase3b-activation.md).
 
 ## Milestone 7: release
 
-Every entry of the [acceptance register](../phase3b-acceptance-register.md) is closed with evidence. Coordinated candidate, complete release checks, manual acceptance with the real library by its owner, finalization. No new functions.
+Every entry of the [acceptance register](../phase3b-acceptance-register.md) is closed with evidence. No new functions.
+
+1. **Trial with the real library by its owner,** with the accepted candidate 1.4.0-rc5. It provides the measurements for R6 and the observations for R17.
+2. **Final verification.** Accepted evidence is reused. Performance measurements, updates from historical versions and the complete browser tests are **not** repeated as a matter of course. Only what changed after 1.4.0-rc5 is tested, together with remaining risks that the trial shows, the integrity of the packages, and `npm run test:power` if a new Chrome version has appeared.
+3. **Finalization** after the approval of the owner.
 
 ## After the release
 
+- Investigate a [durable journal for the library lifecycle](../../development/maintenance-backlog.md#future-work-a-durable-journal-for-the-library-lifecycle), so that a deletion no longer relies on how Chrome saves extension storage.
 - Remove the single-value storage, the overlay and certificates after at least one feature release, and only with evidence that migration and recovery are reliable (D6).
 - Backup in a new archive format, if approved, as its own milestone.
 - [PS-1](../../development/maintenance-backlog.md) stays a separate maintenance item of all three extensions.

@@ -8,7 +8,7 @@ Part of the [Phase 3A design package](README.md). Criteria per milestone are in 
 |---|---|---|
 | **Development** | after each change | Contract tests on the in-memory backend, tests of the changed operation, comparison of both backends with a small library. Target: under one minute |
 | **Milestone** | before each review | Contract tests in both browsers, all tests of the affected area, interruptions, performance at 1,000 and 10,000 titles. Independent parts run in parallel |
-| **Release** | once per candidate | Everything below. Only repeated when a correction could affect the result |
+| **Release** | once per release | Everything below. Accepted evidence of earlier milestones and candidates counts. A part is repeated only when a later change could affect its result |
 
 A narrow correction to a candidate repeats the tests of the affected area and the smoke test of the packages, not the complete release level. The reason is noted in the acceptance record.
 

@@ -68,3 +68,19 @@ Accepted defects that do not block a release. Each entry stays open until its co
 - The first builds of the new storage failed in about 1 of 15 restores in Chrome. They renewed the connection only after the restored library had been secured on the disk, about 0.3 s later than 1.3.1. **Corrected in Phase 3B milestone 6:** the renewal now comes first again, and 100 restores passed. The rare case itself remains, as in the released versions.
 
 **Proposed correction.** When the setup of a renewal was not accepted and the companion still holds exactly the relationship that it should replace, for the same two accounts, the next discovery should start the renewal again with current data instead of comparing the two identities.
+
+## Future work: a durable journal for the library lifecycle
+
+**Status:** recorded with the acceptance of 1.4.0-rc5. Not begun. An architectural improvement, not a defect, and not part of 1.4.0.
+
+**Reason.** Moving, restoring, clearing and preparing for an older version each end with a deciding write in extension storage. Chrome confirms that write before it is on the disk. Galactic Library makes sure of it in a way that depends on how Chrome's storage (LevelDB) works inside, proven for named versions only. In other versions it waits two minutes before it deletes a replaced database. **That wait is a mitigation, not a guarantee of durability.** See [what this relies on](../architecture/phase3b-activation.md#what-this-relies-on).
+
+**To investigate.** A journal in IndexedDB whose entries are strictly durable by the standard. Each deciding step is noted there first, and each start completes or reverses a step that extension storage does not show.
+
+**Conditions**
+
+- No dependence on the internal behavior of a browser, no list of proven versions and no waiting.
+- One authoritative library at every moment. The journal must not become a second answer to the question which library is current.
+- Versions 1.2.0, 1.3.0 and 1.3.1 still recognize a moved library, and the way back to them still works, including after an interruption.
+- Removed titles and accounts cannot return.
+- All interruption and power failure tests of the lifecycle are repeated, because every deciding step changes.
