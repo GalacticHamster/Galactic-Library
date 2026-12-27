@@ -51,8 +51,9 @@ try {
   }
   await buy('Bought with 1.3.0'); const first = await arrived('released version');
   const restores = Number(option('restores', '0')); if (restores) {
-    await install('gl', 'next', 'options.html'); await until('library', `return document.querySelector('#library-load-status').hidden`, 60); let missing = 0;
+    await install('gl', 'next', 'options.html'); await until('library', `return document.querySelector('#library-load-status').hidden`, 60); let missing = 0, done = 0;
     for (let n = 0; n < restores; n++) {
+      done++;
       await open('gl', 'options.html'); const text = await evaluate(`${HELP}return await backup();`); await buy(`Round ${n}, after the backup`); await arrived(`round ${n}, before`); await open('gl', 'options.html');
       await evaluate(`${HELP}const text=${JSON.stringify(text)},{restoreToken}=await S.beginBackupRestore({totalBytes:new TextEncoder().encode(text).length});for(let at=0,i=0;at<text.length;at+=1e6,i++)await S.appendBackupRestoreChunk(restoreToken,i,text.slice(at,at+1e6));await S.commitBackupRestore(restoreToken,{confirmed:true,expectedDigest:(await S.getLibraryRevisionDigest()).digest});return true;`); await buy(`Round ${n}, after the restore`);
       try { await arrived(`round ${n}, after`, 30); } catch (error) {
@@ -62,7 +63,7 @@ try {
         const since = Date.now(); console.log(await arrived(`round ${n}, later`, 150).then(() => `recovered after another ${Math.round((Date.now() - since) / 1000)} s`, () => 'did not recover in 150 s')); break;
       }
     }
-    console.log(`${missing} of ${restores} restores lost the connection.`); throw Object.assign(Error('repeated'), { finished: true });
+    console.log(`${missing} of ${done} restores lost the connection.`); if (missing) process.exitCode = 1; throw Object.assign(Error('repeated'), { finished: true });
   }
   await buy('Bought before the move'); await install('gl', 'next', 'options.html'); await until('move', `${HELP}return (await call('state')).status==='active';`, 60); let state = await arrived('waiting purchase after the move'); assert.deepEqual(state, first, 'the same connection and account');
   await buy('Bought with the new storage'); await arrived('new storage');

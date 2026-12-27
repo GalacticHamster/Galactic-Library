@@ -34,12 +34,14 @@ files.set('bench-library.json', Buffer.from(JSON.stringify(createBackup(complete
 files.set(PAGE, Buffer.from('<!doctype html><meta charset="utf-8"><title>Benchmark</title><script type="module" src="bench.js"></script>'));
 if (next) {
   // Counts records in the background, only while a counted change runs and never during a measurement.
-  const source = await readFile(new URL('../tests/indexeddb-adapter-page.js', import.meta.url), 'utf8'), from = source.indexOf('export async function countAccess'), counter = source.slice(from, source.indexOf('\n}\n', from) + 3).replace('export ', ''), path = 'src/background/library-service.js';
+  const source = (await readFile(new URL('../tests/indexeddb-adapter-page.js', import.meta.url), 'utf8')).replaceAll('\r\n', '\n'), from = source.indexOf('export async function countAccess'), counter = source.slice(from, source.indexOf('\n}\n', from) + 3).replace('export ', ''), path = 'src/background/library-service.js';
   files.set(path, Buffer.concat([files.get(path), Buffer.from(`\n${counter}let endCount = null, counted = null;\nchrome.runtime.onMessage.addListener((request, sender, respond) => { if (request?.type !== 'BENCH_COUNT') return undefined; if (request.on) { counted = countAccess(() => new Promise(done => { endCount = done; })); respond(true); return undefined; } endCount(); counted.then(respond); return true; });\n`)]));
 }
 const browser = await extensionBrowser({ files, firefox, geckoId: 'galactic-library@galactichamster.com' }), report = { browser: await browser.version(), subject, size, count };
 try {
-  const evaluate = await browser.open(PAGE); report.afterMove = await evaluate(`return await prepare(${next});`); if (next) report.afterRestore = await evaluate('return await restoreAgain();');
+  const evaluate = await browser.open(PAGE);
+  // The library page that opens after the installation shares the thread of this page and would draw every change as well. It opens a moment later.
+  await pause(2000); await evaluate('const own = await chrome.tabs.getCurrent(); for (const tab of await chrome.tabs.query({})) if (tab.id !== own.id) await chrome.tabs.remove(tab.id).catch(() => {}); return true;'); report.afterMove = await evaluate(`return await prepare(${next});`); if (next) report.afterRestore = await evaluate('return await restoreAgain();');
   report.broad = await evaluate(`return await broad(${Math.min(count, 10)},${next});`);
   // 1.3.0 answers a separation without its reference, so it is measured with the operations that can be repeated.
   report.operations = {}; for (const name of (await evaluate('return names();')).filter(entry => next || !/Separation|separateEdition/u.test(entry))) { const all = await evaluate(`return await measure(${JSON.stringify(name)},${count});`); report.operations[name] = await evaluate(`return summary(${JSON.stringify(all.length ? all : [0])});`); const slow = all.map((ms, index) => [index, ms]).filter(([, ms]) => ms > 100); if (slow.length) (report.slowerThan100ms ??= {})[name] = slow; }
