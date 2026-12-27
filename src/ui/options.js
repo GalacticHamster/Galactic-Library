@@ -4,7 +4,7 @@ import {openProviderPage} from './provider-launch.js';
 import {builtinCompanions,companionBrowser} from '../lib/companion-identities.js';
 import {createConfirmation} from './confirmation.js';
 import {providerLabel,formatDate,countLabel} from './formatters.js';
-import {bindBackupRestore,BACKUP_SCOPE_HELP,RESTORE_LOCAL_HELP,CLEAR_LIBRARY_HELP,CLEAR_LIBRARY_WARNING} from './backup-restore.js';
+import {bindBackupRestore,BACKUP_SCOPE_HELP,RESTORE_LOCAL_HELP,CLEAR_LIBRARY_HELP,CLEAR_LIBRARY_UNFINISHED,CLEAR_LIBRARY_WARNING} from './backup-restore.js';
 import {applyMutationDelta,followLibrary,LIBRARY_CHANGED_MESSAGE} from './library-pages.js';
 import {createLibraryLoader} from './library-loading.js';
 import {createBackupExporter,handoffDownload} from './backup-export.js';
@@ -1003,7 +1003,7 @@ const clearOperation=createOperation({id:'library-clear',name:'Clearing local li
 document.querySelector('#clear').addEventListener('click', async () => {
   if(clearOperation.busy||backupRestore.busy||backupExporter.busy||downgradePreparation.busy||libraryStorage.busy)return;
   if (!confirm(CLEAR_LIBRARY_WARNING)) return;
-  clearOperation.run(async context=>{try{await clearDatabase();}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}downgradePreparation.refreshState();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}}, {success:'Local library cleared.'}).catch(()=>{});
+  clearOperation.run(async context=>{let remaining=0;try{remaining=(await clearDatabase())?.remaining??0;}catch(error){/* The library may be gone even though cleanup failed: show what is stored now. */await libraryLoader.reload().catch(()=>{});throw error;}downgradePreparation.refreshState();await context.phase('Reloading cleared Library...');try{await libraryLoader.reload();}catch(error){throw Error('Library cleared, but its view could not reload: '+error.message);}return remaining;}, {success:remaining=>remaining?CLEAR_LIBRARY_UNFINISHED:'Local library cleared.'}).catch(()=>{});
 });
 const libraryStorage=bindLibraryStorage({damagedRecords:()=>damagedRecords,panel:document.querySelector('#library-storage'),notice:document.querySelector('#library-storage-notice'),reload:()=>libraryLoader.reload(),
   restore:()=>document.querySelector('#import').click(),clear:()=>document.querySelector('#clear').click(),openSettings:()=>{if(workspace.select('settings'))document.querySelector('#library-storage').scrollIntoView({block:'center'});},

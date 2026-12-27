@@ -60,11 +60,14 @@ export async function openExisting(factory, name) {
 /**
  * Run requests in one transaction. Success is reported only after `complete`. `durability`: everything of the library is on
  * the disk then. Only data that can be calculated again is saved 'relaxed': a power failure may take back its last steps.
+ * `signal`: gives the transaction up, also one that the browser does not answer.
  */
-export async function transact(database, stores, mode, work, durability = 'strict') {
+export async function transact(database, stores, mode, work, durability = 'strict', signal = null) {
+  signal?.throwIfAborted();
   const transaction = mode === 'readwrite' ? database.transaction(stores, mode, { durability }) : database.transaction(stores, mode);
   const finished = new Promise((resolve, reject) => { transaction.oncomplete = () => resolve(); transaction.onabort = () => reject(transaction.error); });
   finished.catch(() => {});
+  const giveUp = () => { try { transaction.abort(); } catch { /* already finished */ } }; signal?.addEventListener('abort', giveUp, { once: true }); void finished.catch(() => {}).then(() => signal?.removeEventListener('abort', giveUp));
   let value;
   try { value = await work(transaction); }
   catch (error) {
@@ -109,20 +112,36 @@ export async function listLibraryGenerations(factory) {
   return (await factory.databases()).map(entry => entry.name).filter(name => name?.startsWith(PREFIX) && GENERATION.test(name.slice(PREFIX.length))).map(name => name.slice(PREFIX.length));
 }
 
+// --- The note of a Clear ------------------------------------------------------------------
+//
+// Extension storage in Chrome can lose its last steps with the power, and with them the fact that everything was
+// cleared. A database keeps what it has confirmed. Its name is no generation, so it is never taken for a library.
+const CLEARED = PREFIX + 'cleared';
+const openNote = factory => new Promise((resolve, reject) => { const request = factory.open(CLEARED, 1); request.onupgradeneeded = () => request.result.createObjectStore('notes'); request.onsuccess = () => { request.result.onversionchange = () => request.result.close(); resolve(request.result); }; request.onerror = () => reject(storageError(request.error)); request.onblocked = () => reject(new StorageInterfaceError('storage-aborted', 'The note is in use.', { retryable: true })); });
+export async function writeClearNote(factory, note) { const database = await openNote(factory); try { await transact(database, ['notes'], 'readwrite', async tx => { tx.objectStore('notes').put(note, 'clear'); }); } finally { database.close(); } }
+/** The note, or null. A browser that does not list its databases has none. */
+export async function readClearNote(factory) {
+  if (typeof factory.databases !== 'function' || !(await factory.databases()).some(({ name }) => name === CLEARED)) return null;
+  const database = await openNote(factory); try { return await transact(database, ['notes'], 'readonly', tx => answer(tx.objectStore('notes').get('clear'))) ?? null; } finally { database.close(); }
+}
+export const deleteClearNote = factory => new Promise((resolve, reject) => { const request = factory.deleteDatabase(CLEARED); request.onsuccess = () => resolve(); request.onerror = () => reject(storageError(request.error)); request.onblocked = () => reject(new StorageInterfaceError('storage-aborted', 'The note is in use.', { retryable: true })); });
+
 // --- Writing a complete library ---------------------------------------------------------
 //
 // Measured (docs/architecture/phase3b-migration.md): the time depends on the number of records and
 // index entries, not on their size, and strict durability costs nothing noticeable in groups of
 // this size. Every group is therefore strict, and nothing relies on a later write to save an earlier one.
 const LOAD_BATCH = 2500, LOAD_KEY = 'load';
+/** A generation that is being written is let go when the work on it is given up. */
+const openFor = async (factory, generation, create, signal) => { signal?.throwIfAborted(); const database = await openDatabase(factory, libraryDatabaseName(generation), create); if (signal?.aborted) { database.close(); signal.throwIfAborted(); } signal?.addEventListener('abort', () => database.close(), { once: true }); return database; };
 
 /**
  * Copy a validated format 14 library into an inactive generation. Each group is saved together
  * with its position. With the same `source` an interrupted copy continues there. The database
  * cannot be opened as a library before `sealLibraryGeneration`.
  */
-export async function loadLibraryGeneration(factory, generation, library, { source = null, scanRuns = {}, onProgress = () => {}, batchSize = LOAD_BATCH } = {}) {
-  const database = await openDatabase(factory, libraryDatabaseName(generation), true);
+export async function loadLibraryGeneration(factory, generation, library, { source = null, scanRuns = {}, onProgress = () => {}, batchSize = LOAD_BATCH, signal = null } = {}) {
+  const database = await openFor(factory, generation, true, signal);
   try {
     const { known, count } = await transact(database, ['meta'], 'readonly', async tx => ({ known: await answer(tx.objectStore('meta').get(LOAD_KEY)), count: await answer(tx.objectStore('meta').count()) }));
     if (count && (!known || source === null || known.source !== source)) fail('storage-conflict', 'This library generation already exists.');
@@ -133,7 +152,7 @@ export async function loadLibraryGeneration(factory, generation, library, { sour
       await transact(database, [...new Set(['meta', ...rows.map(([store]) => store)])], 'readwrite', async tx => {
         for (const [store, row] of rows) tx.objectStore(store).add(row);
         tx.objectStore('meta').put({ key: LOAD_KEY, source, written: position, totals, complete });
-      });
+      }, 'strict', signal);
       await onProgress(position);
     };
     for (const [store, row] of splitLibrary(library)) {
@@ -148,14 +167,14 @@ export async function loadLibraryGeneration(factory, generation, library, { sour
 }
 
 /** Read an inactive generation back and compare every record with the source library. */
-export async function verifyLibraryGeneration(factory, generation, library, { onProgress = () => {} } = {}) {
-  const Range = globalThis.IDBKeyRange, database = await openDatabase(factory, libraryDatabaseName(generation), false), expected = splitLibrary(library); let next = expected.next(), checked = 0;
+export async function verifyLibraryGeneration(factory, generation, library, { onProgress = () => {}, signal = null } = {}) {
+  const Range = globalThis.IDBKeyRange, database = await openFor(factory, generation, false, signal), expected = splitLibrary(library); let next = expected.next(), checked = 0;
   const differs = store => fail('storage-corrupt', `The copied library does not match the original (${store}).`);
   try {
     const load = await transact(database, ['meta'], 'readonly', tx => answer(tx.objectStore('meta').get(LOAD_KEY)));
     if (!load?.complete) differs('unfinished copy');
     for (const store of LIBRARY_STORES) {
-      const key = primary(store), group = after => transact(database, [store], 'readonly', tx => answer(tx.objectStore(store).getAll(after === null ? null : Range.lowerBound(after, true), LOAD_BATCH)));
+      const key = primary(store), group = after => transact(database, [store], 'readonly', tx => answer(tx.objectStore(store).getAll(after === null ? null : Range.lowerBound(after, true), LOAD_BATCH)), 'strict', signal);
       for (let pending = group(null); pending;) {
         const rows = await pending; pending = rows.length < LOAD_BATCH ? null : group(key(rows.at(-1))); pending?.catch(() => {});
         for (const row of rows) {
@@ -184,15 +203,15 @@ export async function setAsideInGeneration(factory, generation, rows, setAsideAt
 }
 
 /** The last step: from now on the generation can be opened as a library. */
-export async function sealLibraryGeneration(factory, generation) {
-  const database = await openDatabase(factory, libraryDatabaseName(generation), false);
+export async function sealLibraryGeneration(factory, generation, { signal = null } = {}) {
+  const database = await openFor(factory, generation, false, signal);
   try {
     await transact(database, ['meta'], 'readwrite', async tx => {
       const meta = tx.objectStore('meta'), load = await answer(meta.get(LOAD_KEY));
       if (!load?.complete) { if ((await answer(meta.get(STATE_KEY)))?.ready) return; fail('storage-not-found', 'The library database is incomplete.'); }
       meta.delete(LOAD_KEY);
       meta.put({ key: STATE_KEY, ready: true, generation, schemaVersion: DATABASE_SCHEMA_VERSION, revision: 1, sequence: 1, totals: load.totals });
-    });
+    }, 'strict', signal);
   } finally { database.close(); }
 }
 

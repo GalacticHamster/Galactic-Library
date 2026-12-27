@@ -69,8 +69,10 @@ const REPLACEMENTS = {
     restoring = null; const { items } = await life.restore(token, { confirmed, expected: expectedSourceDigest ?? null }); followUp(); return { restored: true, recovered: true, itemCount: items };
   },
   async getDowngradeState(life, original) {
-    const existing = await original(); if (existing.prepared) return { ...existing, version: '1.2.0', paused: true };
-    const { status, version, preparedAt } = await life.state(); return status === 'prepared' || status === 'prepared-unfinished' ? { prepared: true, version, preparedAt, paused: false, complete: status === 'prepared', notIncluded: [] } : { prepared: false };
+    const existing = await original(); const { status, version, preparedAt } = await life.state();
+    // The conversion for 1.2.0 can be finished while the database is still to be deleted. Both have to be done.
+    if (existing.prepared) return { ...existing, version: '1.2.0', paused: true, complete: status !== 'prepared-legacy-unfinished' };
+    return status === 'prepared' || status === 'prepared-unfinished' ? { prepared: true, version, preparedAt, paused: false, complete: status === 'prepared', notIncluded: [] } : { prepared: false };
   },
   async checkDowngradeBackup(life, original, [token, version = '1.3.1']) {
     if (received(token)) return life.checkForOlderVersion(token, { version }); if (version === '1.2.0') return original();
@@ -186,7 +188,7 @@ export function registerLibraryService({ writer, area, ready, onPurchaseSyncInva
   if (typeof globalThis.indexedDB?.open !== 'function') return null;
   const { runtime } = chrome, isStoragePage = url => { try { return url.startsWith(runtime.getURL('')) && STORAGE_PAGES.includes(new URL(url).pathname); } catch { return false; } }, announce = ({ revision, changed }, providers) => { if (providers?.has('humble') || providers?.has('fanatical')) Promise.resolve().then(onPurchases).catch(() => {}); runtime.sendMessage({ type: LIBRARY_CHANGED_MESSAGE, revision, changed: changed.length > MAX_NAMED_CHANGES ? null : changed }).catch(() => { /* no page is open */ }); };
   let told = 0; const progress = value => { const time = Date.now(); if (value && value.done !== null && value.done !== value.total && time - told < PROGRESS_MS) return; told = time; Promise.resolve().then(() => runtime.sendMessage({ type: LIBRARY_STORAGE_CHANGED_MESSAGE, progress: value })).catch(() => { /* no page is open */ }); };
-  const life = createLibraryLifecycle({ area, writer, onProgress: progress, onPurchaseSyncInvalidated, onChanged: announce, onWork: keys => { runtime.sendMessage({ type: 'GL_PRIVATE_STORAGE_CHANGED', keys }).catch(() => {}); }, importSessionArea: chrome.storage.session, appVersion: () => runtime.getManifest().version, keepAlive: () => { void runtime.getPlatformInfo(); } });
+  const life = createLibraryLifecycle({ area, writer, onProgress: progress, onPurchaseSyncInvalidated, onChanged: announce, onWork: keys => { runtime.sendMessage({ type: 'GL_PRIVATE_STORAGE_CHANGED', keys }).catch(() => {}); }, importSessionArea: chrome.storage.session, appVersion: () => runtime.getManifest().version, keepAlive: () => { void runtime.getPlatformInfo(); }, inTurn: work => { const turn = queue.catch(() => {}).then(work); queue = turn.catch(() => {}); return turn; } });
   // The browser reports an update shortly after the start. Both lead to the same steps, one after the other.
   let queue = Promise.resolve(ready).then(() => life.start());
   const move = () => { queue = queue.catch(() => {}).then(() => life.migrate({ automatic: true })).catch(() => { /* kept in the state and shown there */ }).then(() => { progress(null); });

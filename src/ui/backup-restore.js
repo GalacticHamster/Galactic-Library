@@ -11,6 +11,7 @@ const RECOVERY_HELP={
 };
 const RECOVERY_DONE={'newer-format':'Library replaced from the backup. The library saved by the newer version was removed from this browser.','database-unreadable':'Library replaced from the backup. The library that could not be read was removed from this browser.','downgrade-prepared':'Library restored from the backup. It is no longer prepared for an older version.'};
 export const CLEAR_LIBRARY_HELP='Clear saved libraries, account labels, reviews, API keys, companion links and local update settings in this browser. Appearance and automatic-sharing preferences stay unchanged. Turn automatic sharing off first if you do not want installed companions to restore their saved purchases. Purchases at your stores are unaffected. A library backup does not include API keys, companion links or browser-only settings.';
+export const CLEAR_LIBRARY_UNFINISHED='Your library was cleared. Part of its data is not deleted yet, because another Galactic Library page still uses it. Close the other pages. The rest is deleted when Galactic Library starts again.';
 export const CLEAR_LIBRARY_WARNING='Clear Galactic Library in this browser? '+CLEAR_LIBRARY_HELP+' Export a library backup first if you need to recover your library records.';
 
 const MAX_BACKUP_BYTES = 200 * 1024 * 1024;

@@ -39,7 +39,7 @@ export function bindLibraryStorage({ panel, notice, reload, restore, clear, save
     restore: ['Restore backup', restore], clear: ['Clear local library', clear],
     'restore-previous': ['Use the earlier copy', async () => (await ask('Use the earlier copy?', `Every change made after it is lost. ${REPLACED}`, 'Use the earlier copy') ? (await call('restorePrevious', YES), 'The earlier copy is your library again.') : null)],
     repair: ['Check and repair', async () => { const found = await call('previewRepair'); return await ask('Repair your library?', `${found.items.toLocaleString()} titles can be read. ${found.damaged.length.toLocaleString()} damaged records are set aside, not deleted.`, 'Repair library') ? (await call('repair', { ...YES, expected: found.expected }), 'Your library was repaired.') : null; }],
-    'finish-preparation': ['Finish', async () => { if (await call('finishPreparation')) return 'Finished. You can install the older version now.'; throw Error('Another Galactic Library page is still open. Close it, then choose Finish again.'); }],
+    'finish-preparation': ['Finish', async () => { if (await call('finishPreparation')) return 'Finished. You can install the older version now.'; if ((await call('state')).waitUntil) throw Error('Your browser is still saving. This finishes by itself after about two minutes. Do not install the older version yet.'); throw Error('Another Galactic Library page is still open. Close it, then choose Finish again.'); }],
     'cancel-preparation': ['Keep using this version', async () => { await call('cancelPreparation'); await call('migrate'); return 'Your complete library is used by this version again.'; }],
   };
   const keptActions = {
@@ -64,7 +64,7 @@ export function bindLibraryStorage({ panel, notice, reload, restore, clear, save
     const now = describeState(state); panel.dataset.status = state.status; title.textContent = now.title; text.textContent = now.text; more.textContent = [describeIndexing(state), describeProtection(state)].filter(Boolean).join(' '); more.hidden = !more.textContent;
     controls.replaceChildren(...(state.busy ? [] : now.actions.filter(name => actions[name]).map(name => { const control = button(actions[name][0], actions[name][1]); control.dataset.storageAction = name; return control; })));
     const entries = describeKept(state); kept.hidden = !entries.length;
-    kept.querySelector('div').replaceChildren(...entries.map(entry => { const card = element('article', '', { className: 'tool-card' }), row = element('p', '', { className: 'actions' }); row.append(...keptActions[entry.kind].map(([label, work]) => button(label, work, entry))); card.append(element('h4', entry.title), element('p', entry.text), row); return card; }));
+    kept.querySelector('div').replaceChildren(...entries.map(entry => { const card = element('article', '', { className: 'tool-card' }), row = element('p', '', { className: 'actions' }); row.append(...keptActions[entry.kind].filter(([label]) => !entry.withheld || label === 'Delete now').map(([label, work]) => button(label, work, entry))); card.append(element('h4', entry.title), element('p', entry.text), row); return card; }));
   }
   /** Reads the state again. While something is running or being compared, it is read again a little later. */
   function refresh() {
