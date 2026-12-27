@@ -61,6 +61,8 @@ Moving starts by itself after the update, when no scan, import or metadata job i
 | The old library does not pass the existing check | It is not moved and stays where it is, with the existing recovery. The current code reads the library as a whole, so a library with a single damaged record is not usable there either |
 | Verification fails | No activation. The old library keeps working. A retry is offered |
 | Repeated failure | No automatic attempt after three failures. Manual retry stays available |
+| The browser, the background or its memory ends during the move | Counted at the next start, because each attempt is noted before it begins. After three without progress, or six in all, no automatic attempt follows |
+| The browser stops answering | The attempt ends after five minutes without any progress, never because of its whole duration |
 
 "Keeps working in full" includes editing at the old speed. For this reason the previous storage code stays for at least one feature release (D6).
 
@@ -75,7 +77,7 @@ It is kept so that a defect found after activation can be examined and corrected
 - **Space:** one compressed copy instead of a second full library. See [Performance](performance.md#5-migration-and-space).
 - **Independence:** it is stored in the old location and not in the new database, so damage to one does not affect the other.
 - **Control:** Settings shows its date and size with **Export** and **Delete now**.
-- **Privacy:** it is deleted immediately by Clear library, by removing an account, after a confirmed restore and by preparing for an older version. Otherwise it would keep what the person removed. 1.3.0 does not know this copy, so its Clear library could not remove it.
+- **Privacy:** it is deleted by Clear library, after a confirmed restore and by preparing for an older version. Removing an account takes that account out of it, and deletes it when that fails. Until then it cannot be used. Otherwise it would keep what the person removed. 1.3.0 does not know this copy, so its Clear library could not remove it.
 - **Never an authority:** it has its own key, its own type and compressed content. No code opens it as a library. Only an explicit, confirmed restore reads it, and the result is a new generation like any other restore.
 - **Too little space:** the copy is written and verified before activation. If only the copy does not fit, migration waits, the old library keeps working, and the page says how much space is missing. Moving without a copy is possible only after the person saved and verified a complete backup and confirmed it. If space runs out later, the copy is the first thing the page offers to delete; it is never deleted silently.
 - **End of the 30 days:** counted from the day of the copy and checked at start. A computer clock that moved backwards only delays the removal.
@@ -85,14 +87,16 @@ Keeping it until the next feature release instead has no known end date. Keeping
 
 ## 4. Returning to an older version
 
-### To 1.3.0
+### To 1.3.1 or 1.3.0
+
+The same steps serve both. **1.3.1 is the recommended target:** 1.3.0 cannot open libraries above its [lower limits](../phase3b-reading.md#4-limits-for-reading-orders-and-reminder-reviews), and the preparation refuses it then.
 
 **Settings → Prepare for an older version** writes the current library, including every change since migration, back to the old place in format 14:
 
 1. Check that no job is active and that the space is sufficient. Require a verified complete backup, as today.
 2. Reassemble the **current** library from the active database in format 14, with every change since migration. The previous copy is never used for this. Validate it with the existing code and compare it with the database.
 3. Replace the marker with the library in one write, together with the note `galacticLibraryReturnPrepared`.
-4. **Delete the database and the previous copy.** 1.3.0 could neither see nor clear them. Until this is finished, the page says that 1.3.0 should not be installed yet.
+4. **Delete the database and the previous copy.** 1.3.0 could neither see nor clear them. Until this is finished, the page says that the older version should not be installed yet.
 
 From then on the library in the old place is the only one, so nothing can drift apart and changes do not have to be paused. The note only prevents this version from moving the library again by itself.
 
@@ -113,7 +117,7 @@ Nothing is left out in this direction, because the first IndexedDB release adds 
 
 ### To 1.2.0 or older
 
-First the same step as for 1.3.0, then the existing preparation with its list of reductions.
+First the same step as for 1.3.0, then the existing preparation with its list of reductions. **Both must be complete:** as long as a database is still to be deleted, the page says "Almost ready" although the conversion itself is finished.
 
 ### Updating again
 

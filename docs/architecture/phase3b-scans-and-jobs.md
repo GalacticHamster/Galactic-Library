@@ -7,7 +7,7 @@
 - **Every operation that works on library content now uses the new storage**: 75 of 104 storage operations. The other 29 were settings and operations that replace the whole library, see [Remaining paths](#3-remaining-paths-of-the-existing-storage).
 - **Results equal the released rules** in random sequences of operations in both browsers.
 - **An interrupted import loses nothing, retires nothing and continues by itself.**
-- **Small jobs no longer depend on the size of the library.** With 100,000 titles a purchase takes about 1 s instead of 7 to 26 s in 1.2.0, a quick scan 0.3 to 0.4 s instead of 9 to 29 s, and book details about 25 ms instead of 7 to 27 s.
+- **Small jobs no longer read or write the whole library.** Their time still grows with its size, but much less: a purchase takes about 0.04 s with 1,000 titles, 0.1 s with 10,000 and 1.4 to 2.1 s with 100,000. With 100,000 titles this milestone measured about 1 s for a purchase instead of 7 to 26 s in 1.2.0, a quick scan 0.3 to 0.4 s instead of 9 to 29 s, and book details about 25 ms instead of 7 to 27 s.
 - **Slower than 1.2.0, which the rules do not allow:** removing an account in both browsers, 1.3 to 4.5 times. In Firefox also a complete scan with many new titles, 1.3 to 3.2 times. Milestone 6 [removed most of this difference](phase3b-activation.md#scans-imports-and-accounts).
 - **Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged**, also through a move, a restore, the way back and a renewed update.
 

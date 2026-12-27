@@ -51,7 +51,7 @@ Accepted defects that do not block a release. Each entry stays open until its co
 
 ## PS-3: a purchase saved while the connection is renewed after a restore stops purchase sharing
 
-**Status:** open. Found during Phase 3B milestone 6. Present in the finalized Galactic Library 1.3.0 and 1.3.1, Humble Library 1.3.0 and Fanatical Library 1.2.0, which all carry the same `purchase-sync.js`. Consider it together with PS-1 and PS-2.
+**Status:** open. Accepted as a known, non-blocking defect; the correction is deferred to a later maintenance release of the companion connections. Found during Phase 3B milestone 6. Present in the finalized Galactic Library 1.3.0 and 1.3.1, Humble Library 1.3.0 and Fanatical Library 1.2.0, which all carry the same `purchase-sync.js`. Consider it together with PS-1 and PS-2.
 
 **Trigger.** Restoring a backup in Galactic Library renews the connection to each companion by itself. That takes well under a second. If the companion saves a purchase in exactly that moment, it refuses the offer because its saved purchases have changed.
 
@@ -59,7 +59,7 @@ Accepted defects that do not block a release. Each entry stays open until its co
 
 **Effect.** Saved purchases, accounts and reviews are unchanged in both extensions. New purchases are not shared until the connection is repaired.
 
-**Recovery.** Open the purchase connection, then **Advanced: accounts and diagnostics**, and choose **Repair connection**. All purchases are shared again, including those saved meanwhile.
+**Recovery.** In either extension, open the purchase connection, then **Advanced: accounts and diagnostics**, choose **Repair connection** and confirm that both accounts are the same store account. One repair is enough. Restoring the backup again is not needed. All purchases are shared again, including those saved meanwhile.
 
 **Evidence.**
 

@@ -51,7 +51,9 @@ Version 1.3.0 and earlier can open at most 1,000 reading orders, 100,000 titles 
 1. Choose the version you want to install. Then choose **Export backup** and save the file.
 2. Choose **Select saved backup** and pick that file. Galactic Library checks that it matches your current library.
 3. Read the explanation, and for 1.2.0 what will be left out, and choose **Prepare library**. Nothing changes before this step.
-4. Install the older version over this one. Do not remove Galactic Library first: removing it deletes the library.
+4. Look at **Library storage**. When it says **Ready**, install the older version over this one. Do not remove Galactic Library first: removing it deletes the library.
+
+**If it says Almost ready, do not install the older version yet,** whichever version you chose. The data of this version is not deleted yet, and the older version could neither show nor clear it. Close all other Galactic Library pages and choose **Finish**. After a browser update it can also ask you to wait about two minutes, until your browser has certainly saved everything. It then finishes by itself.
 
 **After preparing for 1.3.1 or 1.3.0,** you can go on using this version until you install the other one. If you change your mind, choose **Keep using this version** under **Library storage**. Nothing is lost.
 
@@ -60,13 +62,22 @@ Version 1.3.0 and earlier can open at most 1,000 reading orders, 100,000 titles 
 - **Restore full library** asks for the backup from step 1 and brings everything back exactly as it was. Settings, API keys and companion links were never changed. Only that file is accepted; any other file is refused and nothing changes. Nintendo, PlayStation and Xbox link to your saved account again at their next update.
 - **Keep using this version** works without the file. Your titles, accounts, reviews and reading status return, but the details that were left out do not. The page lists them before you confirm. Updating your accounts refreshes most of them. You can still restore the backup later, but that replaces changes made in the meantime.
 
-Galactic Library does not keep a second copy of your library in the browser, so the backup from step 1 is the only complete copy. When you later install 1.3.0 again over the older version, it opens the library normally, including changes made in the older version.
+Preparing also deletes the copy from before the move. After preparing for 1.2.0, the backup from step 1 is therefore the only complete copy. When you later install 1.4.0 again over the older version, it moves the library again, including changes made in the older version.
 
-If you already installed an older version and it reports an unsupported library, install 1.3.0 again. The library is still there.
+If you already installed an older version and it reports an unsupported or newer library, install 1.4.0 again. The library is still there. Do not choose Restore or Clear in the older version unless you want to replace or delete it.
+
+## When the library could not move or cannot be opened
+
+**Settings → Library storage** says what is the case and offers what helps:
+
+- **The library could not move:** it works as before. Galactic Library tries again at its next start. After three failed attempts, or six that were interrupted, it no longer tries by itself. Choose **Move now** when you like. If your browser stops answering for five minutes during the move, the move ends and your library is usable again. A slow move is not ended.
+- **The library cannot be opened right now:** choose **Try again**, or restart the browser. Nothing is deleted.
+- **The library is damaged:** **Check and repair** keeps every title that can be read.
+- **The library is missing:** **Use the earlier copy** returns to the state from before the move, for 30 days. Later changes are not in it. Otherwise restore a backup.
 
 ## Clearing the local library
 
-**Clear local library** asks for confirmation in the browser. Cancelling keeps your data. Confirming clears saved libraries, accounts, reviews, API keys, companion links and local update settings. Appearance remains unchanged and store purchases are unaffected. Export a library backup first to recover library records; keys, companion links and browser-only preferences cannot be recovered from that backup.
+**Clear local library** asks for confirmation in the browser. Cancelling keeps your data. Confirming clears saved libraries, copies of earlier libraries, accounts, reviews, API keys, companion links and local update settings. If another Galactic Library page is open, part of the data can remain until that page is closed; the page then says so. An interrupted Clear is finished at the next start. Appearance remains unchanged and store purchases are unaffected. Export a library backup first to recover library records; keys, companion links and browser-only preferences cannot be recovered from that backup.
 
 ## Provider scans, contents and enrichment
 

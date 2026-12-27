@@ -15,7 +15,7 @@ Part of the [Phase 3A design package](README.md). Labels: **Measured**, **Requir
 | 50,000 | 15,996 ms | 19,614 ms | 6 ms | no result | 4,467 ms | 7 ms |
 | 100,000 | 30,659 ms | 45,329 ms | 5 ms | not run | not run | 6 ms |
 
-The duration no longer depends on the size of the library. The slowest of 40 changes took at most 61 ms at any size. **Less than 100 ms end to end is a realistic target for ordinary edits.** The prototype does less checking than the final code will, so the target keeps a margin.
+The duration of this change does not follow the size of the library. This holds for the change of a single record only, not for opening, searching, matching, imports or purchases; the [final measurements](../phase3b-activation.md#6-measurements) show how those grow. The slowest of 40 changes took at most 61 ms at any size. **Less than 100 ms end to end is a realistic target for ordinary edits.** The prototype does less checking than the final code will, so the target keeps a margin.
 
 ## 2. Targets
 

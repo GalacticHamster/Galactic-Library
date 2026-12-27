@@ -1,14 +1,14 @@
 # Phase 3B, milestone 6: activation
 
-**Status: implemented, waiting for review. Not released.** The production code uses the new storage. Finished packages of 1.4.0 exist for disposable validation profiles only. The previous step is the [milestone 5 record](phase3b-scans-and-jobs.md), open points are in the [acceptance register](phase3b-acceptance-register.md).
+**Status: provisionally accepted. The corrections after the independent review wait for review. Not released.** The production code uses the new storage. Finished packages of 1.4.0 exist for disposable validation profiles only. Current candidate: 1.4.0-rc5, see [section 10](#10-corrections-after-the-independent-review). Sections 5 and 6 describe the candidate before it, rc4. The previous step is the [milestone 5 record](phase3b-scans-and-jobs.md), open points are in the [acceptance register](phase3b-acceptance-register.md).
 
 ## 1. Summary
 
 - **The library moves by itself after the update.** If it cannot, everything continues in the existing storage, and Settings says why and what to do.
 - **All 104 storage operations are accounted for:** 89 follow the library to the new storage, 15 are settings that intentionally stay where they are.
-- **A power failure can no longer leave a person without a library** (R1). Nothing is deleted before its replacement is certainly on the disk.
+- **A power failure does not leave a person without a library** (R1), as far as the browser and the drive save what they report as saved. The [remaining assumptions](#what-this-relies-on) are named.
 - **The real Settings page controls the new storage** (R12). After Clear or Restore no replaced database with titles is left.
-- **Removing an account and importing into large libraries are now about as fast as in 1.2.0 or faster.** Smaller slowdowns remain, mainly in Firefox. [Section 7](#7-requested-exceptions) asks for specific exceptions.
+- **Removing an account and importing into large libraries are now about as fast as in 1.2.0 or faster.** Smaller slowdowns remain, mainly in Firefox. [Section 7](#7-approved-exceptions) lists the approved exceptions.
 - **Not everything is explained.** [Section 8](#8-open-observations) names what was seen and not resolved.
 
 ## 2. How an operation finds the library
@@ -30,7 +30,7 @@
 
 **A reading follows a library that moves meanwhile.** If the library moves, is restored or cleared while it is read, the reading starts again in the new place. Without this, an import page in Firefox could refuse imports after Clear until it was reloaded, with the message "Unsupported database schema version: 15." This was found with the finished package and is corrected.
 
-**The automatic move** starts after an update and at each start of the background. It waits for a running scan, checks the free space, asks the browser to protect the storage, compares every record, and only then writes the marker. After three failures it no longer starts by itself; **Move now** in Settings still works. A library whose saved details could not be verified is never moved.
+**The automatic move** starts after an update and at each start of the background. It waits for a running scan, checks the free space, asks the browser to protect the storage, compares every record, and only then writes the marker. After three failures, or a limited number of [interruptions](#f1-interrupted-moves-and-memory), it no longer starts by itself; **Move now** in Settings still works. A library whose saved details could not be verified is never moved.
 
 ## 3. Power failure
 
@@ -41,13 +41,38 @@
 1. Write the new library, compare it, and complete it. In the database every write is durable when it is confirmed.
 2. Write the deciding value.
 3. **Make sure that this value is on the disk.**
-4. Only then note the new database as used, and delete the replaced one.
+4. Only then note the new database as used, and delete the replaced one. In a Chrome version for which step 3 is not proven, wait two minutes before the deletion.
 
 If power is lost before step 3, the former library is current, as before. After it, the new one is. Clear and account removal secure their notes in the same way, so that deleted titles cannot return.
 
 **How step 3 works** ([storage-flush.js](../../src/background/storage-flush.js)). In Firefox the private storage is a database, and one strict transaction writes everything before it. Chrome offers no such call. Its storage writes a synchronized file whenever 4 MB have been collected, so two writes of 4.4 MB and a small one return only after everything earlier is on the disk.
 
-**This relies on how Chrome works, not on a promise of its interface.** `node scripts/check-power-loss-browser.mjs` therefore proves it with the installed browser: it ends Chrome during and after each step, removes everything that was not synchronized, and reads the library again. It passes for move, restore, clear, preparation and account removal. With `--without-flush` it must fail, and does. **It belongs to the checks of every release.**
+### What this relies on
+
+**In Chrome, step 3 relies on how the browser works inside (LevelDB), not on a promise of its interface.** An extension cannot see whether a later version changes this. Therefore:
+
+| Browser | What happens |
+|---|---|
+| Firefox | A strict transaction, defined by the standard. Replaced databases are deleted at once |
+| Google Chrome and Chromium, versions 158 and 159 | Proven by the check below. Replaced databases are deleted at once |
+| Every other version, and other browsers based on Chromium | The same writes, but **a replaced database is deleted only after two more minutes.** Until then the operating system has written by itself. Settings says that it waits, and finishes without the person. After a restart it waits for the rest of this time |
+
+**Clear is noted twice in Chrome,** in extension storage and in a small database of its own, whose writes are durable by the standard. If only the first note is lost with the power, the next start repeats the deletion instead of showing the old library again. Clear is reported as finished only when no database with titles is left.
+
+**What remains assumed:**
+
+- The drive has saved what it reports as saved.
+- The operating system writes changed files within two minutes. This matters only in versions that are not proven.
+- In such a version, a power failure within these two minutes can lose the last deciding write. The former library is then current again, complete, and the newer one is still there and offered in Settings. The note of an account removal can be lost in the same way: the kept copies of that moment could then still contain the account.
+
+**Alternatives without these assumptions.** Both change the design and were not begun:
+
+| Alternative | Effect | Cost |
+|---|---|---|
+| Every deciding write is first noted in a small database, and each start compares it with extension storage | No dependence on LevelDB at all, and no waiting | A second place that takes part in the decision which library is current. All interruption tests again |
+| The marker itself moves to a database | The same, with one place | Older versions would no longer recognize that the library moved. The way back must be designed again |
+
+**The check.** `node scripts/check-power-loss-browser.mjs` proves step 3 with the installed browser: it ends Chrome during and after each step, removes everything that was not synchronized, and reads the library again. It passes for move, restore, clear, preparation and account removal. With `--without-flush` it must fail, and does. `--unproven` checks a version that is not listed. **It belongs to the checks of every release,** and a new Chrome version is added to the list only after it has passed.
 
 **Not tested:** a real power failure with real hardware. A drive that reports data as saved while it is not cannot be compensated by an extension.
 
@@ -70,7 +95,7 @@ Settings has a new part, **Library storage**. Restore, Clear and the preparation
 
 **Companions after a restore.** A restore renews the connection to each companion. This now happens before the restored library is secured, as early as in 1.3.1, and nothing waits for a companion that does not answer.
 
-## 5. Finished packages
+## 5. Finished packages of the reviewed candidate rc4
 
 Candidate 1.4.0-rc4, built from commit `356402b`. Later commits change only tests, scripts and documents.
 
@@ -117,7 +142,7 @@ In both defects saved purchases stay complete, and **Repair connection** restore
 
 **Two older check modes were left out.** `ho-readable` and `ho-guided` expect texts that no longer exist and fail in the same way with the released 1.3.1.
 
-## 6. Measurements
+## 6. Measurements of rc4
 
 The packages above against the released 1.2.0, with the same synthetic library and the same actions, one browser after the other. The laptop was in use by other programs, which affected all versions. Medians of single runs; "–" was not measured. How each value is measured is described in the [milestone 4](phase3b-reading.md#5-measurements) and [milestone 5](phase3b-scans-and-jobs.md#6-measurements) records.
 
@@ -175,7 +200,7 @@ The packages above against the released 1.2.0, with the same synthetic library a
 | Firefox, 10,000 | 0.6–0.7 s | 1.5–1.8 s | 2.1–2.9 | 4.5 |
 | Firefox, 100,000 | 5.7–5.8 s | 15 s | 2.5–2.7 | 4.5 |
 
-**One value in Chrome is above the approved ceiling.** The protection against a power failure causes it: without it the restore takes 0.3 to 0.9 s less, with it activation takes 0.24 to 0.42 s instead of 0.01 to 0.03 s, and in about half of the runs another 0.4 to 0.6 s passes before the answer. This time does not grow with the library. It also means that a restore reported as finished survives a power failure, which 1.2.0 did not guarantee.
+**One value in Chrome is above the approved ceiling.** The protection against a power failure causes it: without it the restore takes 0.3 to 0.9 s less, with it activation takes 0.24 to 0.42 s instead of 0.01 to 0.03 s, and in about half of the runs another 0.4 to 0.6 s passes before the answer. The part for the protection depends on the 4 MB files of Chrome and not on the size of the library. It also means that a restore reported as finished survives a power failure, which 1.2.0 did not guarantee.
 
 ### Move and lookup data
 
@@ -204,13 +229,13 @@ Private memory of the whole browser in MB with 0 / 1 / 2 / 3 library pages open,
 ² Measured with an earlier build of this milestone. The values of single runs vary by about 100 MB.
 
 - **Every page keeps its own library**, about 17 to 19 MB with 10,000 titles and 156 to 169 MB with 100,000 in Chrome. In 1.3.1 it was about 200 MB with 100,000.
-- **The move needs the most memory:** the whole browser reached 1.0 GB with 10,000 titles and 5.6 GB with 100,000 in Chrome, 2.6 GB in Firefox. A restore in 1.2.0 reached 5.7 GB in Chrome. A restore in the new storage needs 1.4 to 1.7 GB.
+- **The move needs the most memory** (rc4; [less since rc5](#f1-interrupted-moves-and-memory)): the whole browser reached 1.0 GB with 10,000 titles and 5.6 GB with 100,000 in Chrome, 2.6 GB in Firefox. A restore in 1.2.0 reached 5.7 GB in Chrome. A restore in the new storage needs 1.4 to 1.7 GB.
 
-## 7. Requested exceptions
+## 7. Approved exceptions
 
-Every value was measured several times and has a known cause. **None is needed for correctness; each could be refused at the cost named.**
+**E1 to E5 were approved with the independent review of milestone 6.** They apply only to the cases and up to the limits in this table. Everything else keeps its [target](phase3a/performance.md#2-targets). Every value was measured several times with rc4 and has a known cause.
 
-| # | Slower | Requested limit | Why, and the alternative |
+| # | Slower | Approved limit | Why, and the alternative |
 |---|---|---|---|
 | E1 | Background wakes 12 to 24 ms later, and about 50 ms later with 100,000 titles in Chrome; pages with 1,000 titles and a running background open up to 30 ms later | At most 60 ms more than 1.2.0 | Code of the fallback. It can shrink when the old storage is removed (D6). The first useful answer is already faster |
 | E2 | Start with 100,000 titles | 3 s in Chrome and 6 s in Firefox instead of 2 s, and never slower than 1.2.0 | Below 2 s only with incomplete counts and results, or with another redesign of the page. 1.2.0 needs 5 to 14 s |
@@ -222,7 +247,7 @@ Every value was measured several times and has a known cause. **None is needed f
 
 | Observation | What is known | Consequence for a person |
 |---|---|---|
-| **A move that did not finish within ten minutes**, Chrome, 100,000 titles | Once in 24 moves of this size. Not reproduced in 16 further moves with recording, nor in 270 moves and 270 restores with 2,500 and 8,000 titles. The process of the extension reached 4.1 to 5.3 GB there, near the limit at which Chrome ends a process. **This is a plausible cause, not a proven one:** the test could not recognize an ended process at that time. Now it can | The library stays current in the old place and is complete. The move starts again with the next start of the background. If memory is the cause, it could fail again |
+| **A move that did not finish within ten minutes**, Chrome, 100,000 titles | Once in 24 moves of this size. Not reproduced in 16 further moves with recording, nor in 270 moves and 270 restores with 2,500 and 8,000 titles. The process of the extension reached 4.1 to 5.3 GB there, near the limit at which Chrome ends a process. **This is a plausible cause, not a proven one:** the test could not recognize an ended process at that time. Now it can. Since rc5 the move needs [much less memory](#f1-interrupted-moves-and-memory), and a move that stands still [is ended](#f5-moves-that-stand-still). That does not explain the observation | The library stays current in the old place and is complete. The number of further attempts is limited, **Move now** remains |
 | **Clear followed by a move did not finish**, Chrome, 2,500 titles, with the earlier rc2 | Once. Not reproduced since, see the numbers above. Too small for a lack of memory, so probably a different cause | The same |
 | **One failure of automatic sharing**, see [above](#companion-failures-compared-with-released-versions) | Once with rc3 | None known |
 
@@ -233,3 +258,86 @@ These points are R17 in the register. The checks can now record what the backgro
 - **Synthetic libraries**, one computer, headless browsers. Real libraries follow in the trial by the owner (R6).
 - **Live store pages were not used.** Provider and network time is not part of any number.
 - **The complete release test run** and the acceptance with a real library are milestone 7.
+
+## 10. Corrections after the independent review
+
+The review accepted milestone 6 provisionally and named six findings. All are corrected in **1.4.0-rc5**, built from commit `a5277d6`. Later commits change only checks and documents. rc4 stays unchanged for comparison and is no longer a candidate.
+
+| Package | Bytes | SHA-256 |
+|---|---:|---|
+| Chrome | 3,341,761 | `6c1652b0a124248bfff196b5e30d0ce7e3c5452af2f20ac9c18edc85971d4457` |
+| Firefox | 3,342,419 | `52a5ced90a9e1e325fef087c9345d6bdb2f4e6aeee6022c1af197f0667be699e` |
+
+### F1: interrupted moves and memory
+
+**Before,** an attempt was noted only when its database had been created, and only reported failures were counted. If the browser ended the extension during each attempt, the next start tried again without end. With rc4 this is reproducible: still trying when the check stopped it, after six killed attempts.
+
+**Now** each attempt is noted on the disk before the library is read. The next start settles a note that is still open:
+
+| Attempt | Counts as | The automatic move ends after |
+|---|---|---|
+| Interrupted, without having written more records than the attempt before | Failure | 3 |
+| Interrupted, but further than the attempt before. The next one continues there | Interruption only | 6 interruptions in total |
+| Refused or failed with a message | Failure | 3 |
+| Something the person can wait for, such as a running scan or an open page | Not counted | – |
+| Finished | All numbers are removed | – |
+
+A restart or an update of the extension does not give new attempts. Afterwards the library works completely in the old place, Settings says that it is no longer tried by itself, and **Move now** starts one attempt at any time.
+
+**Memory.** The library was held up to five times at once: as read, for the former writer, as text, compressed, and unpacked again for comparison. Now the kept copy, its size and its digest come from one pass in blocks of 1 MB. The copy is verified by unpacking it in blocks and comparing the digest of its complete content; it is not built as a second library. The comparison of every record and the exact detection of a changed source are unchanged.
+
+Automatic move after a start of the browser, with one page open. Largest process / whole browser:
+
+| | Duration before | After | Memory before | After |
+|---|---:|---:|---:|---:|
+| Chrome, 100,000 titles (98 MiB), one run each | 110 s | **69 s** | 4,257 / 5,326 MiB | **2,595 / 3,868 MiB** |
+| Chrome, 10,000 titles, median of 2 | 6.3 s | 5.5 s | 512 / 837 MiB | 499 / 900 MiB |
+| Firefox, 10,000 titles, one run each | 3.7 s | 4.3 s | 509 / 1,103 MiB | 461 / 1,044 MiB |
+
+With 10,000 titles there is no clear difference. Peaks depend on when the browser frees memory, so single runs vary. 2.6 GB is still much; it stays part of R6.
+
+### F2: removed accounts in kept copies
+
+The note of a removal now names every copy that may still contain the account, and is deleted only when each of them is cleaned, deleted, or found without it. Until then such a copy **cannot be used, saved or restored**; Settings offers only **Delete now**. A copy that cannot be cleaned is deleted, a database after a second attempt, because it is only a copy. Other accounts keep their data.
+
+The new tests found a further defect: saving a kept copy that waited for its deletion never ended. It is refused now.
+
+### F3: documents
+
+Claims that everything takes the same time in every library, the old instructions for the way back, and the description of the kept copy are corrected. The exceptions are recorded as approved. PS-3 is recorded as [accepted and deferred](../development/maintenance-backlog.md), next to PS-1 and PS-2, with its recovery. The companions were not changed.
+
+### F4: durability
+
+See [section 3](#what-this-relies-on). Chrome 159 was already waiting on the test computer to replace 158 at its next start, so the review named a real case. The check passes with both versions.
+
+### F5: moves that stand still
+
+A move is ended when **nothing has finished for five minutes**, not when it takes long in total. Sleep of the computer and long calculations do not count. The time runs again after every finished step.
+
+- **Before the deciding write** the move is cancelled: its database connection is closed, so that nothing can still be written, its draft is given up, and only then are changes possible again. The library stays in the old place. This counts as a failure.
+- **From the deciding write on** nothing is let go, because the browser could still complete it. Settings then says that Galactic Library waits for the browser, and that a restart of the browser helps. The next start reads which library is current.
+
+Nine kinds of standstill were simulated in both browsers. The cause of the [open observations](#8-open-observations) remains unknown, so **R17 stays open** for the trial.
+
+### F6: way back to 1.2.0
+
+Settings shows **Almost ready for version 1.2.0** and "Do not install it yet" while the database is not deleted, with **Finish**. The same applies to 1.3.1 and 1.3.0. Outstanding deletions are kept when the preparation is cancelled.
+
+### Tests
+
+About 35 minutes, 5 more than planned: the defect found with F2 and the new Chrome version needed further runs. Synthetic libraries and disposable profiles only. Chrome 158 and Firefox 162, the power failure also with Chrome 159.
+
+| Check | Result |
+|---|---|
+| Core suite, 2,038 tests, and repository check | Passed |
+| Lifecycle, all groups with an interruption at every write, Chrome | Passed, also with simulated loss of power |
+| Lifecycle, 12 changed groups, Firefox | Passed |
+| Power failure with Chrome 158, 159, and as an unlisted version | Passed. Without step 3 it fails, as it must |
+| rc5: browser killed during every automatic move, both browsers | 3 attempts, then a complete library in the old place. **Move now** worked |
+| rc5: Settings, both browsers | Passed. Two parts first failed, in both browsers, because the check expected a replaced message and used a page without its test hook. Corrected in the check, and passed with the same packages |
+| rc5: update, 1.3.0, 1.2.0 and update again, with Humble Library, both browsers | Passed |
+| rc5: power failure, Chrome 158 | Passed |
+
+**Earlier evidence that still applies:** updates from every released version, companions, private window, limits, scans, imports, reading and matching, and the measurements of everyday use, scans and pages. The code of these areas is unchanged, except that the packages are 27 KB larger. These were not repeated with rc5 and belong to the release checks of milestone 7.
+
+**Replaced:** everything recorded for rc4 about the memory of the move, repeated attempts, cleaning after an account removal, Clear, and the preparation for 1.2.0.

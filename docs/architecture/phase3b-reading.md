@@ -8,7 +8,7 @@
 - **A change is visible in the real page within 100 ms** in 95% of cases, up to 100,000 titles in both browsers. The page is not reloaded.
 - **Matching found no difference** from the complete calculation, and 500 titles take less than a second at every size instead of up to a minute.
 - **Target missed:** the start with 100,000 titles takes 2.2 to 2.4 s in the median, the target is 2 s.
-- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. The final values and the requested exceptions are in the [milestone 6 record](phase3b-activation.md#7-requested-exceptions).
+- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. The final values and the approved exceptions are in the [milestone 6 record](phase3b-activation.md#7-approved-exceptions).
 - **A defect of the released versions was found:** they save more reading orders and reminder reviews than their complete check accepts. The new storage opens them. A correction of the released line, 1.3.1, is prepared.
 
 ## 2. What exists now

@@ -33,10 +33,12 @@ This creates a test build in `audit-artifacts/`: the production files and one pa
 |---|---|
 | `galacticLibraryDatabase` | The library, or the marker that names the database. **It decides alone** |
 | `galacticLibraryStorageInfo` | Which database was activated, and what is still to be deleted |
-| `galacticLibraryMigration` | An unfinished move: database, digest of the source, number of failures |
+| `galacticLibraryMigration` | An unfinished move: database, digest of the source, the open attempt, numbers of failures and interruptions |
 | `galacticLibraryPreviousLibrary` | The compressed copy |
 | `galacticLibraryReturnPrepared` | Prepared for 1.3.0: do not move again automatically |
 | `galacticLibraryClearing` | Clearing has started and must be finished |
+| `galacticLibraryCleared` | The last finished clearing, compared with the note in the database `galactic-library-cleared` (Chrome) |
+| `galacticLibraryForgetting` | Removed accounts, and the copies they are still in |
 
 ## 3. Behavior worth knowing
 

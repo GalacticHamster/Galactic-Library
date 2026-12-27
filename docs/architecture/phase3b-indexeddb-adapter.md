@@ -133,7 +133,7 @@ Median (95%) in milliseconds, range over the runs:
 
 - **The approved targets are met** with a running background: median below 50 ms saved and below 100 ms visible.
 - **They are not met reliably for the first change after the background was ended.** Starting it takes most of that time.
-- **The work does not grow with the library.** Saving a reading state reads 3 records and writes 2. A title change reads 32 to 38 and writes 4. Neither reads a whole store, at any size.
+- **The number of records read and written for a single change does not grow with the library.** The time can still grow somewhat, above all in Firefox. Saving a reading state reads 3 records and writes 2. A title change reads 32 to 38 and writes 4. Neither reads a whole store, at any size.
 - **Single outliers** reached 0.4 s when saving and 1.1 s until shown. The cause is unknown.
 - For comparison, the released 1.3.0 needed 3.7–6.0 s for a reading change in Chrome and 0.8–1.6 s in Firefox at 10,000 titles, measured on the same busy computer. That figure includes the work of the settings page, so it is not the same path.
 
