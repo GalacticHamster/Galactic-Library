@@ -120,7 +120,7 @@ async function run() {
 
   // Change of mind without installing anything: first with the saved backup, then without it.
   await open('gl'); await loaded(); await capture(); const again = await download('#export'); const kept = await facts(), full14 = JSON.parse(again).database;
-  await choose('#downgrade-backup', again); await dialog('Prepare library'); await until('restore control', `return !document.querySelector('#restore-full-library').hidden&&!document.querySelector('#keep-current-version').hidden&&!document.querySelector('#keep-current-version').disabled`);
+  await choose('#downgrade-backup', again); await dialog('Prepare library'); await says('#older-version-status', /prepared for Galactic Library 1\.2\.0/); await until('restore control', `return !document.querySelector('#restore-full-library').hidden&&!document.querySelector('#keep-current-version').hidden&&!document.querySelector('#keep-current-version').disabled`);
   await choose('#full-library-backup', legacy); await says('#older-version-status', /not the backup that was checked.*Nothing was changed/); assert.equal((await stored()).galacticLibraryDatabase.schemaVersion, 13);
   await choose('#full-library-backup', again); await says('#older-version-status', /Your full library is back/); await until('library back', `return document.querySelector('#library-load-status').hidden&&document.querySelector('#restore-full-library').hidden`);
   assert.deepEqual(await facts(), kept); assert.deepEqual(JSON.parse(await download('#export')).database, full14, 'a new backup is identical'); now = await stored(); assert.deepEqual(settings(now), settings(before)); assert.equal(now.galacticPurchaseSync.humble.id, connected.id);

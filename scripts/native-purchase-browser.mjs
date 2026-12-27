@@ -193,11 +193,15 @@ export async function collisionChecks({navigate,evaluate,pollOperation,call,inst
  const choice=await pair(call);
  const confirmed=async role=>{
    await navigate(role);
+   const seen=[],from=Date.now();
    for(let n=0;n<100;n++){
-     const {state}=await call(role,'syncState','humble');
+     const reply=await call(role,'syncState','humble'),{state}=reply,now=JSON.stringify({error:reply.error,...state});if(!seen.at(-1)?.endsWith(now))seen.push(role+' '+(Date.now()-from)+' ms '+now);
      if(state?.confirmed&&state.remoteConfirmed)return state;
      await new Promise(done=>setTimeout(done,100));
    }
+   // Too late for this check. Say what it was waiting for and how long it really took.
+   for(let n=0;n<600;n++){const {state}=await call(role,'syncState','humble');if(state?.confirmed&&state.remoteConfirmed){seen.push('confirmed after '+(Date.now()-from)+' ms');break;}await new Promise(done=>setTimeout(done,100));}
+   console.error(seen.join('\n').slice(0,6000));
    return null;
  };
  const initial=await confirmed('gl'),peer=await confirmed('hb');
