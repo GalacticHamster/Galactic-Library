@@ -252,7 +252,7 @@ export function createLibraryOperations({ storage, area, importSessionArea = nul
   /** Let the existing writer calculate one operation on the given records. */
   async function calculate(operation, args, scope, options = {}) {
     const loaded = await load(storage, area, scope), held = createPlace(area, loaded), session = importSessionArea && { get: keys => importSessionArea.get(keys), remove: async keys => { held.later.push(() => importSessionArea.remove(keys)); } };
-    const writer = createStorageWriter(held.place, undefined, { importSessionArea: session, onPurchaseSyncInvalidated: events => { held.later.push(() => onPurchaseSyncInvalidated(events)); } });
+    const writer = createStorageWriter(held.place, undefined, { importSessionArea: session, onPurchaseSyncInvalidated: events => { held.later.push(() => { /* nobody waits for a companion that does not answer */ void Promise.resolve().then(() => onPurchaseSyncInvalidated(events)).catch(() => {}); }); } });
     const result = await writer.execute(operation, args, null, options); await Promise.resolve(); return { ...held, loaded, result };
   }
   const before = async held => { for (const { others, after } of held.writes) if (!after) await area.set(others); };

@@ -456,7 +456,8 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
             stored => stored?.generation === generation, 'The restored library could not be saved. Your library was not changed.'));
           frozen = null; await dropAdapter(); await tryTo(() => connectionsRenewed(Object.entries(settings[CONNECTIONS] ?? {}).filter(([, value]) => value?.recovery).map(([name]) => name))); await tryTo(() => area.remove(keepSettings ? [] : [PREVIOUS, DOWNGRADE_STORAGE_KEY])); await afterDecision(generation, activatedAt); lap('activate');
         } finally { await connectionsSettled(); }
-        if (disconnected.length) await tryTo(() => onPurchaseSyncInvalidated(disconnected));
+        // Nobody waits for a companion that does not answer, least of all while the library is locked.
+        if (disconnected.length) void Promise.resolve().then(() => onPurchaseSyncInvalidated(disconnected)).catch(() => { /* it notices at its next request */ });
       });
       return { restored: true, generation, items, timings };
     } catch (error) {

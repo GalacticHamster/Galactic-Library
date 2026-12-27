@@ -9,10 +9,14 @@ import { dirname, resolve } from 'node:path';
 import { createRelease, projectRoot, readRuntimeZip, runtimeZip } from './release.mjs';
 
 export const TEST_PAGE = 'library-storage.html', TEST_GECKO_ID = 'galactic-library-storage-development@example.invalid';
+/** GL_CANDIDATE names a folder with finished packages, such as dist/1.4.0-rc1: then exactly those are tested. */
+export async function packagedFiles(firefox) {
+  const candidate = process.env.GL_CANDIDATE && (await readdir(resolve(projectRoot, process.env.GL_CANDIDATE))).find(name => name.startsWith('GalacticLibrary-') && name.endsWith('.zip') && name.endsWith('-firefox.zip') === firefox);
+  return new Map(candidate ? readRuntimeZip(await readFile(resolve(projectRoot, process.env.GL_CANDIDATE, candidate))) : (await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome')).files);
+}
 /** `sameIdentity` keeps the identity of the released add-on, for upgrade and downgrade tests in one disposable profile. */
 export async function developmentFiles({ firefox = false, sameIdentity = false, testPage = true } = {}) {
-  // GL_CANDIDATE names a folder with finished packages, such as dist/1.4.0-rc1: then exactly those are tested.
-  const candidate = process.env.GL_CANDIDATE && (await readdir(resolve(projectRoot, process.env.GL_CANDIDATE))).find(name => name.startsWith('GalacticLibrary-') && name.endsWith('.zip') && name.endsWith('-firefox.zip') === firefox), files = new Map(candidate ? readRuntimeZip(await readFile(resolve(projectRoot, process.env.GL_CANDIDATE, candidate))) : (await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome')).files), text = async path => (await readFile(resolve(projectRoot, path), 'utf8')).replace(/\r\n?/gu, '\n');
+  const files = await packagedFiles(firefox), text = async path => (await readFile(resolve(projectRoot, path), 'utf8')).replace(/\r\n?/gu, '\n');
   const manifest = JSON.parse(files.get('manifest.json')); manifest.name = 'Galactic Library (test version)';
   if (firefox && !sameIdentity) manifest.browser_specific_settings.gecko.id = TEST_GECKO_ID;
   files.set('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2) + '\n'));
