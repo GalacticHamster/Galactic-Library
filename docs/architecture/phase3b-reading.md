@@ -1,6 +1,6 @@
 # Phase 3B, milestone 4: reading, search and matching
 
-**Status: accepted. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 3 record](phase3b-personal-changes.md).
+**Status: accepted.** Since [milestone 6](phase3b-activation.md) the production code uses it. This record describes the state of milestone 4 unless it says otherwise. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 3 record](phase3b-personal-changes.md).
 
 ## 1. Summary
 
@@ -8,7 +8,7 @@
 - **A change is visible in the real page within 100 ms** in 95% of cases, up to 100,000 titles in both browsers. The page is not reloaded.
 - **Matching found no difference** from the complete calculation, and 500 titles take less than a second at every size instead of up to a minute.
 - **Target missed:** the start with 100,000 titles takes 2.2 to 2.4 s in the median, the target is 2 s.
-- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. The review moved both to milestone 6, see [Measurements](#targets).
+- **Slower than 1.2.0, which the rules do not allow:** the background wakes 17 to 80 ms later, and in Chrome the library page opens 5 to 16 ms later with 1,000 titles while the background is running. The final values and the requested exceptions are in the [milestone 6 record](phase3b-activation.md#7-requested-exceptions).
 - **A defect of the released versions was found:** they save more reading orders and reminder reviews than their complete check accepts. The new storage opens them. A correction of the released line, 1.3.1, is prepared.
 
 ## 2. What exists now
@@ -54,7 +54,7 @@ They cannot be answered from an index without changing their result:
 | Restore, clear, move and repair in the real Settings page. Today they have their own development page | 6 |
 | All operations while a library has not been moved, or a move failed | Until the old storage is removed (D6) |
 
-After the move, an operation that is not connected yet is refused and changes nothing.
+Everything in this table except the fallback was connected in milestones 5 and 6. Before that, such an operation was refused after the move and changed nothing.
 
 ### Differences from the design
 
@@ -298,7 +298,7 @@ Under heavy load, with several browsers at once, two checks that count changes p
 ## 7. Limits
 
 - **Synthetic libraries**, one computer, headless browsers.
-- **A private window was simulated** by refusing access to the database. The refusal itself was measured in a real private window in Phase 3A.
+- **A private window was simulated** by refusing access to the database. The refusal itself was measured in a real private window in Phase 3A. Milestone 6 tested a [real private window](phase3b-activation.md#5-finished-packages).
 - **Live store pages were not used.**
 - **Memory with a real library** is unknown (R6).
 

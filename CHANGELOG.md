@@ -8,7 +8,7 @@
 - **Settings → Library storage (new):** Shows whether everything is in order and helps with a damaged or unreadable library.
 - **Large imports appear step by step.** Titles are never marked as removed before the import is complete, and an interrupted import continues by itself.
 - **Going back to an older version:** No older version can open this library directly. **Settings → Backup → Advanced: use an older version of Galactic Library** prepares it for 1.3.1 (recommended), 1.3.0 or 1.2.0. For 1.3.1 and 1.3.0 nothing is left out. Normal backups can still be restored in 1.3.0 and 1.3.1.
-- **Slower than before:** Restoring a complete backup takes longer, because every record is saved and compared.
+- **Slower than before:** Restoring a complete backup takes longer, because every record is saved and compared. In Firefox, large imports and removing an account can take up to about a second longer in small and medium libraries.
 - **Compatibility:** Permissions, extension IDs, the backup format and companion connections are unchanged. Works with Humble Library 1.3.0 and Fanatical Library 1.2.0, which need no update. Direct updates from 1.0.7 and later are supported.
 
 ## 1.3.1

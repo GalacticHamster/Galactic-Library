@@ -1,14 +1,14 @@
 # Phase 3B, milestone 5: scans, imports and background jobs
 
-**Status: implemented, waiting for review. Not used by the released extension.** It runs only in a development build with a disposable browser profile. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 4 record](phase3b-reading.md).
+**Status: accepted.** Since [milestone 6](phase3b-activation.md) the production code uses it, and removals and imports are faster than described here. This record describes the state of milestone 5 unless it says otherwise. The design is in [Recommended storage design](phase3a/storage-design.md), the previous step in the [milestone 4 record](phase3b-reading.md).
 
 ## 1. Summary
 
-- **Every operation that works on library content now uses the new storage**: 75 of 104 storage operations. The other 29 are settings and operations that replace the whole library, see [Remaining paths](#3-remaining-paths-of-the-existing-storage).
+- **Every operation that works on library content now uses the new storage**: 75 of 104 storage operations. The other 29 were settings and operations that replace the whole library, see [Remaining paths](#3-remaining-paths-of-the-existing-storage).
 - **Results equal the released rules** in random sequences of operations in both browsers.
 - **An interrupted import loses nothing, retires nothing and continues by itself.**
 - **Small jobs no longer depend on the size of the library.** With 100,000 titles a purchase takes about 1 s instead of 7 to 26 s in 1.2.0, a quick scan 0.3 to 0.4 s instead of 9 to 29 s, and book details about 25 ms instead of 7 to 27 s.
-- **Slower than 1.2.0, which the rules do not allow:** removing an account in both browsers, 1.3 to 4.5 times. In Firefox also a complete scan with many new titles, 1.3 to 3.2 times. This needs a decision, see [Measurements](#6-measurements).
+- **Slower than 1.2.0, which the rules do not allow:** removing an account in both browsers, 1.3 to 4.5 times. In Firefox also a complete scan with many new titles, 1.3 to 3.2 times. Milestone 6 [removed most of this difference](phase3b-activation.md#scans-imports-and-accounts).
 - **Humble Library 1.3.0 and Fanatical Library 1.2.0 work unchanged**, also through a move, a restore, the way back and a renewed update.
 
 ## 2. How it works
@@ -67,11 +67,11 @@ The marker "remove this account everywhere" is saved before the removal and dele
 
 | Path | Count | Classification |
 |---|---:|---|
-| Settings: reminder notices, API key, permitted companions, appearance, details of metadata and diagnostics; revision check for restores | 16 | Intentional. They are not part of the library and do not move |
-| Backup restore, replacement after recovery, preparation for an older version, restore, clear | 13 | **To convert in milestone 6**, with the real Settings page. The new versions exist and have their own development page |
+| Settings: reminder notices, API key, permitted companions, appearance, details of metadata and diagnostics | 15 | Intentional. They are not part of the library and do not move |
+| Backup restore, replacement after recovery, preparation for an older version, restore, clear, revision check | 14 | **Converted in milestone 6**, with the real Settings page |
 | All operations before a move or after a failed one | – | Intentional fallback until the old storage is removed (D6) |
 
-**Old controls on a moved library.** The controls of the real Settings page still belong to the existing storage. They must be replaced before activation (R12):
+**Old controls on a moved library.** Until milestone 6 the controls of the real Settings page belonged to the existing storage. [They were replaced](phase3b-activation.md#4-settings) (R12) because of these effects:
 
 | Old control | Effect on a moved library |
 |---|---|
@@ -174,7 +174,7 @@ Development build against the released archives, the same synthetic library and 
 
 **Effect.** During an import the library stays usable: the slowest change of a person waited 1.5 s, against 13 to 80 s before. During the saving part of a removal other changes wait.
 
-**Not changed here.** Removing in several steps would show a half removed account. Skipping one of the two checks would weaken the removal. Both need a decision (R16).
+**Resolved in milestone 6 (R16).** A removal now works on the affected titles instead of on the whole library and is still one transaction. See the [new measurements](phase3b-activation.md#scans-imports-and-accounts).
 
 ### Long work in Firefox
 
@@ -193,12 +193,12 @@ Milestone 4 reported about 1 GB for the page with 100,000 titles in Chrome. **Mo
 - **Every open page has its own copy.** A shared copy would be a larger redesign and is not proposed.
 - **The background no longer holds the library.** The whole browser used 1.5 GB before the import with 100,000 titles in Chrome, against 3.8 GB in 1.3.0 and 3.1 GB in 1.2.0. In Firefox it was 1.1 GB, against 2.4 and 2.0 GB.
 
-The cleaned value was measured in Chrome only. Real libraries are open (R6), several pages at once as well (R14).
+The cleaned value was measured in Chrome only. [Milestone 6](phase3b-activation.md#memory) measured several pages at once in both browsers. Real libraries are open (R6).
 
 ## 7. Limits
 
 - **Synthetic libraries**, one computer, headless browsers.
-- **Power failure was not simulated** (R1).
+- **Power failure was not simulated in this milestone** (R1). Milestone 6 [did so](phase3b-activation.md#3-power-failure).
 - **Live store pages were not used.** Provider and network time is not part of any number here.
 - **One scan holds at most 50,000 titles**, as in the released versions.
 
