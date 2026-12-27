@@ -8,9 +8,11 @@ import { dirname, join, resolve, sep } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { chromePipe, freePort, firefoxMarionette } from '../native-protocol.mjs';
 import { runtimeZip } from '../../scripts/release.mjs';
+import { LIMIT_MS, recordHang, recording, traced } from './background-recorder.mjs';
 
 const UUID = '5f0c1a52-9d1b-4f6e-8a3c-2b7d4e6f8a90';
 export async function extensionBrowser({ files, firefox = false, geckoId, preferences = {}, companions = [], timeoutMs = 600000 }) {
+  if (recording && !firefox) files = traced(files);
   const root = await mkdtemp(join(tmpdir(), 'gl-extension-')), profile = join(root, 'profile'), unpacked = join(root, 'extension'), archive = join(root, 'extension.xpi');
   await mkdir(profile); let child, driver, exited, id, session, lastTarget;
   if (firefox) await writeFile(archive, runtimeZip(files)); else for (const [name, bytes] of files) { const path = join(unpacked, name); await mkdir(dirname(path), { recursive: true }); await writeFile(path, bytes); }
@@ -50,7 +52,7 @@ export async function extensionBrowser({ files, firefox = false, geckoId, prefer
     } else {
       const { targetId } = await driver.send('Target.createTarget', { url: web ? path : `chrome-extension://${companion?.id ?? id}/${path}` }); ({ sessionId: session } = await driver.send('Target.attachToTarget', { targetId, flatten: true }));
       if (lastTarget) await driver.send('Target.closeTarget', { targetId: lastTarget }).catch(() => {}); lastTarget = targetId; const own = session;
-      evaluate = async code => { const reply = await driver.send('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }, own); if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description ?? JSON.stringify(reply.exceptionDetails).slice(0, 900)); return reply.result.value; };
+      evaluate = async code => { const began = new Date().toISOString(), clock = recording ? setTimeout(() => { void recordHang(driver, id, code, began, own); }, LIMIT_MS) : null; const reply = await driver.send('Runtime.evaluate', { expression: `(async()=>{${code}})()`, awaitPromise: true, returnByValue: true }, own).finally(() => clearTimeout(clock)); if (reply.exceptionDetails) throw Error(reply.exceptionDetails.exception?.description ?? JSON.stringify(reply.exceptionDetails).slice(0, 900)); return reply.result.value; };
     }
     for (let attempt = 0; attempt < 200; attempt++) { if (await evaluate('return globalThis.ready===true;').catch(() => false)) return evaluate; await pause(50); }
     throw Error(`Extension page did not load: ${await evaluate('return document.documentElement.outerHTML+(globalThis.loadError??"");').catch(error => error.message)}`);
