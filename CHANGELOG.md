@@ -6,12 +6,16 @@
 - **Your library moves by itself.** After the update it is copied, compared record by record, and only then used. You can browse meanwhile; changes wait until it has finished. If it cannot move, everything keeps working as before, and Galactic Library says why and what to do. After several failed or interrupted attempts it stops trying by itself; **Move now** stays available. You do not need to restore a backup or scan again.
 - **A copy from before the move is kept for 30 days** in this browser. You can save it, use it again or delete it under **Settings → Library storage**. Clear library and account removal include it. A copy that cannot be freed from a removed account at once cannot be used or saved until it is cleaned or deleted.
 - **Settings → Library storage (new):** Shows whether everything is in order and helps with a damaged or unreadable library.
-- **Large imports appear step by step.** Titles are never marked as removed before the import is complete, and an interrupted import continues by itself.
+- **Large imports appear step by step.** Titles are never marked as removed before the import is complete. Supported background imports can continue after an interruption.
+- **Reading:** **Review reading state** opens the selected copy's progress controls directly. When you return to Reading, your order, filters and place in the list are retained.
+- **Providers:** Provider cards are now alphabetical by display name. Thanks to Keegan Witt for [PR #3](https://github.com/GalacticHamster/Galactic-Library/pull/3).
 - **Going back to an older version:** No older version can open this library directly. **Settings → Backup → Advanced: use an older version of Galactic Library** prepares it for 1.3.1 (recommended), 1.3.0 or 1.2.0. For 1.3.1 and 1.3.0 nothing is left out. Normal backups can still be restored in 1.3.0 and 1.3.1.
 - **Slower than before:** Restoring a complete backup takes longer, because every record is saved and compared. In Firefox, large imports and removing an account can take up to about a second longer in small and medium libraries.
 - **Compatibility:** Permissions, extension IDs, the backup format and companion connections are unchanged. Works with Humble Library 1.3.0 and Fanatical Library 1.2.0, which need no update. Direct updates from 1.0.7 and later are supported.
 
 ## 1.3.1
+
+Finalized as a local recovery version and superseded by 1.4.0 before publication.
 
 - **Libraries with many reading orders or reminder reviews (defect in 1.2.0 and 1.3.0):** Galactic Library saved up to 10,000 reading orders and 500,000 dismissed or snoozed reminders, but accepted only 1,000 and 100,000 when it checked the whole library. The titles in all reading orders together had a similar limit of 100,000. Above these numbers, scans, matching decisions and Export backup stopped with "Too many reading orders", "Reading orders contain too many entries" or "Too many reminder reviews", and the library could stop opening, for example after an update. Both checks now use the same numbers. After updating, such a library opens with everything in it. You do not need to restore a backup, scan again or remove anything.
 - **Going back to an older version:** 1.3.0 and earlier cannot open a library above those numbers. **Export for an older version** and **Prepare library for downgrade** now say so and change nothing.

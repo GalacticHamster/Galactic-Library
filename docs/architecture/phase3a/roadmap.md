@@ -89,15 +89,15 @@ May be split into 5a (accounts, scans), 5b (imports, purchases, feeds) and 5c (m
 
 ## Milestone 7: release
 
-Every entry of the [acceptance register](../phase3b-acceptance-register.md) is closed with evidence. No new functions.
+**Status: accepted for release.** The [Milestone 7 record](../phase3b-acceptance-register.md#milestone-7-release-acceptance) records the real-library comparison, the accepted evidence limits for R6 and R17, and the final validation scope.
 
-1. **Trial with the real library by its owner,** with the accepted candidate 1.4.0-rc5. It provides the measurements for R6 and the observations for R17.
-2. **Final verification.** Accepted evidence is reused. Performance measurements, updates from historical versions and the complete browser tests are **not** repeated as a matter of course. Only what changed after 1.4.0-rc5 is tested, together with remaining risks that the trial shows, the integrity of the packages, and `npm run test:power` if a new Chrome version has appeared.
-3. **Finalization** after the approval of the owner.
+1. The owner verified a real-library migration and accepted ordinary use with the Reading and Providers updates.
+2. Final verification reuses the accepted lifecycle, browser and performance evidence. Focused checks cover the final UI changes and the exact release archives. The durability check is required again when the Chrome storage behavior under test changes.
+3. The final local archives and release tag identify the accepted runtime. Publication is a separate step.
 
 ## After the release
 
 - Investigate a [durable journal for the library lifecycle](../../development/maintenance-backlog.md#future-work-a-durable-journal-for-the-library-lifecycle), so that a deletion no longer relies on how Chrome saves extension storage.
 - Remove the single-value storage, the overlay and certificates after at least one feature release, and only with evidence that migration and recovery are reliable (D6).
 - Backup in a new archive format, if approved, as its own milestone.
-- [PS-1](../../development/maintenance-backlog.md) stays a separate maintenance item of all three extensions.
+- [PS-1 through PS-3](../../development/maintenance-backlog.md) remain separate companion maintenance items.
