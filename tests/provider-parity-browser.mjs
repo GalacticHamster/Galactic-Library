@@ -126,6 +126,7 @@ try {
   assert.deepEqual(emptyOptions.find(([v]) => v === 'libro-fm'), ['libro-fm', 'Libro.fm']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'storybundle'), ['storybundle', 'StoryBundle']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'neon-ichiban'), ['neon-ichiban', 'Neon Ichiban']);
+  assert.deepEqual(emptyOptions.find(([v]) => v === 'izneo'), ['izneo', 'Izneo']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'fandango-at-home'), ['fandango-at-home', 'Fandango at Home']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'playstation'), ['playstation', 'PlayStation']);
   checks.push(`empty library #provider-filter shows all ${providerCount} canonical providers including StoryBundle, Neon Ichiban and Libro.fm`);
@@ -143,6 +144,7 @@ try {
       manning: 'book',
       storybundle: 'book',
       'neon-ichiban': 'book',
+      izneo: 'book',
       humble: 'book',
       fanatical: 'book',
       'amazon-video': 'movie',

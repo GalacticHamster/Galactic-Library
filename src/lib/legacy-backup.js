@@ -15,7 +15,7 @@ const NAMES = { nintendo: 'Nintendo', playstation: 'PlayStation', xbox: 'Xbox' }
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 export function refuseUnsupportedLegacyProviders(database) {
-  const newProviders = ['libro-fm', 'storybundle', 'neon-ichiban'];
+  const newProviders = ['libro-fm', 'storybundle', 'neon-ichiban', 'izneo'];
   const observed = new Set([
     ...Object.keys(database.providers ?? {}),
     ...Object.values(database.providerProfiles ?? {}).map(profile => profile.provider),

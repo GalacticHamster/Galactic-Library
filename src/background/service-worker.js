@@ -234,6 +234,7 @@ function isProviderImportPage(provider, url) {
       || (provider === 'libro-fm' && page.origin === 'https://libro.fm' && /^\/user\/library\/?$/u.test(page.pathname))
       || (provider === 'storybundle' && page.origin === 'https://storybundle.com' && /^\/users\/\d+\/?$/u.test(page.pathname))
       || (provider === 'neon-ichiban' && page.origin === 'https://neonichiban.com' && page.pathname === '/mycollection')
+      || (provider === 'izneo' && page.origin === 'https://www.izneo.com' && /^\/(?:fr|en|de|nl|it)\/(?:bibliotheque|library|bibliothek|bibliotheek|libreria)(?:\/|$)/u.test(page.pathname))
       || (provider === 'kindle' && page.origin === 'https://www.amazon.com')
       || (provider === 'amazon-video' && page.origin === 'https://www.amazon.com' && page.pathname.includes('/gp/video/'))
       || (provider === 'fandango-at-home' && page.origin === 'https://athome.fandango.com')
@@ -728,6 +729,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/u.test(item.providerItemId ?? '')))) {
     sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in Neon Ichiban My Collection page.' }); return undefined;
   }
+  if (request.provider === 'izneo' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
+    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+      item?.provider !== 'izneo' || item.mediaType !== 'book' || !['owned', 'subscription', 'unknown'].includes(item.ownership) ||
+      !/^\d{1,12}$/u.test(item.providerItemId ?? '') || item.metadata?.source !== 'izneo-library'))) {
+    sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in Izneo library page.' }); return undefined;
+  }
   const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'libro-fm', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
   if (!Array.isArray(request.items) || request.items.length > 50000) {
     sendResponse({ ok: false, error: 'The provider did not provide a valid game list.' });
@@ -742,7 +749,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     || item.metadata.formats.some(format => format !== 'epub' && format !== 'pdf')))) {
     sendResponse({ ok: false, error: 'Manning did not provide valid downloadable ebook records.' }); return undefined;
   }
-  const source = request.provider === 'neon-ichiban' ? 'neon-ichiban-collection' : request.provider === 'storybundle' ? 'storybundle-library' : request.provider === 'manning' ? 'manning-dashboard' : request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
+  const source = request.provider === 'izneo' ? 'izneo-library' : request.provider === 'neon-ichiban' ? 'neon-ichiban-collection' : request.provider === 'storybundle' ? 'storybundle-library' : request.provider === 'manning' ? 'manning-dashboard' : request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
     ? 'steam-store-browse-items'
     : request.provider === 'gog'
       ? 'gog-account-library'

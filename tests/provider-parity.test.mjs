@@ -15,7 +15,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => readFile(join(ROOT, rel), 'utf8');
 
 test('canonical provider entries are unique and match PROVIDER_SITES and providerLabel', () => {
-  for (const id of ['libro-fm', 'storybundle', 'neon-ichiban']) assert.ok(PROVIDERS.includes(id));
+  for (const id of ['libro-fm', 'storybundle', 'neon-ichiban', 'izneo']) assert.ok(PROVIDERS.includes(id));
   assert.equal(new Set(PROVIDERS).size, PROVIDERS.length);
   assert.equal(PROVIDER_SITES.length, PROVIDERS.length);
   const siteIds = new Set(PROVIDER_SITES.map(site => site.provider));

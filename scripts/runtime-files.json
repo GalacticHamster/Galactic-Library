@@ -277,7 +277,9 @@
   "icons/provider-icons/libro-fm-64.png",
   "icons/provider-icons/storybundle-64.png",
   "icons/provider-icons/neon-ichiban-64.png",
+  "icons/provider-icons/izneo-64.png",
   "src/providers/storybundle.js",
   "src/providers/neon-ichiban.js",
+  "src/providers/izneo.js",
   "src/providers/purchased-books-content.js"
 ]

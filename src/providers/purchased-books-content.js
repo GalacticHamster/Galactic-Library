@@ -3,7 +3,8 @@
   'use strict';
   const targets = {
     'https://storybundle.com': { provider:'storybundle', store:'StoryBundle', path:/^\/users\/\d+\/?$/u, unit:'purchases', acquire:globalThis.GalacticStoryBundle?.acquire },
-    'https://neonichiban.com': { provider:'neon-ichiban', store:'Neon Ichiban', path:/^\/mycollection$/u, unit:'collection pages', acquire:globalThis.GalacticNeonIchiban?.acquire }
+    'https://neonichiban.com': { provider:'neon-ichiban', store:'Neon Ichiban', path:/^\/mycollection$/u, unit:'collection pages', acquire:globalThis.GalacticNeonIchiban?.acquire },
+    'https://www.izneo.com': { provider:'izneo', store:'Izneo', path:/^\/(?:fr|en|de|nl|it)\/(?:bibliotheque|library|bibliothek|bibliotheek|libreria)(?:\/|$)/u, unit:'albums', acquire:globalThis.GalacticIzneo?.acquire }
   };
   const target = targets[location.origin];
   if (!target?.acquire || !target.path.test(location.pathname)) return;

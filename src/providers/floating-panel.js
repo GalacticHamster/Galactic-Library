@@ -113,7 +113,7 @@
     if(timing){timing.provider=provider;timing.providerPhase='scan';}return timing;
   }};
 
-  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible','libro-fm':'Libro.fm',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',manning:'Manning',storybundle:'StoryBundle','neon-ichiban':'Neon Ichiban',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
+  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible','libro-fm':'Libro.fm',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',manning:'Manning',storybundle:'StoryBundle','neon-ichiban':'Neon Ichiban',izneo:'Izneo',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
   const introductions={
     steam:'Import your Steam games and DLC, including applications Steam cannot currently identify.',
     gog:'Import your GOG games, including hidden games.',
@@ -128,6 +128,7 @@
     manning:'Import downloadable ebooks from Your products.',
     storybundle:'Import purchased books from your signed-in StoryBundle account.',
     'neon-ichiban':'Import owned comics and manga from My Collection.',
+    izneo:'Import purchased albums and subscription-access labels from your Izneo library.',
     fanatical:'Import supported products from completed Fanatical orders.',
     humble:'Direct Humble importing in Galactic Library is paused because Humble retired its legacy purchase API (/api/v1). Your existing Humble records are preserved. Install or open Humble Library to share new purchases.',
     xbox:'Import your web-visible Xbox Owned catalog. This is not your complete console or lifetime purchase history.',
@@ -148,6 +149,7 @@
     manning:'Reads ebook titles with EPUB or PDF downloads on the dashboard and keeps earlier imported ebooks.',
     storybundle:'Reads the listed purchase pages and saves individual books. Earlier imports are kept.',
     'neon-ichiban':'Reads items with owned editions in My Collection. Earlier imports are kept.',
+    izneo:'Reads your Izneo library and verifies per-album ownership versus subscription access. Earlier imports are kept.',
     'libro-fm':'Checks readable pages of your signed-in Libro.fm library and enriches earlier CSV imports when edition identity agrees. Earlier imports are kept.',
     humble:'Humble retired its legacy /api/v1 purchase API, so Galactic Library no longer requests Humble orders directly. Existing Humble records, history and corrections are preserved. Use Humble Library to import and automatically share new purchases with Galactic Library.',
     xbox:'Quick update and Full rescan both inspect the entire supported web list; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
@@ -155,7 +157,7 @@
     nintendo:'Both actions require the complete loaded Nintendo list. Quick update validates every loaded card and avoids rewriting unchanged records. Full rescan refreshes all loaded cards. Neither scans hidden cards or lifetime purchase history; earlier saved cards are retained. No purchase dates are inferred.'
   };
 
-  const singleActions={epic:'Sync Epic library',manning:'Import Manning ebooks',storybundle:'Import StoryBundle books','neon-ichiban':'Import Neon Ichiban books'};
+  const singleActions={epic:'Sync Epic library',manning:'Import Manning ebooks',storybundle:'Import StoryBundle books','neon-ichiban':'Import Neon Ichiban books',izneo:'Import Izneo books'};
   function render(shadow,provider,{diagnostics='',specialized='',footer='',styles='',onImport}={}){
     if(!Object.hasOwn(names,provider)||!Object.hasOwn(introductions,provider)||!Object.hasOwn(importHelp,provider))throw Error('Unknown provider overlay.');
     shadow.host.style.cssText='position:fixed;right:18px;bottom:18px;z-index:2147483647;color:var(--gh-text);';

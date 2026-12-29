@@ -116,9 +116,9 @@ test('Chrome and Firefox manifests declare optional_host_permissions without add
   assert.deepEqual(firefoxManifest.optional_permissions, ['notifications']);
 
   // Every registered optional target is declared in both Chrome and Firefox manifests.
-  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 13);
+  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 14);
   for (const manifest of [chromeManifest, firefoxManifest]) {
-    assert.equal(declaredOptionalOrigins(manifest).length, 13);
+    assert.equal(declaredOptionalOrigins(manifest).length, 14);
     for (const target of OPTIONAL_PROVIDER_TARGETS) {
       assert.equal(isTargetDeclaredInManifest(target, manifest), true, `${target.id} must be declared`);
       for (const file of [...target.js, ...target.css]) {

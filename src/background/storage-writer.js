@@ -2056,7 +2056,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function replaceIntoDatabase(provider, values, syncDetails = {}, snapshot, authoritativeDatabase = null, beforeSave = null, completion = null) {
     if (!PROVIDERS.includes(provider)) throw new Error('Invalid provider.');
     if (!Array.isArray(values) || values.length > 50000) throw new Error('Import needs a bounded item list.');
-    if (['storybundle', 'neon-ichiban'].includes(provider)) {
+    if (['storybundle', 'neon-ichiban', 'izneo'].includes(provider)) {
       const { fullSyncAt, ...safe } = syncDetails;
       return mergeIntoDatabase(provider, values, safe.scanDiagnostics?.incomplete ? safe : syncDetails, authoritativeDatabase, null, beforeSave, completion);
     }
@@ -2313,7 +2313,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (provider === 'audible') incoming = enrichAudibleRecords(database, profile.profileId, incoming, audible.history);
     const unique = new Map(incoming.map((item) => [item.id, item]));
     const syncHealth = successfulSyncHealth(database, provider, [...unique.values()], false, syncDetails);
-    if (['amazon-games', 'steam', 'fanatical', 'humble', 'fandango-at-home', 'audible', 'libro-fm', 'storybundle', 'neon-ichiban', 'kobo', 'epic'].includes(provider) && syncDetails.syncMode === 'full') syncHealth.mode = 'full';
+    if (['amazon-games', 'steam', 'fanatical', 'humble', 'fandango-at-home', 'audible', 'libro-fm', 'storybundle', 'neon-ichiban', 'izneo', 'kobo', 'epic'].includes(provider) && syncDetails.syncMode === 'full') syncHealth.mode = 'full';
     reconcileMediaChanges(database, incoming);
     database.providerItems = { ...database.providerItems, ...Object.fromEntries(unique) };
     for (const [ref, entry] of Object.entries(database.providerHistory)) if (entry.item.provider === provider && entry.item.profileId === profile.profileId && unique.get(entry.item.id)?.recordRef === ref) delete database.providerHistory[ref];

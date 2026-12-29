@@ -94,6 +94,13 @@ export const OPTIONAL_PROVIDER_TARGETS = Object.freeze([
     origins: ['https://neonichiban.com/*'], matches: ['https://neonichiban.com/mycollection*'],
     js: ['shared/theme.js','src/providers/floating-panel.js','src/providers/neon-ichiban.js','src/providers/purchased-books-content.js'],
     css: ['shared/theme.css'], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'live-account-validated'
+  }),
+  freezeTarget({
+    id: 'gl-opt-izneo', provider: 'izneo', marketplace: null,
+    label: 'Izneo (izneo.com)', origin: 'https://www.izneo.com',
+    origins: ['https://www.izneo.com/*'], matches: ['https://www.izneo.com/fr/bibliotheque*','https://www.izneo.com/en/library*','https://www.izneo.com/de/bibliothek*','https://www.izneo.com/nl/bibliotheek*','https://www.izneo.com/it/libreria*'],
+    js: ['shared/theme.js','src/providers/floating-panel.js','src/providers/izneo.js','src/providers/purchased-books-content.js'],
+    css: ['shared/theme.css'], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'live-account-validated'
   })
 ]);
 
