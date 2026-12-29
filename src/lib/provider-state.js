@@ -18,9 +18,10 @@ export function steamTitleStatuses(titles){
 const STEAM_METADATA_ISSUES=['unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','http','authentication','malformed','classification','network','other'];
 export function validateSteamApplications(value){
   object(value,'Steam owned applications');
-  if(value.version!==1||value.source!=='dynamicstore-owned-apps'||value.complete!==true||Object.keys(value).some(k=>!['version','source','complete','appIds','issues','access','previouslyObservedAppIds'].includes(k)))throw Error('Invalid Steam owned application evidence.');
+  if(value.version!==1||value.source!=='dynamicstore-owned-apps'||value.complete!==true||Object.keys(value).some(k=>!['version','source','complete','appIds','issues','access','previouslyObservedAppIds','packageIds','packageAppIds'].includes(k)))throw Error('Invalid Steam owned application evidence.');
+  const validSteamId=id=>/^\d+$/u.test(id)&&String(Number(id))===id&&Number(id)>=1&&Number(id)<=0xffffffff;
   const ids=strings(value.appIds,50000,10,'Steam owned App IDs');
-  if(!Array.isArray(value.appIds)||!ids.length||ids.length!==value.appIds.length||ids.some(id=>!/^\d+$/u.test(id)||String(Number(id))!==id||Number(id)<1||Number(id)>0xffffffff))throw Error('Invalid Steam owned application identity.');
+  if(!Array.isArray(value.appIds)||!ids.length||ids.length!==value.appIds.length||ids.some(id=>!validSteamId(id)))throw Error('Invalid Steam owned application identity.');
   const owned=new Set(ids),seen=new Set();
   const accessSeen=new Set(),access=value.access??[];
   if(!Array.isArray(access)||access.length>ids.length)throw Error('Invalid Steam access evidence.');
@@ -39,18 +40,23 @@ export function validateSteamApplications(value){
     return entry;
   }).sort((a,b)=>Number(a.appId)-Number(b.appId));
   const previous=value.previouslyObservedAppIds===undefined?[]:strings(value.previouslyObservedAppIds,50000,10,'Earlier Steam App IDs');
-  if(value.previouslyObservedAppIds!==undefined&&(!Array.isArray(value.previouslyObservedAppIds)||previous.length!==value.previouslyObservedAppIds.length||previous.some(id=>!/^\d+$/u.test(id)||String(Number(id))!==id||Number(id)<1||Number(id)>0xffffffff||owned.has(id))))throw Error('Invalid earlier Steam application evidence.');
-  return {version:1,source:'dynamicstore-owned-apps',complete:true,appIds:ids.sort((a,b)=>Number(a)-Number(b)),issues,...(accessEvidence.length?{access:accessEvidence}:{}),...(previous.length?{previouslyObservedAppIds:previous.sort((a,b)=>Number(a)-Number(b))}:{})};
+  if(value.previouslyObservedAppIds!==undefined&&(!Array.isArray(value.previouslyObservedAppIds)||previous.length!==value.previouslyObservedAppIds.length||previous.some(id=>!validSteamId(id)||owned.has(id))))throw Error('Invalid earlier Steam application evidence.');
+  const packageIds=value.packageIds===undefined?[]:strings(value.packageIds,50000,10,'Steam owned Package IDs');
+  if(value.packageIds!==undefined&&(!Array.isArray(value.packageIds)||packageIds.length!==value.packageIds.length||packageIds.some(id=>!validSteamId(id))))throw Error('Invalid Steam package identity.');
+  const packageAppIds=value.packageAppIds===undefined?[]:strings(value.packageAppIds,50000,10,'Steam package App IDs');
+  if(value.packageAppIds!==undefined&&(!Array.isArray(value.packageAppIds)||packageAppIds.length!==value.packageAppIds.length||packageAppIds.some(id=>!validSteamId(id)||!owned.has(id))))throw Error('Invalid Steam package application evidence.');
+  return {version:1,source:'dynamicstore-owned-apps',complete:true,appIds:ids.sort((a,b)=>Number(a)-Number(b)),issues,...(accessEvidence.length?{access:accessEvidence}:{}),...(previous.length?{previouslyObservedAppIds:previous.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageIds.length?{packageIds:packageIds.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageAppIds.length?{packageAppIds:packageAppIds.sort((a,b)=>Number(a)-Number(b))}:{})};
 }
 
 export const steamApplicationAccess=registry=>{
   const access=new Map((registry.access??[]).map(entry=>[entry.appId,entry.basis]));
-  return id=>{const basis=access.get(id)??'owned-app-index';return {basis,ownership:basis==='master-subscription'?'subscription':basis==='auto-grant'?'unknown':'owned'};};
+  const packageApps=new Set(registry.packageAppIds??[]);
+  return id=>{const basis=access.get(id)??(packageApps.has(id)?'owned-package-index':'owned-app-index');return {basis,ownership:basis==='master-subscription'?'subscription':basis==='auto-grant'?'unknown':'owned'};};
 };
 
 export function validateSteamApplicationImport(values,evidence,existing=[],full=false){
   const registry=validateSteamApplications(evidence),owned=new Set(registry.appIds),issues=new Set(registry.issues.map(i=>i.appId)),captured=new Set(),accessFor=steamApplicationAccess(registry);
-  for(const item of values){const id=String(item.providerItemId??'');if(!owned.has(id)||issues.has(id)||captured.has(id)||item.ownership!==accessFor(id).ownership||!['game','game-addon'].includes(item.mediaType))throw Error('Steam application evidence does not match its readable records.');captured.add(id);}
+  for(const item of values){const id=String(item.providerItemId??'');if(!owned.has(id)||issues.has(id)||captured.has(id)||item.ownership!==accessFor(id).ownership||!['game','game-addon','software','movie'].includes(item.mediaType))throw Error('Steam application evidence does not match its readable records.');captured.add(id);}
   if(!full)for(const item of existing)if(owned.has(item.providerItemId)&&!issues.has(item.providerItemId))captured.add(item.providerItemId);
   if(registry.appIds.some(id=>!captured.has(id)&&!issues.has(id)))throw Error('Steam owned enumeration has unexplained applications. Previous records were kept.');
   return registry;
@@ -104,6 +110,16 @@ export function validateProviderStates(value = {}) {
       if(provider==='gog'){
         if(state.syncState.acquisitionCheckedAt!==undefined)result.syncState.acquisitionCheckedAt=date(state.syncState.acquisitionCheckedAt,'GOG acquisition check');
         if(state.syncState.listingIncomplete!==undefined){if(typeof state.syncState.listingIncomplete!=='boolean')throw Error('Invalid GOG recovery status.');if(state.syncState.listingIncomplete)result.syncState.listingIncomplete=true;}
+        if(state.syncState.knownPackIds!==undefined){
+          const packs=strings(state.syncState.knownPackIds,50000,32,'GOG known pack IDs');
+          if(!Array.isArray(state.syncState.knownPackIds)||packs.length!==state.syncState.knownPackIds.length||packs.some(id=>!/^\d+$/u.test(id)))throw Error('Invalid GOG pack checkpoint.');
+          if(packs.length)result.syncState.knownPackIds=packs.sort((a,b)=>Number(a)-Number(b));
+        }
+        if(state.syncState.unresolvedOwnedIds!==undefined){
+          const unresolved=strings(state.syncState.unresolvedOwnedIds,50000,32,'GOG unresolved owned IDs');
+          if(!Array.isArray(state.syncState.unresolvedOwnedIds)||unresolved.length!==state.syncState.unresolvedOwnedIds.length||unresolved.some(id=>!/^\d+$/u.test(id)))throw Error('Invalid GOG unresolved owned checkpoint.');
+          if(unresolved.length)result.syncState.unresolvedOwnedIds=unresolved.sort((a,b)=>Number(a)-Number(b));
+        }
       }
       if(provider==='storybundle'){
         const validKey=k=>{

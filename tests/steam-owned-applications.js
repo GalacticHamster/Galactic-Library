@@ -27,7 +27,7 @@ export const steamOwnedApplicationTests=[
   });
  }],
  ['Steam owned applications: full 143 unavailable plus 16 other types preserves all stable IDs without invented catalog games',async()=>{
-  const ids=Array.from({length:159},(_,i)=>i+1),rows=ids.map(id=>id<=143?missing(id):{appid:id,type:6,name:'Synthetic non-game '+id});
+  const ids=Array.from({length:159},(_,i)=>i+1),rows=ids.map(id=>id<=143?missing(id):{appid:id,type:10,name:'Synthetic non-game '+id});
   const f=fixture(ids,[reply(rows.slice(0,100)),reply(rows.slice(100))]),result=await f.S.fetchOwnedSteamGames(()=>{},null,{diagnostics:true});
   assert.equal(result.unresolvedApps.length,143);assert.equal(result.unsupportedAppCount,16);assert.equal(result.items.length,0);
   assert.equal(result.applications.appIds.length,159);assert.equal(result.applications.issues.length,159);assert(result.snapshot.complete);
@@ -36,10 +36,10 @@ export const steamOwnedApplicationTests=[
   assert.equal(Object.keys(db.providerHistory).length,0);assert.deepEqual(parseBackup(createBackup(db)),db);
  }],
  ['Steam owned applications: readable game and DLC coexist with unclassified IDs and unsupported types',async()=>{
-  const result=await acquire([1,2,3,4],[game(1),{appid:2,type:4,name:'Synthetic expansion',related_items:{parent_appid:1}},missing(3),{appid:4,type:11,name:'Actual supplied metadata title'}]);
+  const result=await acquire([1,2,3,4],[game(1),{appid:2,type:4,name:'Synthetic expansion',related_items:{parent_appid:1}},missing(3),{appid:4,type:10,name:'Actual supplied metadata title'}]);
   const h=memory(),db=await save(h.writer,result),items=Object.values(db.providerItems);
   assert.equal(items.length,2);assert.deepEqual(items.map(i=>i.mediaType).sort(),['game','game-addon']);assert(items.every(i=>i.acquiredAt===null));
-  assert.equal(db.providers.steam.syncState.applications.issues.length,2);assert.equal(db.providers.steam.syncState.applications.issues.find(i=>i.appId==='4').reportedType,11);
+  assert.equal(db.providers.steam.syncState.applications.issues.length,2);assert.equal(db.providers.steam.syncState.applications.issues.find(i=>i.appId==='4').reportedType,10);
  }],
  ['Steam owned applications: placeholder metadata never removes existing sources, corrections or catalog associations',async()=>{
   const h=memory(),first=await save(h.writer,await acquire([1,2],[game(1),game(2,'Second game')]));

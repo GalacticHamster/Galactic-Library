@@ -22,7 +22,7 @@
     const bounded=n=>Number.isSafeInteger(n)&&n>=0&&n<=10000000;
     const fields=['ownedIdCount','candidateCount','attemptedCount','titleRequests','failedRequests','unresolvedCount','malformedRows','canonicalTitleRejected','savedCount','saveRejectedCount','requestSamplesDropped'];
     const result=Object.fromEntries(fields.filter(key=>bounded(value[key])).map(key=>[key,value[key]]));
-    const kinds=['games','dlc','unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','missing','http','authentication','malformed','classification','network','other'];
+    const kinds=['games','dlc','software','movies','unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','missing','http','authentication','malformed','classification','network','other'];
     result.outcomes=Object.fromEntries(kinds.map(key=>[key,bounded(value.outcomes?.[key])?value.outcomes[key]:0]));
     if(!bounded(result.attemptedCount)||Object.values(result.outcomes).reduce((sum,n)=>sum+n,0)!==result.attemptedCount)return null;
     if(typeof value.ownedListRead==='boolean')result.ownedListRead=value.ownedListRead;

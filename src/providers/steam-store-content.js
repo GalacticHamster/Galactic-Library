@@ -41,18 +41,27 @@
       if (!state.hasFullBaseline && mode !== 'full') status.textContent = 'Checking your complete Steam library before the first quick update...';
       fetchEnd=timing?.begin('provider_fetch');
       const result = await globalThis.GalacticSteamStore.fetchOwnedSteamGames(({ completed, total, ownedApps, games, phase }) => {
+        if (phase === 'packages') {
+          status.textContent = `Checking Steam packages: ${completed}/${total} checked.`;
+          return;
+        }
         const retryingTitles = phase === 'retrying-titles';
         status.textContent = retryingTitles
           ? `Steam is checking titles one at a time: ${completed}/${total} apps checked; ${games} games found so far.`
           : `Identifying Steam applications: ${completed}/${total} checked.`;
-      }, fullRescan ? null : state.syncState?.knownProviderItemIds ?? [],{diagnostics:Boolean(timing)});
+      }, fullRescan ? null : state.syncState?.knownProviderItemIds ?? [], {
+        diagnostics: Boolean(timing),
+        knownPackageIds: fullRescan ? null : state.syncState?.knownPackageIds ?? [],
+        knownPackageAppIds: fullRescan ? null : state.syncState?.knownPackageAppIds ?? [],
+        includeLicenses: true
+      });
       fetchEnd?.();
       const { items, unresolvedApps } = result;
       if(timing)Object.assign(timing,{providerCandidates:result.newAppCount,providerCaptured:items.length,providerUnresolved:unresolvedApps.length,providerUnsupported:result.unsupportedAppCount??0,providerFailedRequests:result.failedRequestCount??0});
       if(timing&&result.diagnostics)timing.steamDiagnostics={...result.diagnostics,saveState:'pending'};
-      status.textContent = items.length ? 'Saving Steam games and DLC locally...' : 'Recording the Steam check; existing saved items are retained...';
+      status.textContent = items.length ? 'Saving Steam library records locally...' : 'Recording the Steam check; existing saved items are retained...';
       finishEnd=timing?.begin('save_message');
-      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'steam', mode: fullRescan ? 'full' : 'incremental', items, snapshot: result.snapshot,syncState:{applications:result.applications},diagnosticLookupId:timing?.id,scanDiagnostics:{failedRequestCount:result.failedRequestCount??0,incomplete:false} });
+      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'steam', mode: fullRescan ? 'full' : 'incremental', items, snapshot: result.snapshot,syncState:{applications:result.applications},diagnosticLookupId:timing?.id,scanDiagnostics:{failedRequestCount:result.failedRequestCount??0,incomplete:(result.failedRequestCount??0)>0} });
       finishEnd?.();P?.merge(timing,response?.performance);
       if (!response?.ok){if(timing?.steamDiagnostics){Object.assign(timing.steamDiagnostics,{saveState:response?.ok===false?'rejected':'unconfirmed',...(response?.ok===false?{savedCount:0,saveRejectedCount:items.length}:{})});timing.steamDiagnostics.firstFailure??={stage:'save',kind:'other'};}throw new Error(response?.error ?? 'Steam import did not complete.');}
       if(timing?.steamDiagnostics)Object.assign(timing.steamDiagnostics,{saveState:'committed',savedCount:items.length,saveRejectedCount:0});
@@ -60,11 +69,16 @@
       uiEnd=timing?.begin('page_ui');
       const unlinkedAddOnCount = response.addOnCount - response.linkedAddOnCount;
       const c=response.changes;
-      const changed=!state.hasFullBaseline?`Imported ${response.gameCount} games and ${response.addOnCount??0} DLC.`:c?`${c.gamesAdded} new games, ${c.gamesUpdated} updated; ${c.addOnsAdded} new DLC, ${c.addOnsUpdated} updated.`:'Library saved.';
+      const extras = [
+        response.softwareCount ? `${response.softwareCount} software` : '',
+        response.movieCount ? `${response.movieCount} video${response.movieCount === 1 ? '' : 's'}` : ''
+      ].filter(Boolean);
+      const totalsText = `${response.gameCount} games, ${response.addOnCount??0} add-ons${extras.length ? `, ${extras.join(', ')}` : ''}`;
+      const changed=!state.hasFullBaseline?`Imported ${totalsText}.`:c?`${c.gamesAdded} new games, ${c.gamesUpdated} updated; ${c.addOnsAdded} new add-ons, ${c.addOnsUpdated} updated.`:'Library saved.';
       const details=[];
       if(unresolvedApps.length)details.push(`${unresolvedApps.length} applications still need title or type information. Their access evidence is saved for later identification.`);
-      if(result.unsupportedAppCount)details.push(`${result.unsupportedAppCount} other ${result.unsupportedAppCount===1?'application is':'applications are'} saved separately from games and DLC.`);
-      status.textContent = `${fullRescan?'Steam import':'Quick update'} complete. ${changed} ${response.gameCount} games and ${response.addOnCount??0} DLC currently recorded. ${details.join(' ')} Earlier saved titles were kept.${unlinkedAddOnCount?` ${unlinkedAddOnCount} DLC have no saved parent title.`:''}`;
+      if(result.unsupportedAppCount)details.push(`${result.unsupportedAppCount} other ${result.unsupportedAppCount===1?'application is':'applications are'} saved separately from catalog media.`);
+      status.textContent = `${fullRescan?'Steam import':'Quick update'} complete. ${changed} ${totalsText} currently recorded. ${details.join(' ')} Earlier saved titles were kept.${unlinkedAddOnCount?` ${unlinkedAddOnCount} add-ons have no saved parent title.`:''}`;
     } catch (error) {
       if(timing&&error.steamDiagnostics)timing.steamDiagnostics=error.steamDiagnostics;
       if(timing?.steamDiagnostics?.saveState==='pending'){timing.steamDiagnostics.saveState='unconfirmed';timing.steamDiagnostics.firstFailure??={stage:'save',kind:'other'};}

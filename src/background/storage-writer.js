@@ -921,9 +921,27 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }
     if (['gog', 'epic'].includes(provider) && snapshot?.complete === false) { validateProviderSnapshot(provider, values, snapshot); syncDetails = { ...syncDetails, scanDiagnostics: { ...syncDetails.scanDiagnostics, incomplete: true } }; }
     if (provider === 'gog') {
-      const partial = snapshot?.complete === false;
-      // Preserve a stable acquisition baseline; a failed prefix cannot authorize a known-page stop.
-      if (partial || profile.state.syncState?.acquisitionCheckedAt) syncDetails = { ...syncDetails, syncState: { acquisitionCheckedAt: profile.state.syncState?.acquisitionCheckedAt ?? new Date().toISOString(), ...(partial ? { listingIncomplete: true } : {}) } };
+      const partial = snapshot?.complete === false || syncDetails.scanDiagnostics?.incomplete === true;
+      const priorState = profile.state.syncState ?? {};
+      const incomingState = syncDetails.syncState;
+      const importedIds = new Set(values.map(v => String(v?.providerItemId ?? '').trim()).filter(Boolean));
+      const cleanIds = list => [...new Set((Array.isArray(list) ? list : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)))].sort((a, b) => Number(a) - Number(b));
+      const unresolved = incomingState !== undefined
+        ? cleanIds(incomingState.unresolvedOwnedIds)
+        : (syncDetails.syncMode === 'full' && !partial ? [] : cleanIds(priorState.unresolvedOwnedIds));
+      const unresolvedSet = new Set(unresolved);
+      const rawPacks = syncDetails.syncMode === 'full' && !partial && incomingState !== undefined
+        ? cleanIds(incomingState.knownPackIds)
+        : cleanIds([...(priorState.knownPackIds ?? []), ...(incomingState?.knownPackIds ?? [])]);
+      const knownPackIds = rawPacks.filter(id => !importedIds.has(id) && !unresolvedSet.has(id));
+      const nextGogState = {
+        ...(partial || priorState.acquisitionCheckedAt ? { acquisitionCheckedAt: priorState.acquisitionCheckedAt ?? new Date().toISOString() } : {}),
+        ...(partial || unresolved.length ? { listingIncomplete: true } : {}),
+        ...(knownPackIds.length ? { knownPackIds } : {}),
+        ...(unresolved.length ? { unresolvedOwnedIds: unresolved } : {})
+      };
+      if (Object.keys(nextGogState).length) syncDetails = { ...syncDetails, syncState: nextGogState };
+      else if (syncDetails.syncState !== undefined || profile.state.syncState !== undefined) syncDetails = { ...syncDetails, syncState: {} };
     }
     if (provider === 'fanatical' && snapshot?.complete === false) {
       validateProviderSnapshot(provider, values, snapshot);
@@ -1859,7 +1877,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         ...(keepOwnership ? { ownership: previous.ownership } : {})
       };
     }
-    if (incoming.provider === 'steam' && previous) incoming = { ...incoming, acquiredAt: incoming.acquiredAt ?? previous.acquiredAt, metadata: { ...previous.metadata, ...incoming.metadata } };
+    if (incoming.provider === 'steam' && previous) {
+      const acquiredAt = [previous.acquiredAt, incoming.acquiredAt].filter(Boolean).sort()[0] ?? null;
+      const mergedPackageIds = [...new Set([...(previous.metadata?.steamPackageIds ?? []), ...(incoming.metadata?.steamPackageIds ?? [])])].sort((a, b) => Number(a) - Number(b)).slice(0, 50);
+      incoming = { ...incoming, acquiredAt, metadata: { ...previous.metadata, ...incoming.metadata, ...(mergedPackageIds.length ? { steamPackageIds: mergedPackageIds } : {}) } };
+    }
+    if (incoming.provider === 'gog' && previous) {
+      const metadata = { ...incoming.metadata };
+      for (const key of ['parentProviderItemId', 'publisher', 'slug', 'detailUrl']) if (!metadata[key] && previous.metadata?.[key]) metadata[key] = previous.metadata[key];
+      if (!metadata.developers?.length && previous.metadata?.developers?.length) metadata.developers = previous.metadata.developers;
+      incoming = { ...incoming, acquiredAt: [previous.acquiredAt, incoming.acquiredAt].filter(Boolean).sort()[0] ?? null, metadata };
+    }
     if (incoming.provider === 'nintendo' && previous) {
       const metadata = { ...incoming.metadata };
       for (const key of ['publisher', 'edition', 'authors', 'language']) if (!metadata[key]?.length && previous.metadata?.[key]?.length) metadata[key] = previous.metadata[key];

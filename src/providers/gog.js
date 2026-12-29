@@ -3,6 +3,38 @@
 (function attachGogImporter(global) {
   'use strict';
   const MAX_PAGES = 500;
+  const PRODUCTS_API_BATCH_SIZE = 50;
+
+  function cleanTitle(value) {
+    return typeof value === 'string' ? value.replace(/\s+/gu, ' ').trim() : '';
+  }
+
+  function cleanSlug(value) {
+    const slug = typeof value === 'string' ? value.trim() : '';
+    return slug && slug.length <= 500 ? slug : '';
+  }
+
+  function gogPlatforms(compat) {
+    if (!compat || typeof compat !== 'object') return [];
+    const out = [];
+    if (compat.windows) out.push('windows');
+    if (compat.osx || compat.mac) out.push('mac');
+    if (compat.linux) out.push('linux');
+    return out;
+  }
+
+  function gogEntityNames(values) {
+    if (!Array.isArray(values)) return [];
+    const seen = new Set(), out = [];
+    for (const entry of values) {
+      const name = cleanTitle(typeof entry === 'string' ? entry : entry?.name);
+      if (!name || name.length > 500 || seen.has(name)) continue;
+      seen.add(name);
+      out.push(name);
+      if (out.length >= 50) break;
+    }
+    return out;
+  }
 
   function gogDetailUrl(value) {
     if (typeof value !== 'string' || !value.trim()) return '';
@@ -15,11 +47,22 @@
     }
   }
 
-  function gogItemsFromProducts(value) {
+  function gogParentIdFromV2(v2) {
+    const reqs = Array.isArray(v2?._links?.requiresGames) ? v2._links.requiresGames : [];
+    for (const entry of reqs) {
+      const explicitId = String(entry?.id ?? '').trim();
+      if (/^\d{1,32}$/u.test(explicitId)) return explicitId;
+      const match = /\/games\/(\d+)(?:[/?#]|$)/u.exec(String(entry?.href ?? '').trim());
+      if (match) return match[1];
+    }
+    return '';
+  }
+
+  function gogItemsFromProducts(value, { hidden = false } = {}) {
     const items = [];
     for (const product of value?.products ?? []) {
       const providerItemId = String(product?.id ?? '').trim();
-      const title = String(product?.title ?? '').replace(/\s+/gu, ' ').trim();
+      const title = cleanTitle(product?.title ?? '');
       // The games endpoint can also include atypical account entries. Do not
       // import movies or entries GOG does not identify as games.
       if (!/^\d+$/u.test(providerItemId) || !title || product?.isMovie || product?.isGame === false) continue;
@@ -27,6 +70,7 @@
         .filter(([, supported]) => Boolean(supported))
         .map(([name]) => name.toLowerCase());
       const detailUrl = gogDetailUrl(product?.url);
+      const slug = cleanSlug(product?.slug);
       items.push({
         providerItemId,
         title,
@@ -35,7 +79,9 @@
         platform,
         metadata: {
           source: 'gog-account-library',
-          ...(detailUrl ? { detailUrl } : {})
+          ...(detailUrl ? { detailUrl } : {}),
+          ...(slug ? { slug } : {}),
+          ...(hidden ? { isHidden: true } : {})
         }
       });
     }
@@ -94,8 +140,60 @@
     return payload;
   }
 
-  async function fetchGogGames(reportProgress = () => {}, knownItemIds = null, recover = false) {
+  async function fetchOwnedProductIds() {
+    let response;
+    try {
+      response = await retryingFetch(() => fetch('/user/data/games', { credentials: 'include', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) }), { onRetry: () => { gogRetries++; } });
+    } catch {
+      return { ok: false, fatal: false, ids: [] };
+    }
+    if (!response.ok) {
+      const auth = response.status === 401 || response.status === 403;
+      if (auth) throw Object.assign(new Error('GOG could not authorize the library request. Sign in to GOG or finish verifying your session, then retry.'), { fatal: true });
+      return { ok: false, fatal: false, ids: [] };
+    }
+    let payload;
+    try { payload = await response.json(); } catch { return { ok: false, fatal: false, ids: [] }; }
+    if (!Array.isArray(payload?.owned) || payload.owned.length > 50000) return { ok: false, fatal: false, ids: [] };
+    const ids = [...new Set(payload.owned.map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)))];
+    return { ok: true, fatal: false, ids };
+  }
+
+  async function fetchPublicProductsBatch(batch) {
+    let response;
+    try {
+      response = await retryingFetch(() => fetch(`https://api.gog.com/products?ids=${batch.join(',')}`, { credentials: 'omit', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) }), { onRetry: () => { gogRetries++; } });
+    } catch {
+      return null;
+    }
+    if (!response.ok) return null;
+    try {
+      const payload = await response.json();
+      return Array.isArray(payload) ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchPublicV2Game(id) {
+    let response;
+    try {
+      response = await retryingFetch(() => fetch(`https://api.gog.com/v2/games/${id}`, { credentials: 'omit', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) }), { onRetry: () => { gogRetries++; } });
+    } catch {
+      return null;
+    }
+    if (!response.ok) return null;
+    try {
+      const payload = await response.json();
+      return payload && typeof payload === 'object' && !Array.isArray(payload) ? payload : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchGogGames(reportProgress = () => {}, knownItemIds = null, recover = false, options = {}) {
     gogRetries=0;
+    const { includeOwnedIndex = false, knownPackIds: priorKnownPackIds = [], unresolvedOwnedIds: priorUnresolvedOwnedIds = [] } = options && typeof options === 'object' ? options : {};
     const itemsById = new Map(),allItems = new Map();
     let incomplete=false,failedItems=0;
     const incremental = Array.isArray(knownItemIds);
@@ -118,7 +216,7 @@
         totalPages = reportedPages;
         if (!incremental && totalPages > MAX_PAGES) throw new Error(`GOG reported more than ${MAX_PAGES} pages; the full scan cannot be completed.`);
         const validProducts=response.products.filter(product=>{const valid=product&&typeof product==='object'&&((product.isMovie||product.isGame===false)||(/^\d+$/u.test(String(product.id??''))&&String(product.id).length<=500&&typeof product.title==='string'&&product.title.replace(/\s+/gu,' ').trim().length<=500&&product.title.trim()));if(!valid){failedItems++;incomplete=true;}return valid;});
-        const pageItems = gogItemsFromProducts({products:validProducts});
+        const pageItems = gogItemsFromProducts({products:validProducts},{hidden:Boolean(hiddenFlag)});
         for(const item of pageItems){if(allItems.has(item.providerItemId)){incomplete=true;}allItems.set(item.providerItemId,item);}
         const countValue = response.totalProducts;
         const count = countValue === undefined ? null : Number(countValue);
@@ -154,10 +252,145 @@
     // should be omitted from an ownership library.
     const normalLibrary = await fetchPageSet(0);
     if (normalLibrary.hasHiddenProducts) await fetchPageSet(1);
+
+    // Authoritative /user/data/games cross-check: recovers owned DLCs and any
+    // unlisted owned games omitted from getFilteredProducts without duplicating
+    // bundle/redemption pack wrappers (e.g. Amazon Prime / Luna packs).
+    let ownedIndexCount = 0;
+    let ownedIndexRequests = 0;
+    const resolvedPackIds = new Set();
+    const unresolvedOwnedIds = new Set();
+    if (includeOwnedIndex) {
+      reportProgress({ pagesRead, pagesExpected, games: itemsById.size, hidden: false, phase: 'owned-index' });
+      ownedIndexRequests++;
+      const ownedIndex = await fetchOwnedProductIds();
+      if (!ownedIndex.ok) {
+        incomplete = true;
+        for (const id of priorKnownPackIds) if (/^\d{1,32}$/u.test(String(id ?? ''))) resolvedPackIds.add(String(id));
+        for (const id of priorUnresolvedOwnedIds) if (/^\d{1,32}$/u.test(String(id ?? ''))) unresolvedOwnedIds.add(String(id));
+      } else {
+        const ownedIds = ownedIndex.ids;
+        ownedIndexCount = ownedIds.length;
+        const ownedSet = new Set(ownedIds);
+        const knownSet = new Set((incremental ? knownItemIds : []).map(id => String(id ?? '').trim()).filter(Boolean));
+        const priorPackSet = new Set((incremental && !recover ? priorKnownPackIds : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)));
+        const priorUnresolvedSet = new Set((Array.isArray(priorUnresolvedOwnedIds) ? priorUnresolvedOwnedIds : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)));
+        for (const id of priorPackSet) {
+          if (ownedSet.has(id) && !allItems.has(id) && !priorUnresolvedSet.has(id)) resolvedPackIds.add(id);
+        }
+        const candidates = ownedIds.filter(id => !allItems.has(id) && (priorUnresolvedSet.has(id) || (!knownSet.has(id) && !priorPackSet.has(id))));
+        const dlcCandidates = [];
+        for (let offset = 0; offset < candidates.length; offset += PRODUCTS_API_BATCH_SIZE) {
+          const batch = candidates.slice(offset, offset + PRODUCTS_API_BATCH_SIZE);
+          reportProgress({ pagesRead, pagesExpected, games: itemsById.size, hidden: false, phase: 'dlc-lookup', checked: offset, totalCandidates: candidates.length });
+          ownedIndexRequests++;
+          const batchProducts = await fetchPublicProductsBatch(batch);
+          if (!batchProducts) {
+            incomplete = true;
+            failedItems += batch.length;
+            for (const id of batch) unresolvedOwnedIds.add(id);
+            continue;
+          }
+          const byId = new Map();
+          for (const entry of batchProducts) {
+            const eid = String(entry?.id ?? '').trim();
+            if (/^\d{1,32}$/u.test(eid)) byId.set(eid, entry);
+          }
+          for (const id of batch) {
+            const entry = byId.get(id);
+            if (!entry) {
+              // Omitted from HTTP 200 api.gog.com/products: unlisted/secret pack wrapper.
+              resolvedPackIds.add(id);
+              continue;
+            }
+            const gameType = String(entry.game_type ?? '').toLowerCase();
+            const title = cleanTitle(entry.title ?? '');
+            if (gameType === 'dlc') {
+              if (!title || title.length > 500) {
+                failedItems++;
+                incomplete = true;
+                unresolvedOwnedIds.add(id);
+              } else {
+                dlcCandidates.push({ id, entry });
+              }
+            } else if (gameType === 'game') {
+              if (!title || title.length > 500) {
+                failedItems++;
+                incomplete = true;
+                unresolvedOwnedIds.add(id);
+                continue;
+              }
+              const detailUrl = gogDetailUrl(entry.links?.product_card);
+              const slug = cleanSlug(entry.slug);
+              const item = {
+                providerItemId: id,
+                title,
+                mediaType: 'game',
+                ownership: 'owned',
+                platform: gogPlatforms(entry.content_system_compatibility),
+                metadata: {
+                  source: 'gog-account-library',
+                  gogDiscoverySource: 'owned-index',
+                  ...(detailUrl ? { detailUrl } : {}),
+                  ...(slug ? { slug } : {})
+                }
+              };
+              allItems.set(id, item);
+              itemsById.set(id, item);
+            } else {
+              // Pack / bundle wrapper (e.g. Amazon Prime / Luna redemption packs)
+              // or non-game catalog wrapper whose constituent base games appear
+              // in getFilteredProducts. Track ID to skip on future Quick Updates.
+              resolvedPackIds.add(id);
+            }
+          }
+        }
+        for (const { id, entry } of dlcCandidates) {
+          ownedIndexRequests++;
+          const v2 = await fetchPublicV2Game(id);
+          const v2Title = cleanTitle(v2?._embedded?.product?.title ?? '');
+          const title = v2Title && v2Title.length <= 500 ? v2Title : cleanTitle(entry.title ?? '');
+          const parentProviderItemId = v2 ? gogParentIdFromV2(v2) : '';
+          const developers = v2 ? gogEntityNames(v2?._embedded?.developers) : [];
+          const publisher = v2 ? cleanTitle(v2?._embedded?.publisher?.name ?? '') : '';
+          const detailUrl = gogDetailUrl(v2?._links?.store?.href) || gogDetailUrl(entry.links?.product_card);
+          const slug = cleanSlug(entry.slug);
+          const item = {
+            providerItemId: id,
+            title,
+            mediaType: 'game-addon',
+            ownership: 'owned',
+            platform: gogPlatforms(entry.content_system_compatibility),
+            metadata: {
+              source: 'gog-account-library',
+              gogDiscoverySource: 'owned-index',
+              ...(parentProviderItemId ? { parentProviderItemId } : {}),
+              ...(developers.length ? { developers } : {}),
+              ...(publisher && publisher.length <= 500 ? { publisher } : {}),
+              ...(detailUrl ? { detailUrl } : {}),
+              ...(slug ? { slug } : {})
+            }
+          };
+          allItems.set(id, item);
+          itemsById.set(id, item);
+          if (!v2) {
+            incomplete = true;
+            unresolvedOwnedIds.add(id);
+          }
+        }
+        if (!incremental && !incomplete && ownedIds.length) {
+          scopes.push(global.GalacticProviderSnapshot.completedScope('owned-index', ownedIds.length, ownedIds.length, 'index-complete', Math.max(1, ownedIndexRequests)));
+        }
+      }
+    }
+
     if (!allItems.size && (incomplete||!incremental)) throw new Error('GOG returned no readable games. Confirm that this signed-in account has games in its library.');
     const items = [...(incomplete?allItems:itemsById).values()];
-    const snapshot=incomplete?{version:1,provider:'gog',complete:false,itemCount:items.length,scopes:[{id:'library',readCount:items.length,expectedCount:null,end:'partial-acquisition',pagesRead,complete:false,limitReached:false}],recovery:{failedItems}}:incremental?undefined:global.GalacticProviderSnapshot.completeProviderSnapshot('gog',items,scopes);
-    return {items,snapshot,incomplete,failedItems,retries:gogRetries};
+    const snapshot=incomplete?{version:1,provider:'gog',complete:false,itemCount:items.length,scopes:[{id:'library',readCount:items.length,expectedCount:null,end:'partial-acquisition',pagesRead:Math.max(1,pagesRead),complete:false,limitReached:false}],recovery:{failedItems}}:incremental?undefined:global.GalacticProviderSnapshot.completeProviderSnapshot('gog',items,scopes);
+    const knownPackList = [...resolvedPackIds].filter(id => !allItems.has(id) && !unresolvedOwnedIds.has(id)).sort((a, b) => Number(a) - Number(b));
+    const unresolvedList = [...unresolvedOwnedIds].sort((a, b) => Number(a) - Number(b));
+    const syncState = includeOwnedIndex ? { ...(knownPackList.length ? { knownPackIds: knownPackList } : {}), ...(unresolvedList.length ? { unresolvedOwnedIds: unresolvedList } : {}) } : undefined;
+    return {items,snapshot,incomplete,failedItems,retries:gogRetries,...(includeOwnedIndex?{syncState,ownedIndexCount,ownedIndexRequests}:{})};
   }
 
   global.GalacticGog = { gogItemsFromProducts, newGogItems, pageCount, fetchGogGames };

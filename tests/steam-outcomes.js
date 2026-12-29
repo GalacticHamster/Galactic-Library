@@ -23,7 +23,7 @@ const placeholder=(id,extra={})=>({item_type:0,id,success:15,visible:false,name:
 const reconcile=result=>{
   const d=result.diagnostics;
   assert.equal(Object.values(d.outcomes).reduce((sum,n)=>sum+n,0),d.attemptedCount);
-  assert.equal(d.outcomes.games+d.outcomes.dlc,result.items.length);
+  assert.equal(d.outcomes.games+d.outcomes.dlc+(d.outcomes.software??0)+(d.outcomes.movies??0),result.items.length);
   assert.equal(d.attemptedCount-result.items.length-d.outcomes.unsupported,result.unresolvedApps.length);
 };
 export const steamOutcomeTests=[
@@ -66,7 +66,7 @@ export const steamOutcomeTests=[
    const q=r.diagnostics.requests[0];assert.equal(q.returnedRowCount,q.matchedRowCount+q.placeholderRowCount+q.unexpectedRowCount+q.malformedRowCount);
  }],
  ['Steam placeholders: the 159-candidate shape reconciles 143 unavailable and 16 unsupported across two batches',async()=>{
-   const ids=Array.from({length:159},(_,i)=>i+1),rows=ids.map(id=>id%10===0||id===159?{appid:id,type:6,name:'Unsupported'}:placeholder(id));
+   const ids=Array.from({length:159},(_,i)=>i+1),rows=ids.map(id=>id%10===0||id===159?{appid:id,type:10,name:'Unsupported'}:placeholder(id));
    const f=fixture(ids,[response(rows.slice(0,100)),response(rows.slice(100))]);
    const r=await f.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true});reconcile(r);assert.equal(r.diagnostics.outcomes.unavailable,143);assert.equal(r.unsupportedAppCount,16);assert.equal(r.diagnostics.outcomes.absent,0);assert.equal(r.failedRequestCount,0);assert.equal(r.diagnostics.malformedRows,0);assert.equal(r.diagnostics.requests.reduce((n,q)=>n+q.unavailableCount,0),143);
    const repeat=fixture([1],[response([placeholder(1)])]);assert.equal((await repeat.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true})).unresolvedApps.length,1);
@@ -96,9 +96,9 @@ export const steamOutcomeTests=[
    assert.equal(r.items.length,1);assert.equal(r.unresolvedApps.length,1);assert.equal(r.failedRequestCount,0);assert.equal(r.diagnostics.outcomes.invalidTitle,1);
  }],
  ['Steam metadata: absent, absent-name, empty-name, malformed-name and invalid-type outcomes stay disjoint',async()=>{
-   const r=await run([1,2,3,4,5,6,7,8],[{appid:2,type:0},{appid:3,type:4,name:' \n '},{appid:4,type:0,name:42},{appid:5,type:null,name:'Valid name'},{appid:6,type:6,name:'Unsupported'},{appid:7,type:0,name:'Game'},{appid:8,type:4,name:'DLC'}]);
+   const r=await run([1,2,3,4,5,6,7,8],[{appid:2,type:0},{appid:3,type:4,name:' \n '},{appid:4,type:0,name:42},{appid:5,type:null,name:'Valid name'},{appid:6,type:10,name:'Unsupported'},{appid:7,type:0,name:'Game'},{appid:8,type:4,name:'DLC'}]);
    reconcile(r);assert.equal(r.diagnostics.outcomeVersion,3);
-   assert.deepEqual({...r.metadataOutcomes},{games:1,dlc:1,unsupported:1,unavailable:0,absent:1,missingTitle:2,invalidTitle:1,invalidType:1,conflictingDuplicate:0,http:0,authentication:0,malformed:0,classification:0,network:0,other:0});
+   assert.deepEqual({...r.metadataOutcomes},{games:1,dlc:1,software:0,movies:0,unsupported:1,unavailable:0,absent:1,missingTitle:2,invalidTitle:1,invalidType:1,conflictingDuplicate:0,http:0,authentication:0,malformed:0,classification:0,network:0,other:0});
    assert.equal(r.diagnostics.requests[0].requestedCount,8);assert.equal(r.diagnostics.requests[0].returnedRowCount,7);assert.equal(r.diagnostics.requests[0].absentCount,1);
  }],
  ['Steam metadata: normalized numeric/string App IDs resolve and already-saved equivalents are not retried',async()=>{
@@ -126,7 +126,7 @@ export const steamOutcomeTests=[
    }
  }],
  ['Steam metadata: repeated scans retry unresolved/unsupported IDs but not captured games or DLC',async()=>{
-   const f=fixture([1,2,3,4],[response([{appid:1,type:0,name:'Game'},{appid:2,type:4,name:'DLC'},{appid:3,type:6}]),response([{appid:3,type:6},{appid:4,type:0,name:'Now available'}])]);
+   const f=fixture([1,2,3,4],[response([{appid:1,type:0,name:'Game'},{appid:2,type:4,name:'DLC'},{appid:3,type:10}]),response([{appid:3,type:10},{appid:4,type:0,name:'Now available'}])]);
    const first=await f.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true}),next=await f.S.fetchOwnedSteamGames(()=>{},first.items.map(i=>i.providerItemId),{diagnostics:true});
    reconcile(first);reconcile(next);assert.equal(next.newAppCount,2);assert.equal(next.items[0].providerItemId,'4');assert.equal(next.unsupportedAppCount,1);assert.equal(next.unresolvedApps.length,0);
  }],
@@ -140,12 +140,12 @@ export const steamOutcomeTests=[
    f.S.setDiagnosticSampling(false);assert.equal(f.S.getDiagnosticSample(),null);
  }],
  ['Steam samples: deterministic across owned-list ordering and capture only closed identity/outcome fields',async()=>{
-   const ids=[7,3,1,6,2,5,4],rows=[{appid:1,type:0,name:'PRIVATE TITLE',account:'PRIVATE ACCOUNT'},{appid:2,type:4},{appid:3,type:0,name:{secret:'PRIVATE TOKEN'}},{appid:4,type:null,name:'PRIVATE TITLE'},{appid:5,type:6,name:'PRIVATE TITLE'},{appid:6,type:0,name:'One'},{appid:6,type:4,name:'One'}];
+   const ids=[7,3,1,6,2,5,4],rows=[{appid:1,type:0,name:'PRIVATE TITLE',account:'PRIVATE ACCOUNT'},{appid:2,type:4},{appid:3,type:0,name:{secret:'PRIVATE TOKEN'}},{appid:4,type:null,name:'PRIVATE TITLE'},{appid:5,type:10,name:'PRIVATE TITLE'},{appid:6,type:0,name:'One'},{appid:6,type:4,name:'One'}];
    let previous;
    for(const order of [ids,[...ids].reverse()]){const f=fixture(order,[response(rows)]);f.S.setDiagnosticSampling(true);await f.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true});const sample=JSON.parse(JSON.stringify(f.S.getDiagnosticSample()));
      assert(!JSON.stringify(sample).includes('PRIVATE'));assert(!sample.groups.games&&!sample.groups.dlc);
      assert.equal(sample.groups.invalidType[0].hasUsableName,true);assert.equal(sample.groups.invalidTitle[0].hasUsableName,false);
-     assert.equal(sample.groups.unsupported[0].returnedType,6);if(previous)assert.deepEqual(sample,previous);previous=sample;
+     assert.equal(sample.groups.unsupported[0].returnedType,10);if(previous)assert.deepEqual(sample,previous);previous=sample;
    }
  }],
  ['Steam samples: disabling collection during a request prevents late publication',async()=>{
@@ -177,10 +177,10 @@ export const steamOutcomeTests=[
    reconcile(r);assert.equal(r.newAppCount,2);assert.equal(r.items.length,1);assert.equal(r.diagnostics.outcomes.conflictingDuplicate,1);
  }],
  ['Steam outcomes: explicit unsupported types are separate from temporary failures and remain retryable candidates',async()=>{
-   const f=fixture([1,2],[response([{appid:1,name:'Game',type:0},{appid:2,type:6}]),response([{appid:2,type:6}])]);
+   const f=fixture([1,2],[response([{appid:1,name:'Game',type:0},{appid:2,type:10}]),response([{appid:2,type:10}])]);
    const a=await f.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true});reconcile(a);
    const b=await f.S.fetchOwnedSteamGames(()=>{},a.items.map(i=>i.providerItemId),{diagnostics:true});reconcile(b);
-   assert.equal(b.newAppCount,1);assert.equal(b.unresolvedApps.length,0);assert.equal(b.unsupportedAppCount,1);assert.equal(b.diagnostics.unsupportedTypes['6'],1);
+   assert.equal(b.newAppCount,1);assert.equal(b.unresolvedApps.length,0);assert.equal(b.unsupportedAppCount,1);assert.equal(b.diagnostics.unsupportedTypes['10'],1);
  }],
  ...[400,401,403,429,500].map(status=>['Steam outcomes: HTTP '+status+' is retained without inventing a session diagnosis',async()=>{
    const f=fixture([1,2],[{ok:false,status},{ok:false,status}]),r=await f.S.fetchOwnedSteamGames(()=>{},[],{diagnostics:true});reconcile(r);

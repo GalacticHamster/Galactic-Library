@@ -6,7 +6,8 @@
 
   const STORE_ITEMS_BATCH_SIZE = 100;
   const BETWEEN_BATCHES_MS = 500;
-  const OUTCOMES=['games','dlc','unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','http','authentication','malformed','classification','network','other'];
+  const OUTCOMES=['games','dlc','software','movies','unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','http','authentication','malformed','classification','network','other'];
+  const ADMITTED_OUTCOMES=new Set(['games','dlc','software','movies']);
   const SAMPLE_LIMIT=20;
   let sampling=false,sampleGeneration=0,lastSample=null;
   const appId=value=>{
@@ -15,10 +16,11 @@
     const number=Number(text);return Number.isSafeInteger(number)&&number>0&&number<=0xffffffff?String(number):null;
   };
   const titleText=value=>typeof value==='string'?value.replace(/\s+/gu,' ').trim():'';
+  const licenseKey=value=>titleText(value).replace(/[\u2122\u2120\u00ae\u00a9]/gu,' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
   function setDiagnosticSampling(enabled){sampling=enabled===true;sampleGeneration++;lastSample=null;return {enabled:sampling,notice:'Sampled App IDs may reveal part of your Steam library. They stay in this page and are never included in timing exports.'};}
   function getDiagnosticSample(){return sampling&&lastSample?JSON.parse(JSON.stringify(lastSample)):null;}
   function sampleOutcome(sample,id,outcome,item,returnedEntry){
-    if(!sample||['games','dlc'].includes(outcome))return;
+    if(!sample||ADMITTED_OUTCOMES.has(outcome))return;
     const type=appType(item?.type),row={appId:id,outcome,...(typeof returnedEntry==='boolean'?{returnedEntry}:{}),...(returnedEntry&&item?{hasUsableName:outcome!=='invalidTitle'&&Boolean(titleText(item.name)),...(type!==null?{returnedType:type}:{})}:{})};
     if(outcome==='unavailable')Object.assign(row,{resultCode:item.success,...(typeof item.visible==='boolean'?{visible:item.visible}:{})});
     const rows=sample.groups[outcome]??=[];const existing=rows.findIndex(row=>row.appId===id);if(existing>=0)rows.splice(existing,1);
@@ -30,9 +32,75 @@
     return [...new Set(values.map(appId).filter(Boolean))];
   }
 
+  function ownedPackageIdsFromDynamicStore(value) {
+    const values = Array.isArray(value?.rgOwnedPackages) ? value.rgOwnedPackages : [];
+    return [...new Set(values.map(appId).filter(Boolean))];
+  }
+
   function newOwnedAppIds(appIds, knownAppIds = []) {
     const known = new Set((Array.isArray(knownAppIds) ? knownAppIds : []).map(appId).filter(Boolean));
     return [...new Set((Array.isArray(appIds)?appIds:[]).map(appId).filter(Boolean))].filter(id=>!known.has(id));
+  }
+
+  function classifySteamAppType(type, parentAppId) {
+    if (type === 0) return { mediaType: 'game', outcome: 'games', steamAppType: null };
+    if (type === 4) return { mediaType: 'game-addon', outcome: 'dlc', steamAppType: null, linkParent: true };
+    if (type === 6) return { mediaType: 'software', outcome: 'software', steamAppType: 'software' };
+    if (type === 7) return { mediaType: 'movie', outcome: 'movies', steamAppType: 'movie' };
+    if (type === 11) return { mediaType: 'game-addon', outcome: 'dlc', steamAppType: 'music', linkParent: true };
+    if (type === 14 && parentAppId) return { mediaType: 'game-addon', outcome: 'dlc', steamAppType: 'expansion', linkParent: true };
+    return null;
+  }
+
+  const STEAM_MONTHS = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+  function parseSteamLicenseDate(raw) {
+    const text = titleText(raw);
+    const m = /^([A-Za-z]{3})\s+(\d{1,2}),\s*(\d{4})$/u.exec(text) || /^(\d{1,2})\s+([A-Za-z]{3}),\s*(\d{4})$/u.exec(text);
+    if (!m) return null;
+    const isDayFirst = /^\d/u.test(m[1]);
+    const monthIdx = STEAM_MONTHS[(isDayFirst ? m[2] : m[1]).toLowerCase()];
+    const day = Number(isDayFirst ? m[1] : m[2]);
+    const year = Number(m[3]);
+    if (monthIdx === undefined || day < 1 || day > 31 || year < 2000 || year > 2100) return null;
+    const d = new Date(Date.UTC(year, monthIdx, day));
+    return Number.isFinite(d.getTime()) && d.getUTCMonth() === monthIdx && d.getUTCDate() === day ? d.toISOString() : null;
+  }
+
+  function normalizeSteamAcquisitionMethod(raw) {
+    const text = titleText(raw).toLowerCase();
+    if (!text) return null;
+    if (text === 'retail') return 'retail';
+    if (text === 'steam store') return 'steam-store';
+    if (text === 'complimentary') return 'complimentary';
+    if (text.includes('gift') || text.includes('guest pass')) return 'gift';
+    return null;
+  }
+
+  function parseSteamLicensesHtml(html) {
+    if (typeof html !== 'string' || !html) return [];
+    const rows = [];
+    const decodeEntities = value => value
+      .replace(/&amp;/gu, '&').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&quot;/gu, '"').replace(/&#39;/gu, "'")
+      .replace(/&#(\d+);/gu, (_, n) => { const c = Number(n); return Number.isFinite(c) && c > 0 && c <= 0x10ffff ? String.fromCodePoint(c) : ''; });
+    const tableMatch = /<table[^>]*class="[^"]*\baccount_table\b[^"]*"[^>]*>([\s\S]*?)<\/table>/iu.exec(html);
+    if (!tableMatch) return [];
+    const rowRe = /<tr[^>]*>([\s\S]*?)<\/tr>/giu;
+    let rm;
+    while ((rm = rowRe.exec(tableMatch[1])) !== null) {
+      const cells = [];
+      const cellRe = /<td[^>]*>([\s\S]*?)<\/td>/giu;
+      let cm;
+      while ((cm = cellRe.exec(rm[1])) !== null) cells.push(cm[1]);
+      if (cells.length < 3) continue;
+      const dateIso = parseSteamLicenseDate(decodeEntities(cells[0].replace(/<[^>]+>/gu, ' ')));
+      if (!dateIso) continue;
+      const cleanedTitleHtml = cells[1].replace(/<div[^>]*class="[^"]*free_license_remove_link[^"]*"[^>]*>[\s\S]*?<\/div>/giu, '');
+      const title = titleText(decodeEntities(cleanedTitleHtml.replace(/<[^>]+>/gu, ' ')));
+      if (!title || title.length > 500) continue;
+      const method = normalizeSteamAcquisitionMethod(decodeEntities(cells[2].replace(/<[^>]+>/gu, ' ')));
+      rows.push({ acquiredAt: dateIso, title, ...(method ? { method } : {}) });
+    }
+    return rows;
   }
 
   function entityNames(values) {
@@ -54,18 +122,20 @@
       const providerItemId = appId(item?.appid);
       const title = titleText(item?.name);
       const type = appType(item?.type);
-      if (!providerItemId||!allowed.has(providerItemId) || !title || (type !== 0 && type !== 4)) continue;
       const parentAppId = appId(item?.related_items?.parent_appid);
+      const classification = classifySteamAppType(type, parentAppId);
+      if (!providerItemId || !allowed.has(providerItemId) || !title || !classification) continue;
       const developers = entityNames(item?.basic_info?.developers);
       const publishers = entityNames(item?.basic_info?.publishers);
       libraryItems.push({
         providerItemId,
         title,
-        mediaType: type === 4 ? 'game-addon' : 'game',
+        mediaType: classification.mediaType,
         ownership: 'owned',
         metadata: {
           source: 'steam-store-browse-items',
-          ...(type === 4 && parentAppId ? { parentProviderItemId: parentAppId } : {}),
+          ...(classification.linkParent && parentAppId ? { parentProviderItemId: parentAppId } : {}),
+          ...(classification.steamAppType ? { steamAppType: classification.steamAppType } : {}),
           ...(developers.length ? { developers } : {}),
           ...(publishers.length ? { publisher: publishers[0] } : {})
         }
@@ -85,9 +155,9 @@
     return new Promise((resolve) => setTimeout(resolve, milliseconds));
   }
 
-  async function requestStoreItems(batch) {
+  async function requestStoreItems(batch, idField = 'appid') {
     const input = {
-      ids: batch.map((appid) => ({ appid: Number(appid) })),
+      ids: batch.map((id) => ({ [idField]: Number(id) })),
       context: { language: 'english', country_code: 'US', steam_realm: 1 },
       data_request: { include_basic_info: true }
     };
@@ -100,9 +170,9 @@
     return {body,status:response.status};
   }
 
-  async function fetchStoreItems(batch,onRetry){
+  async function fetchStoreItems(batch,onRetry,idField='appid'){
     for(let attempt=0;;attempt++){
-      try{return await requestStoreItems(batch);}
+      try{return await requestStoreItems(batch,idField);}
       catch(error){
         if(attempt||!(error.steamFailure==='network'||error.steamFailure==='http'&&(error.httpStatus===429||error.httpStatus>=500)))throw error;
         onRetry(error);await wait(500);
@@ -110,12 +180,12 @@
     }
   }
 
-  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false}={}) {
+  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false,knownPackageIds=null,knownPackageAppIds=null,includeLicenses=false}={}) {
     const generation=++sampleGeneration,sample=sampling?{groups:{}}:null;lastSample=null;
-    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics},sample);}
+    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses},sample);}
     finally{if(sample&&sampling&&generation===sampleGeneration)lastSample={format:2,outcomeVersion:3,provider:'steam',sampleLimitPerOutcome:SAMPLE_LIMIT,notice:'These App IDs may reveal part of your Steam library. No titles, accounts or credentials are included.',groups:Object.fromEntries(OUTCOMES.filter(kind=>sample.groups[kind]?.length).map(kind=>[kind,sample.groups[kind]]))};}
   }
-  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics},sample){
+  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses},sample){
     let account,ownedStatus;
     try{
       let ownedResponse;try{ownedResponse=await fetch('/dynamicstore/userdata/', { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw failure('network');}
@@ -125,16 +195,23 @@
       if(!Array.isArray(account?.rgOwnedApps)||account.rgOwnedApps.length>50000||account.rgOwnedApps.some(id=>!appId(id))
         ||account.success===false||account.bLoggedIn===false||account.complete===false||account.has_more===true)throw failure('malformed',ownedStatus);
       for(const key of ['rgMasterSubApps','rgAutoGrantApps'])if(account[key]!==undefined&&(!Array.isArray(account[key])||account[key].length>50000||account[key].some(id=>!appId(id))))throw failure('malformed',ownedStatus);
+      // Real Steam accounts include package ID 0 (Steam's built-in base package)
+      // in rgOwnedPackages. Allow 0 during validation and skip it when querying.
+      const validPackageEntry=id=>id===0||id==='0'||Boolean(appId(id));
+      if(account.rgOwnedPackages!==undefined&&(!Array.isArray(account.rgOwnedPackages)||account.rgOwnedPackages.length>50000||account.rgOwnedPackages.some(id=>!validPackageEntry(id))))throw failure('malformed',ownedStatus);
     }catch(error){
       error.message=error.steamFailure==='malformed'?'Steam returned a malformed owned-App-ID list. No library changes were saved.':error.httpStatus?'Steam owned-App-ID list returned HTTP '+error.httpStatus+'. No library changes were saved.':'Steam owned-App-ID list could not be read. No library changes were saved.';
       if(diagnostics)error.steamDiagnostics={outcomeVersion:3,ownedListRead:false,ownedIdCount:0,candidateCount:0,attemptedCount:0,titleRequests:0,failedRequests:0,unresolvedCount:0,malformedRows:0,outcomes:{},httpStatuses:{},unsupportedTypes:{},firstFailure:{stage:'owned-list',kind:error.steamFailure??'other',...(error.httpStatus?{httpStatus:error.httpStatus}:{})}};
       throw error;
     }
     const appIds = ownedAppIdsFromDynamicStore(account);
+    const ownedAppSet = new Set(appIds);
+    const ownedPackageIds = ownedPackageIdsFromDynamicStore(account);
+    const ownedPackageSet = new Set(ownedPackageIds);
     const subscriptions=new Set((account.rgMasterSubApps??[]).map(appId)),autoGrants=new Set((account.rgAutoGrantApps??[]).map(appId));
-    const access=appIds.flatMap(id=>subscriptions.has(id)?[{appId:id,basis:'master-subscription'}]:autoGrants.has(id)?[{appId:id,basis:'auto-grant'}]:[]).sort((a,b)=>Number(a.appId)-Number(b.appId));
     if (!appIds.length) throw new Error('Steam Store did not return owned apps. Confirm you are signed in to Steam Store in this tab.');
     const incremental = Array.isArray(knownAppIds);
+    const knownAppSet = new Set((incremental ? knownAppIds : []).map(appId).filter(Boolean));
     const appIdsToResolve = incremental ? newOwnedAppIds(appIds, knownAppIds) : appIds;
 
     const itemsById = new Map();
@@ -143,7 +220,7 @@
     const observeFailure=value=>{firstFailure??={stage:'titles',kind:value.kind,...(value.httpStatus?{httpStatus:value.httpStatus}:{})};};
     const outcome=(id,kind,item,returnedEntry)=>{
       outcomes.set(id,kind);sampleOutcome(sample,id,kind,item,returnedEntry);
-      if(['games','dlc'].includes(kind))issueEvidence.delete(id);
+      if(ADMITTED_OUTCOMES.has(kind))issueEvidence.delete(id);
       else{
         const entry={appId:id,kind},type=appType(item?.type),name=titleText(item?.name);
         if(type!==null&&Math.abs(type)<=100000)entry.reportedType=type;
@@ -152,8 +229,70 @@
       }
     };
     const unresolved=(id,kind,status,item,returnedEntry)=>{outcome(id,kind,item,returnedEntry);unresolvedById.set(id,{appId:id,status:failureLabel({kind,httpStatus:status})});observeFailure({kind,httpStatus:status});};
-    const aggregate=()=>({outcomeVersion:3,ownedListRead:true,ownedIdCount:appIds.length,candidateCount:appIdsToResolve.length,attemptedCount:outcomes.size,titleRequests,failedRequests:failedRequestCount,unresolvedCount:unresolvedById.size,malformedRows,canonicalTitleRejected,
-      outcomes:Object.fromEntries(OUTCOMES.map(kind=>[kind,[...outcomes.values()].filter(value=>value===kind).length])),httpStatuses,unsupportedTypes:types,placeholderResultCodes,placeholderVisibility,requests,requestSamplesDropped:Math.max(0,titleRequests-requests.length),...(firstFailure?{firstFailure}:{})});
+
+    // Resolve owned packages to discover constituent apps omitted from rgOwnedApps
+    // (for example Valve legacy Half-Life 2 episodes in The Orange Box) and build
+    // package membership provenance. On unchanged Quick Updates, already-checked
+    // package IDs are skipped with zero requests.
+    const knownPkgSet = new Set(incremental && Array.isArray(knownPackageIds) ? knownPackageIds.map(appId).filter(Boolean) : []);
+    const preservedPackageIds = incremental ? ownedPackageIds.filter(id => knownPkgSet.has(id)) : [];
+    const packageIdsToResolve = incremental ? ownedPackageIds.filter(id => !knownPkgSet.has(id)) : ownedPackageIds;
+    const preservedPackageAppIds = incremental && preservedPackageIds.length && Array.isArray(knownPackageAppIds)
+      ? [...new Set(knownPackageAppIds.map(appId).filter(id => id && !ownedAppSet.has(id)))]
+      : [];
+    const resolvedPackageIds = [];
+    const packageIdsByAppId = new Map();
+    const packageNameBuckets = new Map();
+    const discoveredPackageOnlyAppIds = new Set();
+    let packageRequests = 0;
+
+    for (let offset = 0; offset < packageIdsToResolve.length; offset += STORE_ITEMS_BATCH_SIZE) {
+      const batch = packageIdsToResolve.slice(offset, offset + STORE_ITEMS_BATCH_SIZE);
+      reportProgress({ completed: offset, total: packageIdsToResolve.length, ownedApps: appIds.length, games: 0, phase: 'packages' });
+      try {
+        packageRequests++;
+        const { body } = await fetchStoreItems(batch, () => { packageRequests++; failedRequestCount++; }, 'packageid');
+        const requested = new Set(batch);
+        for (const row of body.response.store_items) {
+          const pkgId = appId(row?.id) ?? appId(row?.packageid);
+          if (!pkgId || !requested.has(pkgId)) continue;
+          const included = Array.isArray(row?.included_appids) ? [...new Set(row.included_appids.map(appId).filter(Boolean))] : [];
+          for (const includedAppId of included) {
+            const list = packageIdsByAppId.get(includedAppId) ?? [];
+            if (!list.includes(pkgId)) list.push(pkgId);
+            packageIdsByAppId.set(includedAppId, list);
+            if (!ownedAppSet.has(includedAppId) && (!incremental || !knownAppSet.has(includedAppId))) {
+              discoveredPackageOnlyAppIds.add(includedAppId);
+            }
+          }
+          const pkgNameKey = licenseKey(row?.name);
+          if (pkgNameKey && included.length) {
+            const bucket = packageNameBuckets.get(pkgNameKey) ?? { packageIds: new Set(), appIds: new Set() };
+            bucket.packageIds.add(pkgId);
+            for (const includedAppId of included) bucket.appIds.add(includedAppId);
+            packageNameBuckets.set(pkgNameKey, bucket);
+          }
+        }
+        resolvedPackageIds.push(...batch);
+      } catch (error) {
+        const kind = error.steamFailure ?? 'other';
+        if (['http', 'authentication', 'malformed', 'network'].includes(kind)) failedRequestCount++;
+        observeFailure({ kind, httpStatus: error.httpStatus });
+      }
+      if (offset + STORE_ITEMS_BATCH_SIZE < packageIdsToResolve.length) await wait(BETWEEN_BATCHES_MS);
+    }
+
+    async function validateSteamTitleBatch(candidates) {
+      const bounded = candidates.filter(item => item.title.length <= 500);
+      let statuses = [];
+      if (bounded.length) {
+        const reply = await global.chrome.runtime.sendMessage({ type: 'VALIDATE_STEAM_TITLES', titles: bounded.map(item => item.title) });
+        if (!reply?.ok || !Array.isArray(reply.statuses) || reply.statuses.length !== bounded.length || reply.statuses.some(status => !['valid', 'invalidTitle', 'emptyCanonicalTitle'].includes(status))) throw Error('Steam title validation could not finish. Your saved library was kept. Retry the update.');
+        statuses = reply.statuses;
+      }
+      return new Map(bounded.map((item, index) => [item.providerItemId, statuses[index]]));
+    }
+
     for (let offset = 0; offset < appIdsToResolve.length; offset += STORE_ITEMS_BATCH_SIZE) {
       const batch = appIdsToResolve.slice(offset, offset + STORE_ITEMS_BATCH_SIZE);
       reportProgress({ completed: offset, total: appIdsToResolve.length, ownedApps: appIds.length, games: [...itemsById.values()].filter((item) => item.mediaType === 'game').length });
@@ -194,11 +333,12 @@
           }
           if(!group){unresolved(id,'absent',undefined,null,false);continue;}
           try{
-          const item=group[0],type=appType(item.type);
+          const item=group[0],type=appType(item.type),parentAppId=appId(item?.related_items?.parent_appid);
           const signature=entry=>JSON.stringify([appType(entry?.type),entry?.name==null?['missing']:typeof entry.name==='string'?['text',titleText(entry.name)]:['invalid',typeof entry.name],appId(entry?.related_items?.parent_appid)]);
           if(group.some(entry=>signature(entry)!==signature(item))){requestCounts.conflictingIdCount++;unresolved(id,'conflictingDuplicate',undefined,item,true);continue;}
           if(type===null){unresolved(id,'invalidType',undefined,item,true);continue;}
-          if(![0,4].includes(type)){
+          const classification=classifySteamAppType(type,parentAppId);
+          if(!classification){
             unsupportedIds.add(id);outcome(id,'unsupported',item,true);
             if(diagnostics){let key=Math.abs(type)<=100000?String(type):'other';if(!Object.hasOwn(types,key)&&Object.keys(types).length>=31)key='other';types[key]=(types[key]??0)+1;}
             continue;
@@ -209,7 +349,9 @@
           if(!parsed){unresolved(id,'classification',undefined,item,true);continue;}
           parsed.ownership=subscriptions.has(id)?'subscription':autoGrants.has(id)?'unknown':'owned';
           parsed.metadata.ownershipBasis=subscriptions.has(id)?'master-subscription':autoGrants.has(id)?'auto-grant':'owned-app-index';
-          itemsById.set(id,parsed);outcome(id,type===0?'games':'dlc',item,true);
+          const pkgIds = packageIdsByAppId.get(id);
+          if (pkgIds?.length) parsed.metadata.steamPackageIds = [...pkgIds].sort((a, b) => Number(a) - Number(b)).slice(0, 50);
+          itemsById.set(id,parsed);outcome(id,classification.outcome,item,true);
           }catch{
             // A parser fault belongs to this ID, never to its HTTP request or
             // valid neighbors. Do not inspect the offending raw fields again.
@@ -226,31 +368,149 @@
       // One bounded local worker message per readable batch, no provider request.
       // Keep this outside the transport/parser catch: unavailable validation is
       // fatal, never invented unresolved ownership or a successful partial save.
-      const candidates=batch.map(id=>itemsById.get(id)).filter(Boolean),bounded=candidates.filter(item=>item.title.length<=500);
-      let statuses=[];
-      if(bounded.length){
-        const reply=await global.chrome.runtime.sendMessage({type:'VALIDATE_STEAM_TITLES',titles:bounded.map(item=>item.title)});
-        if(!reply?.ok||!Array.isArray(reply.statuses)||reply.statuses.length!==bounded.length||reply.statuses.some(status=>!['valid','invalidTitle','emptyCanonicalTitle'].includes(status)))throw Error('Steam title validation could not finish. Your saved library was kept. Retry the update.');
-        statuses=reply.statuses;
-      }
-      const decisions=new Map(bounded.map((item,index)=>[item.providerItemId,statuses[index]]));
+      const candidates=batch.map(id=>itemsById.get(id)).filter(Boolean);
+      const decisions=await validateSteamTitleBatch(candidates);
       for(const item of candidates){
         const status=decisions.get(item.providerItemId);
         if(status==='valid')continue;
         if(status==='emptyCanonicalTitle')canonicalTitleRejected++;
         itemsById.delete(item.providerItemId);
-        unresolved(item.providerItemId,'invalidTitle',undefined,{name:item.title,type:item.mediaType==='game'?0:4},true);
+        const typeCode=item.mediaType==='game'?0:item.mediaType==='software'?6:item.mediaType==='movie'?7:4;
+        unresolved(item.providerItemId,'invalidTitle',undefined,{name:item.title,type:typeCode},true);
       }
       if(diagnostics&&requests.length<32)requests.push(requestCounts);
       reportProgress({ completed: offset + batch.length, total: appIdsToResolve.length, ownedApps: appIds.length, games: [...itemsById.values()].filter((item) => item.mediaType === 'game').length });
       if (offset + STORE_ITEMS_BATCH_SIZE < appIdsToResolve.length) await wait(BETWEEN_BATCHES_MS);
     }
+
+    // Resolve constituent apps discovered exclusively through owned packages
+    // (absent from rgOwnedApps). Only valid, admitted holdings are promoted into
+    // applications.appIds; package-only tools, servers, betas, and retired IDs
+    // are ignored cleanly rather than polluting unresolved issues.
+    const packageOnlyList = [...discoveredPackageOnlyAppIds].sort((a, b) => Number(a) - Number(b));
+    const admittedPackageAppIds = [];
+    for (let offset = 0; offset < packageOnlyList.length; offset += STORE_ITEMS_BATCH_SIZE) {
+      const batch = packageOnlyList.slice(offset, offset + STORE_ITEMS_BATCH_SIZE);
+      try {
+        titleRequests++;
+        const { body } = await fetchStoreItems(batch, () => { titleRequests++; failedRequestCount++; });
+        const requested = new Set(batch), batchCandidates = [];
+        for (const parsed of libraryItemsFromStoreItems(body, requested)) {
+          const id = parsed.providerItemId;
+          if (itemsById.has(id)) continue;
+          parsed.ownership = subscriptions.has(id) ? 'subscription' : autoGrants.has(id) ? 'unknown' : 'owned';
+          parsed.metadata.ownershipBasis = subscriptions.has(id) ? 'master-subscription' : autoGrants.has(id) ? 'auto-grant' : 'owned-package-index';
+          const pkgIds = packageIdsByAppId.get(id);
+          if (pkgIds?.length) parsed.metadata.steamPackageIds = [...pkgIds].sort((a, b) => Number(a) - Number(b)).slice(0, 50);
+          batchCandidates.push(parsed);
+        }
+        const decisions = await validateSteamTitleBatch(batchCandidates);
+        for (const item of batchCandidates) {
+          if (decisions.get(item.providerItemId) !== 'valid') continue;
+          itemsById.set(item.providerItemId, item);
+          admittedPackageAppIds.push(item.providerItemId);
+          const kind = item.mediaType === 'game' ? 'games' : item.mediaType === 'software' ? 'software' : item.mediaType === 'movie' ? 'movies' : 'dlc';
+          outcomes.set(item.providerItemId, kind);
+        }
+      } catch (error) {
+        const kind = error.steamFailure ?? 'other';
+        if (['http', 'authentication', 'malformed', 'network'].includes(kind)) failedRequestCount++;
+        observeFailure({ kind, httpStatus: error.httpStatus });
+      }
+      if (offset + STORE_ITEMS_BATCH_SIZE < packageOnlyList.length) await wait(BETWEEN_BATCHES_MS);
+    }
+
+    // Optional same-origin /account/licenses/ enrichment for unambiguous
+    // acquisition dates and methods. Strictly non-fatal and skipped on
+    // unchanged Quick Updates.
+    let licenseRequests = 0;
+    let licensesMatched = 0;
+    if (includeLicenses && itemsById.size > 0) {
+      try {
+        licenseRequests = 1;
+        const licenseResponse = await fetch('/account/licenses/', { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(15_000) });
+        if (licenseResponse?.ok && typeof licenseResponse.text === 'function') {
+          const licenseRows = parseSteamLicensesHtml(await licenseResponse.text());
+          if (licenseRows.length) {
+            const itemTitleBuckets = new Map();
+            for (const item of itemsById.values()) {
+              const key = licenseKey(item.title);
+              if (!key) continue;
+              const list = itemTitleBuckets.get(key) ?? [];
+              list.push(item.providerItemId);
+              itemTitleBuckets.set(key, list);
+            }
+            const applyLicense = (targetId, row) => {
+              const item = itemsById.get(targetId);
+              if (!item) return;
+              if (!item.acquiredAt || row.acquiredAt < item.acquiredAt) {
+                item.acquiredAt = row.acquiredAt;
+                if (row.method) item.metadata.licenseAcquisitionMethod = row.method;
+                licensesMatched++;
+              } else if (row.method && !item.metadata.licenseAcquisitionMethod) {
+                item.metadata.licenseAcquisitionMethod = row.method;
+              }
+            };
+            for (const row of licenseRows) {
+              const key = licenseKey(row.title);
+              if (!key) continue;
+              const pkgBucket = packageNameBuckets.get(key);
+              if (pkgBucket && pkgBucket.packageIds.size === 1) {
+                for (const includedAppId of pkgBucket.appIds) applyLicense(includedAppId, row);
+                continue;
+              }
+              const titleMatches = itemTitleBuckets.get(key);
+              if (titleMatches && titleMatches.length === 1) {
+                applyLicense(titleMatches[0], row);
+              }
+            }
+          }
+        }
+      } catch {
+        // Optional license-date enrichment must never fail or degrade library acquisition.
+      }
+    }
+
+    const finalPackageIds = [...new Set([...preservedPackageIds, ...resolvedPackageIds])].filter(id => ownedPackageSet.has(id)).sort((a, b) => Number(a) - Number(b));
+    const finalPackageAppIds = [...new Set([...preservedPackageAppIds, ...admittedPackageAppIds])].filter(id => !ownedAppSet.has(id)).sort((a, b) => Number(a) - Number(b));
+    const allOwnedAppIds = [...new Set([...appIds, ...finalPackageAppIds])].sort((a, b) => Number(a) - Number(b));
+    const access=allOwnedAppIds.flatMap(id=>subscriptions.has(id)?[{appId:id,basis:'master-subscription'}]:autoGrants.has(id)?[{appId:id,basis:'auto-grant'}]:[]).sort((a,b)=>Number(a.appId)-Number(b.appId));
+
+    const aggregate=()=>({outcomeVersion:3,ownedListRead:true,ownedIdCount:allOwnedAppIds.length,candidateCount:appIdsToResolve.length+admittedPackageAppIds.length,attemptedCount:outcomes.size,titleRequests,failedRequests:failedRequestCount,unresolvedCount:unresolvedById.size,malformedRows,canonicalTitleRejected,
+      outcomes:Object.fromEntries(OUTCOMES.map(kind=>[kind,[...outcomes.values()].filter(value=>value===kind).length])),httpStatuses,unsupportedTypes:types,placeholderResultCodes,placeholderVisibility,requests,requestSamplesDropped:Math.max(0,titleRequests-requests.length),...(firstFailure?{firstFailure}:{})});
+
     const unresolvedApps=[...unresolvedById.values()];
     const items = [...itemsById.values()];
     const metadataOutcomes=Object.fromEntries(OUTCOMES.map(kind=>[kind,[...outcomes.values()].filter(value=>value===kind).length]));
-    const applications={version:1,source:'dynamicstore-owned-apps',complete:true,appIds:[...appIds].sort((a,b)=>Number(a)-Number(b)),issues:[...issueEvidence.values()].sort((a,b)=>Number(a.appId)-Number(b.appId)),...(access.length?{access}:{})};
-    return { items, applications, unresolvedApps, failedRequestCount,unsupportedAppCount:unsupportedIds.size,metadataOutcomes,...(firstFailure?{failureSummary:failureLabel(firstFailure)}:{}),...(diagnostics?{diagnostics:aggregate()}:{}),ownedAppIds: appIds, newAppCount: appIdsToResolve.length, snapshot: incremental ? undefined : global.GalacticProviderSnapshot.completeProviderSnapshot('steam', items, [global.GalacticProviderSnapshot.completedScope('library', appIds.length, appIds.length, 'index-complete', Math.max(1, Math.ceil(appIds.length / STORE_ITEMS_BATCH_SIZE)))]) };
+    const applications={
+      version:1,
+      source:'dynamicstore-owned-apps',
+      complete:true,
+      appIds:allOwnedAppIds,
+      issues:[...issueEvidence.values()].sort((a,b)=>Number(a.appId)-Number(b.appId)),
+      ...(access.length?{access}:{}),
+      ...(finalPackageIds.length?{packageIds:finalPackageIds}:{}),
+      ...(finalPackageAppIds.length?{packageAppIds:finalPackageAppIds}:{})
+    };
+    return {
+      items,
+      applications,
+      unresolvedApps,
+      failedRequestCount,
+      unsupportedAppCount:unsupportedIds.size,
+      packageRequests,
+      licenseRequests,
+      licensesMatched,
+      packageDiscoveredAppCount:admittedPackageAppIds.length,
+      metadataOutcomes,
+      ...(firstFailure?{failureSummary:failureLabel(firstFailure)}:{}),
+      ...(diagnostics?{diagnostics:aggregate()}:{}),
+      ownedAppIds: allOwnedAppIds,
+      ownedPackageIds,
+      newAppCount: appIdsToResolve.length + admittedPackageAppIds.length,
+      snapshot: incremental ? undefined : global.GalacticProviderSnapshot.completeProviderSnapshot('steam', items, [global.GalacticProviderSnapshot.completedScope('library', allOwnedAppIds.length, allOwnedAppIds.length, 'index-complete', Math.max(1, Math.ceil(allOwnedAppIds.length / STORE_ITEMS_BATCH_SIZE)))])
+    };
   }
 
-  global.GalacticSteamStore = { ownedAppIdsFromDynamicStore, newOwnedAppIds, libraryItemsFromStoreItems, fetchOwnedSteamGames,setDiagnosticSampling,getDiagnosticSample };
+  global.GalacticSteamStore = { ownedAppIdsFromDynamicStore, ownedPackageIdsFromDynamicStore, newOwnedAppIds, libraryItemsFromStoreItems, parseSteamLicensesHtml, fetchOwnedSteamGames,setDiagnosticSampling,getDiagnosticSample };
 }(globalThis));

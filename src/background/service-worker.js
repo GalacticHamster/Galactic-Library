@@ -300,6 +300,18 @@ function storyBundleSyncState(value) {
   };
 }
 
+function gogSyncState(value) {
+  const cleanIds = list => [...new Set((Array.isArray(list) ? list : [])
+    .map(id => String(id ?? '').trim())
+    .filter(id => /^\d{1,32}$/u.test(id)))].sort((a, b) => Number(a) - Number(b)).slice(0, 50000);
+  const knownPackIds = cleanIds(value?.knownPackIds);
+  const unresolvedOwnedIds = cleanIds(value?.unresolvedOwnedIds);
+  return {
+    ...(knownPackIds.length ? { knownPackIds } : {}),
+    ...(unresolvedOwnedIds.length ? { unresolvedOwnedIds } : {})
+  };
+}
+
 function fanaticalSyncState(value) {
   const knownOrderFingerprints = [...new Set((Array.isArray(value?.knownOrderFingerprints) ? value.knownOrderFingerprints : [])
     .map((fingerprint) => String(fingerprint ?? '').toLocaleLowerCase())
@@ -737,7 +749,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
@@ -835,6 +847,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         ...(incrementalProvider ? { quickSyncAt: now } : { fullSyncAt: now })
       };
   if (request.provider === 'steam' && request.syncState !== undefined) syncDetails.syncState = request.syncState;
+  if (request.provider === 'gog' && request.syncState !== undefined) syncDetails.syncState = gogSyncState(request.syncState);
   if (request.provider === 'storybundle' && request.syncState !== undefined) syncDetails.syncState = storyBundleSyncState(request.syncState);
   if (request.provider === 'audible' && request.audibleHistory !== undefined) syncDetails.audibleHistory = request.audibleHistory;
   if (request.provider === 'audible') syncDetails.marketplace = resolveAudibleMarketplace(sender?.url)?.code ?? (typeof request.marketplace === 'string' ? request.marketplace : 'us');

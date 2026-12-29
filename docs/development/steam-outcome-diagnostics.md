@@ -4,6 +4,8 @@ Quick update reads Steam's owned-ID list and resolves metadata only for IDs not
 already saved in the selected provider/account. Candidates include retries and
 unsupported types; they are not necessarily new purchases or missing games.
 
+**GL 1.5 Milestone D update:** Steam acquisition now also reads `rgOwnedPackages` (allowing built-in package `0` and skipping it when querying) to recover package-only base games and package provenance, admits types `6` (`software`), `7` (`movie`), `11` (`game-addon` soundtracks with `steamAppType: 'music'`), and parent-linked `14` (`game-addon` expansions with `steamAppType: 'expansion'`), and enriches unambiguous acquisition dates via optional non-fatal `/account/licenses/`. Unparented type-14 entries (such as hardware) remain `unsupported`.
+
 **October 24 update:** The [B4-Steam release entry](1.0-release-checklist.md#b4-steam-complete-ownership-index-with-unavailable-metadata)
 supersedes the former full-import failure behavior described historically below.
 A complete checked application index now saves even when title metadata is
@@ -79,8 +81,8 @@ information can appear in an explicitly exported sample.
 | `invalidTitle` | Supported type, but name is a non-null non-string value. |
 | `invalidType` | No parseable integer type, including null/empty/fractional/object values. Never implicitly a game. |
 | `conflictingDuplicate` | Rows for one ID disagree on interpreted type, normalized title or parent. |
-| `unsupported` | Explicit integer type other than 0/4; not a permanent-unavailability claim. |
-| `games`, `dlc` | Usable supported metadata captured from owned-ID selection, before saving. |
+| `unsupported` | Explicit integer type outside the supported media types (0, 4, 6, 7, 11, and parent-linked 14); not a permanent-unavailability claim. |
+| `games`, `dlc`, `software`, `movies` | Usable supported metadata captured from owned-ID or owned-package selection, before saving (`dlc` includes DLC, soundtracks, and parent-linked expansions). |
 | `http` | Non-success title-request HTTP status other than 401/403. |
 | `authentication` | HTTP 401/403 access denial; does not prove an expired session. |
 | `network` | Request failed before receiving a response. |
