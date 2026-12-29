@@ -51,7 +51,9 @@ try{
  assert(providerNames.every((name,index)=>index===0||providerNames[index-1].localeCompare(name)<=0),'Provider cards are not alphabetical by display name');
  checks.push('Provider cards are alphabetical by display name');
  await wait(()=>images.every(image=>image.complete&&image.naturalWidth===64&&image.naturalHeight===64),'Bundled 64px provider logos did not load');
- assert(providerCards.length===15&&images.length===16&&providerCards.every(card=>card.querySelector('.provider-logo')),'A supported provider has no supplied logo');
+ const textOnly=new Set(['storybundle','neon-ichiban']),artCards=providerCards.filter(card=>!textOnly.has(card.dataset.provider));
+ assert(artCards.length+textOnly.size===PROVIDERS.length&&images.length===artCards.length+1&&artCards.every(card=>card.querySelector('.provider-logo')),'Existing provider logos changed unexpectedly');
+ for(const provider of textOnly){const card=providerCards.find(item=>item.dataset.provider===provider);assert(card?.querySelector('summary strong')?.textContent&&!card.querySelector('.provider-logo'),'New provider is missing its text label');}
  assert(images.every(image=>image.alt===''&&image.closest('[aria-hidden="true"]')&&image.width===36&&image.height===36),'Provider logos are not decorative 36px images');
  const baseline=document.createElement('style');baseline.textContent='.provider-card-title {gap:8px!important}.provider-logo {flex-basis:28px!important;width:28px!important}.provider-logo img {width:28px!important;height:28px!important}';document.head.append(baseline);
  const previousHeights=providerCards.map(card=>card.getBoundingClientRect().height);baseline.remove();
@@ -70,10 +72,10 @@ try{
   assert(document.documentElement.dataset.ghTheme===resolved&&visible(epicLight)===(resolved==='light')&&visible(epicDark)===(resolved==='dark'),'Epic artwork disagrees with resolved '+mode+' appearance');
   assert(JSON.stringify(images.filter(image=>!image.dataset.logoTheme).map(image=>image.src))===JSON.stringify(originalSources),'Another provider changed artwork with the theme');
  }
- for(const card of providerCards){const summary=card.querySelector(':scope > summary'),title=summary.querySelector('strong'),logo=title.querySelector('.provider-logo'),art=[...logo.querySelectorAll('img')].find(visible),rect=art.getBoundingClientRect(),cardRect=card.getBoundingClientRect(),titleRect=title.getBoundingClientRect(),count=summary.lastElementChild.getBoundingClientRect();assert(rect.width===36&&rect.height===36&&getComputedStyle(title).gap==='10px','Provider artwork size or name spacing is incorrect');assert(Math.abs((rect.top+rect.bottom)-(titleRect.top+titleRect.bottom))<1,'Provider artwork is not vertically centered');assert(rect.top>=cardRect.top&&rect.bottom<=cardRect.bottom&&logo.getBoundingClientRect().right<=titleRect.right&&summary.getBoundingClientRect().right<=innerWidth,'Provider title or logo clips at this viewport');assert(count.top>=titleRect.bottom||count.bottom<=titleRect.top||count.left>=titleRect.right,'Account counts overlap the provider name');}
+ for(const card of artCards){const summary=card.querySelector(':scope > summary'),title=summary.querySelector('strong'),logo=title.querySelector('.provider-logo'),art=[...logo.querySelectorAll('img')].find(visible),rect=art.getBoundingClientRect(),cardRect=card.getBoundingClientRect(),titleRect=title.getBoundingClientRect(),count=summary.lastElementChild.getBoundingClientRect();assert(rect.width===36&&rect.height===36&&getComputedStyle(title).gap==='10px','Provider artwork size or name spacing is incorrect');assert(Math.abs((rect.top+rect.bottom)-(titleRect.top+titleRect.bottom))<1,'Provider artwork is not vertically centered');assert(rect.top>=cardRect.top&&rect.bottom<=cardRect.bottom&&logo.getBoundingClientRect().right<=titleRect.right&&summary.getBoundingClientRect().right<=innerWidth,'Provider title or logo clips at this viewport');assert(count.top>=titleRect.bottom||count.bottom<=titleRect.top||count.left>=titleRect.right,'Account counts overlap the provider name');}
  const steamCard=document.querySelector('.provider-card[data-provider="steam"]');steamCard.querySelector('summary').click();assert(steamCard.open,'Logo-bearing summary no longer expands the card');steamCard.querySelector('summary').click();assert(!steamCard.open,'Logo-bearing summary no longer collapses the card');
  steamCard.querySelector('img').dispatchEvent(new Event('error'));assert(!steamCard.querySelector('.provider-logo')&&steamCard.querySelector('strong').textContent==='Steam','Missing-logo fallback removed the provider name');
- checks.push('All 16 bundled logo assets load decoratively; saved, switched and system themes select Epic artwork without changing other logos; expansion and missing-image fallback remain usable');
+ checks.push('Bundled logo assets load decoratively; saved, switched and system themes select Epic artwork without changing other logos; expansion and missing-image fallback remain usable');
  assert(document.querySelector('.provider-card[data-provider="xbox"]')&&document.querySelector('.provider-card[data-provider="playstation"]')&&document.querySelector('.provider-card[data-provider="nintendo"]'),'Console provider entry points missing.');
  const syncHost=document.querySelector('#purchase-sharing-humble [data-purchase-handoff]'),manual=syncHost.querySelector('[data-purchase-manual]');
  assert(document.querySelector('.provider-card[data-provider="humble"]').contains(syncHost)&&document.querySelectorAll('#purchase-sharing-humble').length===1,'Connection is separate or duplicated');
@@ -144,7 +146,7 @@ try{
    assert(operations.filter(n=>n==='beginProviderScan').length===before,'Dialog started a scan');
    button(prompt,'Cancel').click();
  }
- checks.push('All fifteen provider actions and dialogs use supported labels; single-action providers omit Quick update and opening instructions never starts an import');
+ checks.push('All provider actions and dialogs use supported labels; single-action providers omit Quick update and opening instructions never starts an import');
  navigate('settings');
  const beforeCancel=JSON.stringify(await writer.getDatabase()),beforeTheme=document.documentElement.dataset.ghTheme;
  assert(document.querySelector('#backup-scope-help').textContent.includes('not included')&&document.querySelector('#backup-scope-help').textContent.includes('relationships are reset'),'Backup controls omit exclusion or reconnect guidance');

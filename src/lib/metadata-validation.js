@@ -5,12 +5,12 @@ import {validateManifest} from './kindle-manifest.js';
 import {validateKindleCategoryPaths} from './kindle-categories.js';
 import {audiblePurchaseEvidence,audibleCalendarDate} from './audible-ownership.js';
 
-export const PROVIDER_SOURCES = Object.freeze({steam:'steam-store-browse-items',gog:'gog-account-library',epic:'epic-store-library','amazon-games':'amazon-games-collection',audible:'audible-library-page','libro-fm':'libro-fm-library',kindle:'amazon-kindle-content-library','amazon-video':'amazon-prime-video-purchases-library','fandango-at-home':'fandango-at-home-library',kobo:'kobo-my-books-library',manning:'manning-dashboard',fanatical:'fanatical-order-history',humble:'humble-purchase-library',nintendo:'nintendo-virtual-game-cards',playstation:'playstation-web-purchased-library',xbox:'xbox-web-library'});
-const HOSTS = {steam:['steampowered.com'],gog:['gog.com'],epic:['epicgames.com'],'amazon-games':['gaming.amazon.com','luna.amazon.com'],audible:['audible.com','audible.fr','audible.co.uk','audible.de','audible.ca','audible.com.au','audible.co.jp','audible.it','audible.es','audible.in','audible.com.br'],'libro-fm':['libro.fm'],'kindle':['amazon.com'],'amazon-video':['amazon.com'],'fandango-at-home':['athome.fandango.com'],kobo:['kobo.com'],manning:['manning.com'],fanatical:['fanatical.com'],humble:['humblebundle.com'],nintendo:['nintendo.com'],playstation:['playstation.com'],xbox:['xbox.com','microsoft.com']};
+export const PROVIDER_SOURCES = Object.freeze({steam:'steam-store-browse-items',gog:'gog-account-library',epic:'epic-store-library','amazon-games':'amazon-games-collection',audible:'audible-library-page','libro-fm':'libro-fm-library',kindle:'amazon-kindle-content-library','amazon-video':'amazon-prime-video-purchases-library','fandango-at-home':'fandango-at-home-library',kobo:'kobo-my-books-library',manning:'manning-dashboard',storybundle:'storybundle-library','neon-ichiban':'neon-ichiban-collection',fanatical:'fanatical-order-history',humble:'humble-purchase-library',nintendo:'nintendo-virtual-game-cards',playstation:'playstation-web-purchased-library',xbox:'xbox-web-library'});
+const HOSTS = {steam:['steampowered.com'],gog:['gog.com'],epic:['epicgames.com'],'amazon-games':['gaming.amazon.com','luna.amazon.com'],audible:['audible.com','audible.fr','audible.co.uk','audible.de','audible.ca','audible.com.au','audible.co.jp','audible.it','audible.es','audible.in','audible.com.br'],'libro-fm':['libro.fm'],'kindle':['amazon.com'],'amazon-video':['amazon.com'],'fandango-at-home':['athome.fandango.com'],kobo:['kobo.com'],manning:['manning.com'],storybundle:['storybundle.com'],'neon-ichiban':['neonichiban.com'],fanatical:['fanatical.com'],humble:['humblebundle.com'],nintendo:['nintendo.com'],playstation:['playstation.com'],xbox:['xbox.com','microsoft.com']};
 const FIELDS = {
   steam:['parentProviderItemId','ownershipBasis','steamAppId'],gog:[],epic:['parentProviderItemId','epicNamespace'],'amazon-games':['delivery','collectedOn','claimKey','claimProductKey','claimBasis','observationIds','deliveryDestination'],
   audible:['marketplace','libraryAction','libraryAvailability','audibleOwnershipBasis','audiblePurchaseEvidence','audibleRefundDates','audibleAcquiredOn'],'libro-fm':['csvImportKey','audiobookIsbn13'],kindle:['collections','originType','contentType','itemStatus','libraryCategory','ownershipBasis'],
-  'amazon-video':['entityType','libraryView','ownershipEvidence'],'fandango-at-home':['cardType'],kobo:['librarySection','ownershipBasis','titleEvidence','genres'],manning:['formats'],
+  'amazon-video':['entityType','libraryView','ownershipEvidence'],'fandango-at-home':['cardType'],kobo:['librarySection','ownershipBasis','titleEvidence','genres'],manning:['formats'],storybundle:['storyBundleOrigins','formats'],'neon-ichiban':['neonVariant','neonRemarqued'],
   fanatical:['bundleId','bundleTitle','bundleSlug','slug','drm','formats','steamAppId','steamAppIdVerified','purchaseOrigins','keyStatus','keyCheckedAt'],humble:['sourceBundle','purchaseId','entitlement','keyType','keyStatus','keyCheckedAt','expiresAt','steamAppId'],
   xbox:['productId','accessBasis','accessTypes','productKind','supportedPlatforms'],
   playstation:['productId','titleId','conceptId','accessBasis','membership','subscriptionService','isActive','isTrial'],
@@ -72,6 +72,20 @@ export function validateEnrichment(kind, value) {
   return result;
 }
 
+export function storyBundleOrigins(value) {
+  if (!Array.isArray(value) || value.length > 1000) throw Error('Invalid StoryBundle purchase list.');
+  const origins = new Map();
+  for (const entry of value) {
+    object(entry, 'StoryBundle purchase');
+    const title = text(entry.title, 500, 'StoryBundle purchase title');
+    if (!title) throw Error('StoryBundle purchase title is missing.');
+    const acquiredAt = date(entry.acquiredAt);
+    origins.set(JSON.stringify([title, acquiredAt]), { title, acquiredAt });
+  }
+  if (origins.size > 500) throw Error('Too many StoryBundle purchase observations for one book.');
+  return [...origins.values()];
+}
+
 /** Drop unknown fields without traversing arbitrary provider objects. Known
  * fields have explicit types/bounds; malformed input rejects the entire write. */
 export function validateMetadata(provider, value, {allowEnrichment = true} = {}) {
@@ -80,6 +94,21 @@ export function validateMetadata(provider, value, {allowEnrichment = true} = {})
   const result = {};
   for (const key of [...COMMON,...(FIELDS[provider]??[])]) {
     if (!Object.hasOwn(value,key)) continue;
+    if(provider==='storybundle'&&key==='storyBundleOrigins'){result[key]=storyBundleOrigins(value[key]);continue;}
+    if(provider==='neon-ichiban'&&key==='neonRemarqued'){
+      if(typeof value[key]!=='boolean')throw Error('Invalid Neon Ichiban remarque flag.');
+      result[key]=value[key];continue;
+    }
+    if(provider==='neon-ichiban'&&key==='imageUrl'){
+      const cover=value[key];
+      if(typeof cover==='string'&&/^https:\/\/assets\.neonichiban\.com\/[^?#]+$/u.test(cover))result[key]=url(cover);
+      continue;
+    }
+    if(provider==='storybundle'&&key==='imageUrl'){
+      const cover=value[key];
+      if(typeof cover==='string'&&/^https:\/\/storybundle\.com\/system\/book_covers\/\d+\/profile\/[\w.%+()-]+\.(?:jpg|jpeg|png|webp)$/iu.test(cover))result[key]=url(cover);
+      continue;
+    }
     if(provider==='audible'&&key==='audiblePurchaseEvidence'){result[key]=audiblePurchaseEvidence(value[key]);continue;}
     if(provider==='audible'&&key==='audibleRefundDates'){result[key]=strings(value[key],10000,10,key).map(audibleCalendarDate).sort();continue;}
     if(provider==='audible'&&key==='audibleAcquiredOn'){result[key]=audibleCalendarDate(value[key]);continue;}

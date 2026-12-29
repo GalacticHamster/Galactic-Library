@@ -29,7 +29,7 @@ import { BACKUP_RESTORE_CHUNK_BYTES, createBackup, parseBackup, parseBackupPrefe
 import { validateSyncHealth } from '../lib/sync-health.js';
 import { UI_PREFERENCES_KEY, validateUiPreferences } from '../lib/ui-preferences.js';
 import { refuseTooLargeForOlder } from '../lib/library-records.js';
-import { describeLegacyLimits, projectLegacyDatabase } from '../lib/legacy-backup.js';
+import { describeLegacyLimits, projectLegacyDatabase, refuseUnsupportedLegacyProviders } from '../lib/legacy-backup.js';
 import { createLibraryMatching } from './library-matching.js';
 import { createPersonalChanges } from './personal-changes.js';
 import { createIndexedDbStoreAdapter } from './indexeddb-library.js';
@@ -645,7 +645,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
   /** Everything that decides whether and how an older version can use the library. Changes nothing. */
   async function checkForOlderVersion(token, { version = '1.3.1' } = {}) {
     const { library, damaged } = await currentLibrary(); if (damaged.length) stop('damaged', `${damaged.length} damaged records cannot be written back. Repair your library first.`, { details: { damaged: damaged.length } });
-    try { refuseTooLargeForOlder(library, olderFormat(version)); } catch (error) { stop(error.code, error.message); }
+    try { refuseUnsupportedLegacyProviders(library); refuseTooLargeForOlder(library, olderFormat(version)); } catch (error) { stop(error.code, error.message); }
     sameAsBackup(library, token); return { itemCount: Object.keys(library.providerItems).length, notIncluded: version === '1.2.0' ? describeLegacyLimits(projectLegacyDatabase(library).report) : [], digest: await currentToken() };
   }
   /** Version 1.2.0 and earlier need the existing conversion after this step, which 1.3.1 and 1.3.0 use as it is. */
@@ -664,7 +664,7 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
         const { library, damaged } = await activeAdapter(generation).readLibrary();
         if (damaged.length) stop('damaged', `${damaged.length} damaged records cannot be written back. Repair your library first.`, { details: { damaged: damaged.length } });
         const checked = validateDatabase(structuredClone(library)); if (!equalStoredJson(checked, library)) stop('damaged', 'Your library did not pass the complete check. Repair it first.');
-        const version = olderFormat(options.version); try { refuseTooLargeForOlder(checked, version); } catch (error) { stop(error.code, error.message); }
+        const version = olderFormat(options.version); try { refuseUnsupportedLegacyProviders(checked); refuseTooLargeForOlder(checked, version); } catch (error) { stop(error.code, error.message); }
         sameAsBackup(library, token); if (options.version === '1.2.0') backup = { format: BACKUP_FORMAT, version: BACKUP_VERSION, database: active(token).valid.library };
         const { [INFO]: info } = await read(INFO), transaction = crypto.randomUUID(), cleanup = [...new Set([...(info?.cleanup ?? []), generation])]; report('activating');
         await decide({ ...jobs, [SCANS]: {}, [PREVIOUS]: null, [INFO]: null, [MIGRATION]: null, [RETURNED]: { format: 1, version, transaction, preparedBy: appVersion(), preparedAt: at(), cleanup, ...untilSettled() }, [DATABASE_STORAGE_KEY]: cancelAttempts(checked) },

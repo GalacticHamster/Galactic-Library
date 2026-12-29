@@ -44,7 +44,7 @@ import {VALIDATION_CERTIFICATE_KEY,createPersistentCertificateArea} from '../lib
 import {INSTALL_SECRET_META_KEY} from '../lib/account-binding.js';
 import {defaultYieldScheduler} from '../lib/cooperative-work.js';
 import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
-import {createOptionalHostCoordinator} from '../lib/optional-provider-hosts.js';
+import {createOptionalHostCoordinator, requireProviderSiteAccess} from '../lib/optional-provider-hosts.js';
 import {isAudibleOrigin,resolveAudibleMarketplace} from '../lib/provider-i18n.js';
 import {parseLibroFmCsv} from '../lib/libro-fm-csv.js';
 
@@ -231,7 +231,9 @@ function isProviderImportPage(provider, url) {
       || (provider === 'epic' && page.origin === 'https://store.epicgames.com')
       || (provider === 'amazon-games' && ((page.origin === 'https://gaming.amazon.com' && page.pathname.startsWith('/my-collection')) || (page.origin === 'https://luna.amazon.com' && page.pathname.startsWith('/claims/my-collection'))))
       || (provider === 'audible' && isAudibleOrigin(page.origin))
-      || (provider === 'libro-fm' && (page.origin === 'https://libro.fm' || page.origin === 'https://www.libro.fm'))
+      || (provider === 'libro-fm' && page.origin === 'https://libro.fm' && /^\/user\/library\/?$/u.test(page.pathname))
+      || (provider === 'storybundle' && page.origin === 'https://storybundle.com' && /^\/users\/\d+\/?$/u.test(page.pathname))
+      || (provider === 'neon-ichiban' && page.origin === 'https://neonichiban.com' && page.pathname === '/mycollection')
       || (provider === 'kindle' && page.origin === 'https://www.amazon.com')
       || (provider === 'amazon-video' && page.origin === 'https://www.amazon.com' && page.pathname.includes('/gp/video/'))
       || (provider === 'fandango-at-home' && page.origin === 'https://athome.fandango.com')
@@ -465,6 +467,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     try { sendResponse({ ok: true, statuses: audibleItemStatuses(request.items) }); } catch { sendResponse({ ok: false, error: 'Audible entries could not be validated. Reload the library page and retry.' }); }
     return undefined;
   }
+  if (request?.type === 'CHECK_PROVIDER_SITE_ACCESS') {
+    if (sender.id !== chrome.runtime.id || !isProviderImportPage(request.provider, sender.url)) {
+      sendResponse({ ok: false, error: 'This check is available only from the matching provider tab.' }); return undefined;
+    }
+    requireProviderSiteAccess(request.provider, sender.url, chrome).then(() => sendResponse({ ok: true }))
+      .catch(error => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
   if (request?.type === 'FETCH_FANATICAL_ORDERS') {
     if (!isProviderImportPage('fanatical', sender.url) || !sender.tab?.id) {
       sendResponse({ ok: false, error: 'Fanatical orders can be read only from a signed-in Fanatical tab.' });
@@ -634,11 +644,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     const timing = providerTiming(request), end = timing?.begin(request.type === 'GET_PROVIDER_PROFILE' ? 'provider_profile' : 'provider_start');
     const reply = value => { end?.(); providerResponse(timing, sendResponse, value); };
-    const read = request.beginScan === true
+    const read = requireProviderSiteAccess(request.provider, sender.url, chrome).then(() => request.beginScan === true
       ? ((request.confirmed === true || request.rememberedProfile === true) && Number.isInteger(sender.tab?.id)
         ? storageWriter.execute('beginProviderScan', [request.provider, request.profileLabel, request.mode, request.switchProfile, sender.tab.id, request.profileId, request.confirmed !== true && request.rememberedProfile === true, request.sourceAccountFingerprint, request.confirmed === true && request.confirmAccountReplace === true], timing)
         : Promise.reject(new Error('Confirm that the signed-in account matches the profile label.')))
-      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : storageWriter.providerLibrary(request.provider)).then(database => ({ database }));
+      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : storageWriter.providerLibrary(request.provider)).then(database => ({ database })));
     read.then(({ database, scanToken, forceFull, scanReason, profileLabel, profileId }) => {
       const activeId = profileId ?? database.providers?.[request.provider]?.activeProfileId;
       const state = database.providerProfiles?.[activeId]?.state ?? {};
@@ -706,6 +716,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.provider === 'manning' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full')) {
     sendResponse({ ok: false, error: 'Start a confirmed ebook import from the Manning dashboard.' }); return undefined;
   }
+  if (request.provider === 'storybundle' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
+    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+      item?.provider !== 'storybundle' || item.mediaType !== 'book' || item.ownership !== 'owned' ||
+      !/^\d{1,15}$/u.test(item.providerItemId ?? '') || !Array.isArray(item.metadata?.storyBundleOrigins) || !item.metadata.storyBundleOrigins.length))) {
+    sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in StoryBundle account and check its purchase pages.' }); return undefined;
+  }
+  if (request.provider === 'neon-ichiban' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
+    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+      item?.provider !== 'neon-ichiban' || item.mediaType !== 'book' || item.ownership !== 'owned' ||
+      !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/u.test(item.providerItemId ?? '')))) {
+    sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in Neon Ichiban My Collection page.' }); return undefined;
+  }
   const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'libro-fm', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
   if (!Array.isArray(request.items) || request.items.length > 50000) {
     sendResponse({ ok: false, error: 'The provider did not provide a valid game list.' });
@@ -720,7 +742,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     || item.metadata.formats.some(format => format !== 'epub' && format !== 'pdf')))) {
     sendResponse({ ok: false, error: 'Manning did not provide valid downloadable ebook records.' }); return undefined;
   }
-  const source = request.provider === 'manning' ? 'manning-dashboard' : request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
+  const source = request.provider === 'neon-ichiban' ? 'neon-ichiban-collection' : request.provider === 'storybundle' ? 'storybundle-library' : request.provider === 'manning' ? 'manning-dashboard' : request.provider === 'xbox' ? 'xbox-web-library' : request.provider === 'playstation' ? 'playstation-web-purchased-library' : request.provider === 'nintendo' ? 'nintendo-virtual-game-cards' : request.provider === 'steam'
     ? 'steam-store-browse-items'
     : request.provider === 'gog'
       ? 'gog-account-library'
@@ -773,7 +795,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   const timing = providerTiming(request), end = timing?.begin('provider_finish');
   const reply = value => { end?.(); providerResponse(timing, sendResponse, value); };
-  (request.type === 'COMMIT_PROVIDER_SCAN'
+  requireProviderSiteAccess(request.provider, sender.url, chrome).then(() => request.type === 'COMMIT_PROVIDER_SCAN'
     ? storageWriter.execute('commitProviderScan', [request.provider, request.items, syncDetails, request.snapshot, request.scanToken, sender.tab?.id, ['kobo', 'nintendo'].includes(request.provider), request.sourceAccountFingerprint], timing)
     : storageWriter.importUnscopedProviderItems(request.provider, request.items, syncDetails, request.snapshot))
     .then(async (result) => {

@@ -21,7 +21,7 @@ function freezeMarketplace(entry) {
 // optional host permissions requested when a user chooses that marketplace.
 export const AUDIBLE_MARKETPLACES = Object.freeze([
   freezeMarketplace({ code: 'us', host: 'www.audible.com', origin: 'https://www.audible.com', locale: 'en-US', language: 'en', dateOrder: 'MDY', currency: 'USD', currencySymbols: ['$'], optional: false, validationLevel: VALIDATION_LEVELS.LIVE_ACCOUNT_VALIDATED }),
-  freezeMarketplace({ code: 'fr', host: 'www.audible.fr', origin: 'https://www.audible.fr', locale: 'fr-FR', language: 'fr', dateOrder: 'DMY', currency: 'EUR', currencySymbols: ['€'], optional: true, validationLevel: VALIDATION_LEVELS.INFRASTRUCTURE_ONLY }),
+  freezeMarketplace({ code: 'fr', host: 'www.audible.fr', origin: 'https://www.audible.fr', locale: 'fr-FR', language: 'fr', dateOrder: 'DMY', currency: 'EUR', currencySymbols: ['€'], optional: true, validationLevel: VALIDATION_LEVELS.SYNTHETIC_VALIDATED }),
   freezeMarketplace({ code: 'uk', host: 'www.audible.co.uk', origin: 'https://www.audible.co.uk', locale: 'en-GB', language: 'en', dateOrder: 'DMY', currency: 'GBP', currencySymbols: ['£'], optional: true, validationLevel: VALIDATION_LEVELS.INFRASTRUCTURE_ONLY }),
   freezeMarketplace({ code: 'de', host: 'www.audible.de', origin: 'https://www.audible.de', locale: 'de-DE', language: 'de', dateOrder: 'DMY', currency: 'EUR', currencySymbols: ['€'], optional: true, validationLevel: VALIDATION_LEVELS.INFRASTRUCTURE_ONLY }),
   freezeMarketplace({ code: 'ca', host: 'www.audible.ca', origin: 'https://www.audible.ca', locale: 'en-CA', language: 'en', dateOrder: 'DMY', currency: 'CAD', currencySymbols: ['$', 'CA$', 'C$'], optional: true, validationLevel: VALIDATION_LEVELS.INFRASTRUCTURE_ONLY }),

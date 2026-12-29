@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createRelease, validateRuntime } from '../scripts/release.mjs';
+import { withWorker } from './storage.js';
 import {
   OPTIONAL_PROVIDER_TARGETS,
   OPTIONAL_SCRIPT_PREFIX,
@@ -115,9 +116,9 @@ test('Chrome and Firefox manifests declare optional_host_permissions without add
   assert.deepEqual(firefoxManifest.optional_permissions, ['notifications']);
 
   // Every registered optional target is declared in both Chrome and Firefox manifests.
-  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 11);
+  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 13);
   for (const manifest of [chromeManifest, firefoxManifest]) {
-    assert.equal(declaredOptionalOrigins(manifest).length, 11);
+    assert.equal(declaredOptionalOrigins(manifest).length, 13);
     for (const target of OPTIONAL_PROVIDER_TARGETS) {
       assert.equal(isTargetDeclaredInManifest(target, manifest), true, `${target.id} must be declared`);
       for (const file of [...target.js, ...target.css]) {
@@ -126,6 +127,28 @@ test('Chrome and Firefox manifests declare optional_host_permissions without add
     }
   }
 });
+
+test('an already-injected provider tab loses scan and commit authority after revocation', () => withWorker(async ({dispatch, memory}) => {
+  for (const [provider,url] of [['libro-fm','https://libro.fm/user/library'], ['audible','https://www.audible.fr/library/titles'], ['storybundle','https://storybundle.com/users/42'], ['neon-ichiban','https://neonichiban.com/mycollection']]) {
+    let granted = true;
+    globalThis.chrome.permissions = { contains: async () => granted };
+    const sender={id:chrome.runtime.id,url,tab:{id:52}};
+    const call=(type, fields={})=>dispatch({type,provider,...fields},sender);
+    assert.equal((await call('CHECK_PROVIDER_SITE_ACCESS')).ok, true);
+    const start = await call('GET_PROVIDER_SYNC_STATE',{beginScan:true,mode:'full',confirmed:true,profileLabel:'Synthetic account'});
+    assert.equal(start.ok,true,start.error);
+    const before = structuredClone(memory.values);
+    granted = false;
+    for (const [type, fields] of [['CHECK_PROVIDER_SITE_ACCESS', {}],
+      ['GET_PROVIDER_SYNC_STATE',{beginScan:true,mode:'full',confirmed:true,profileLabel:'Synthetic account'}],
+      ['COMMIT_PROVIDER_SCAN',{mode:'full',items:[{provider,providerItemId:provider==='neon-ichiban'?'11111111-aaaa-4444-9999-111111111111':'42',title:'Synthetic book',mediaType:'book',ownership:'owned',metadata:{storyBundleOrigins:[{title:'Synthetic bundle'}]}}],scanToken:start.scanToken}]]) {
+      const denied = await call(type, fields);
+      assert.equal(denied.ok,false);
+      assert.match(denied.error,/Site access is disabled/);
+    }
+    assert.deepEqual(memory.values, before);
+  }
+}));
 
 test('validateRuntime rejects unsafe or duplicate optional_host_permissions patterns', async () => {
   const release = await createRelease();
@@ -287,7 +310,7 @@ test('coordinator serializes overlapping reconciles and exposes accurate status 
   const frStatus = statuses.find((entry) => entry.id === fr.id);
   assert.equal(frStatus.granted, true);
   assert.equal(frStatus.registered, true);
-  assert.equal(frStatus.validationLevel, 'infrastructure-only');
+  assert.equal(frStatus.validationLevel, 'synthetic-validated');
 
   assert.equal(await isGrantedOptionalProviderOrigin('audible', 'https://www.audible.fr/library/titles', mock.browser), true);
   assert.equal(await isGrantedOptionalProviderOrigin('audible', 'https://www.audible.de/library/titles', mock.browser), false);

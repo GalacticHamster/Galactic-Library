@@ -73,6 +73,11 @@ test('Libro.fm session scan enriches earlier CSV-imported records without duplic
   const afterCsv = await writer.mergeProviderItems('libro-fm', csvItems, { source: 'libro-fm-library', syncMode: 'incremental' });
   const initialRecord = Object.values(afterCsv.providerItems).find((i) => i.provider === 'libro-fm');
   assert.match(initialRecord.providerItemId, /^csv:/u);
+  const other = { providerItemId: 'second', title: 'Another edition', ownership: 'owned', mediaType: 'audiobook' };
+  const additional = await writer.mergeProviderItems('audible', [other], { profileLabel: '' });
+  const otherId = Object.values(additional.providerItems).find(item => item.provider === 'audible').id;
+  await writer.saveReadingState(initialRecord.recordRef, {status:'reading',progress:37,access:'unknown',downloaded:false});
+  await writer.saveManualMatchDecision({itemIds:[initialRecord.id,otherId]}, 'different');
 
   // Subsequent session scan brings verified ISBN-13, detailUrl, and cover image
   const sessionItems = [{
@@ -96,13 +101,16 @@ test('Libro.fm session scan enriches earlier CSV-imported records without duplic
   }];
 
   const reconciledPreview = reconcileLibroFmRecords([initialRecord], sessionItems);
-  assert.equal(reconciledPreview.supersededCsvIds.length, 1);
-  assert.equal(reconciledPreview.items[0].acquiredAt, '2025-02-10T00:00:00.000Z');
+  assert.equal(reconciledPreview[0].providerItemId, initialRecord.providerItemId);
+  assert.equal(reconciledPreview[0].acquiredAt, '2025-02-10T00:00:00.000Z');
 
-  const afterSession = await writer.mergeProviderItems('libro-fm', sessionItems, { source: 'libro-fm-library', syncMode: 'incremental' });
+  const afterSession = await writer.replaceProviderItems('libro-fm', sessionItems, { source: 'libro-fm-library', syncMode: 'full' });
   const libroItems = Object.values(afterSession.providerItems).filter((i) => i.provider === 'libro-fm');
   assert.equal(libroItems.length, 1, 'Session enrichment must upgrade CSV record without creating a duplicate');
-  assert.equal(libroItems[0].providerItemId, '9780593152386');
+  assert.equal(libroItems[0].id, initialRecord.id);
+  assert.equal(libroItems[0].recordRef, initialRecord.recordRef);
+  assert.equal(afterSession.readingStates[initialRecord.recordRef].progress, 37);
+  assert.equal(Object.values(afterSession.manualMatchDecisions)[0].decision, 'different');
   assert.equal(libroItems[0].acquiredAt, '2025-02-10T00:00:00.000Z');
   assert.equal(libroItems[0].metadata.detailUrl, 'https://libro.fm/audiobooks/9780593152386-project-hail-mary');
   assert.equal(libroItems[0].metadata.audiobookIsbn13, '9780593152386');
@@ -112,6 +120,21 @@ test('Libro.fm session scan enriches earlier CSV-imported records without duplic
   const match = matchItems(restored.providerItems, [{ title: 'Project Hail Mary', mediaType: 'audiobook', authors: ['Andy Weir'] }]);
   assert.equal(match[0].matches[0]?.provider, 'libro-fm');
   assert.equal(match[0].matches[0]?.ownership, 'owned');
+});
+
+test('same-title CSV editions and ambiguous session identities remain separate', async () => {
+  const input = 'Audiobook name,Author(s),Narrator(s),Publication date,Purchase date\nOne book,Writer,First Narrator,2020-02-01,2025-02-03\nOne book,Writer,Second Narrator,2020-02-01,2025-08-03';
+  const imported = parseLibroFmCsv(input);
+  assert.equal(imported.items.length, 2);
+  const writer = createStorageWriter(createMemoryArea(), Promise.resolve());
+  const before = await writer.mergeProviderItems('libro-fm', imported.items, {});
+  const session = { ...imported.items[0], providerItemId:'9780593152386', metadata:{ authors:['Writer'], publicationDate:'2020-02-01', audiobookIsbn13:'9780593152386' } };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const saved = await writer.replaceProviderItems('libro-fm', [session], { syncMode:'full' });
+    assert.equal(Object.keys(saved.providerItems).length, 3);
+    assert.deepEqual(Object.values(saved.providerItems).filter(item => item.id in before.providerItems), Object.values(before.providerItems));
+    assert.deepEqual(saved.providerHistory, {});
+  }
 });
 
 test('Libro.fm privacy-safe structural diagnostic report omits titles, ISBNs, URLs, and credentials', () => {

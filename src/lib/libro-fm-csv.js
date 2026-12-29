@@ -149,7 +149,8 @@ export function parseLibroFmCsv(csvText) {
 
     const csvImportKey = libroFmCsvKey(title, authors);
     if (!csvImportKey) { skippedRows++; continue; }
-    const providerItemId = audiobookIsbn13 || csvImportKey;
+    const edition = [narrators.map(foldKey).sort().join('|').slice(0, 240), foldKey(publicationDate)].filter(Boolean).join(':');
+    const providerItemId = audiobookIsbn13 || (edition ? csvImportKey + ':' + edition : csvImportKey);
 
     if (itemsById.has(providerItemId)) {
       duplicateRows++;
@@ -183,38 +184,57 @@ export function parseLibroFmCsv(csvText) {
   };
 }
 
-// Reconcile incoming session-scanned Libro.fm records against existing CSV-only
-// records so session enrichment upgrades provisional csv:* holdings without
-// creating duplicates or losing earlier purchase dates.
+function editionEvidence(item) {
+  const { authors = [], narrators = [], publicationDate = '', audiobookIsbn13 } = item.metadata ?? {};
+  const names = list => list.map(foldKey).filter(Boolean).sort().join('|');
+  return { title: foldKey(item.title), authors: names(authors), narrators: names(narrators), date: foldKey(publicationDate),
+    isbn: normalizeIsbn13(audiobookIsbn13 || item.providerItemId) };
+}
+
+function sameEdition(left, right) {
+  if (left.isbn && right.isbn) return left.isbn === right.isbn;
+  if (!left.authors || left.title !== right.title || left.authors !== right.authors) return false;
+  const contradicts = key => left[key] && right[key] && left[key] !== right[key];
+  if (contradicts('narrators') || contradicts('date')) return false;
+  return Boolean(left.narrators && left.narrators === right.narrators || left.date && left.date === right.date);
+}
+
+// Use a verified ISBN as an alias when possible. Keep the stored key so
+// recordRef and decisions keyed by item ID remain attached.
 export function reconcileLibroFmRecords(existingItems = [], incomingItems = []) {
-  const existingCsvByKey = new Map();
+  const byId = new Map(), byIsbn = new Map(), byTitle = new Map();
+  const group = (map, key, value) => { if (key) { let rows = map.get(key); if (!rows) map.set(key, rows = []); rows.push(value); } };
   for (const item of existingItems) {
     if (item?.provider !== 'libro-fm') continue;
-    const key = item.metadata?.csvImportKey || (String(item.providerItemId ?? '').startsWith('csv:') ? item.providerItemId : libroFmCsvKey(item.title, item.metadata?.authors));
-    if (key && String(item.providerItemId ?? '').startsWith('csv:')) {
-      existingCsvByKey.set(key, item);
-    }
+    const evidence = editionEvidence(item), row = { item, evidence };
+    byId.set(item.providerItemId, row);
+    group(byIsbn, evidence.isbn, row);
+    group(byTitle, evidence.title, row);
   }
-
-  const supersededCsvIds = [];
-  const enriched = incomingItems.map((incoming) => {
-    const key = incoming.metadata?.csvImportKey || libroFmCsvKey(incoming.title, incoming.metadata?.authors);
-    const priorCsv = key ? existingCsvByKey.get(key) : null;
-    if (!priorCsv || priorCsv.providerItemId === incoming.providerItemId) return incoming;
-    supersededCsvIds.push(priorCsv.id ?? priorCsv.providerItemId);
+  const candidates = incomingItems.map(incoming => {
+    const direct = byId.get(incoming.providerItemId);
+    if (direct) return direct;
+    const evidence = editionEvidence(incoming), isbn = byIsbn.get(evidence.isbn);
+    if (isbn?.length) return isbn.length === 1 ? isbn[0] : null;
+    const isCsv = item => item.providerItemId.startsWith('csv:');
+    const compatible = (byTitle.get(evidence.title) ?? []).filter(row =>
+      (isCsv(incoming) || isCsv(row.item)) && sameEdition(row.evidence, evidence));
+    return compatible.length === 1 ? compatible[0] : null;
+  });
+  const claims = new Map();
+  candidates.forEach(candidate => { if (candidate) claims.set(candidate, (claims.get(candidate) ?? 0) + 1); });
+  return incomingItems.map((incoming, index) => {
+    const candidate = candidates[index];
+    if (!candidate || (claims.get(candidate) > 1 && candidate.item.providerItemId !== incoming.providerItemId)) return incoming;
+    const prior = candidate.item, metadata = { ...prior.metadata };
+    for (const [key, value] of Object.entries(incoming.metadata ?? {})) {
+      if (value && (!Array.isArray(value) || value.length)) metadata[key] = value;
+    }
     return {
       ...incoming,
-      acquiredAt: incoming.acquiredAt ?? priorCsv.acquiredAt ?? null,
-      metadata: {
-        ...priorCsv.metadata,
-        ...incoming.metadata,
-        csvImportKey: key,
-        authors: incoming.metadata?.authors?.length ? incoming.metadata.authors : (priorCsv.metadata?.authors ?? []),
-        narrators: incoming.metadata?.narrators?.length ? incoming.metadata.narrators : (priorCsv.metadata?.narrators ?? []),
-        publicationDate: incoming.metadata?.publicationDate || priorCsv.metadata?.publicationDate || ''
-      }
+      providerItemId: prior.providerItemId,
+      acquiredAt: [incoming.acquiredAt, prior.acquiredAt].filter(Boolean).sort()[0] ?? null,
+      metadata
     };
   });
-
-  return { items: enriched, supersededCsvIds };
 }

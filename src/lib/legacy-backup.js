@@ -14,6 +14,21 @@ const CONSOLES = ['nintendo', 'playstation', 'xbox'];
 const NAMES = { nintendo: 'Nintendo', playstation: 'PlayStation', xbox: 'Xbox' };
 const isObject = value => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
+export function refuseUnsupportedLegacyProviders(database) {
+  const newProviders = ['libro-fm', 'storybundle', 'neon-ichiban'];
+  const observed = new Set([
+    ...Object.keys(database.providers ?? {}),
+    ...Object.values(database.providerProfiles ?? {}).map(profile => profile.provider),
+    ...Object.values(database.providerItems ?? {}).map(item => item.provider),
+    ...Object.values(database.providerHistory ?? {}).map(entry => entry.item.provider)
+  ]);
+  if (newProviders.some(provider => observed.has(provider))) {
+    const error = Error('Older versions cannot open this library because it includes a newer provider. Use Export backup to keep the complete library in this version.');
+    error.code = 'unsupported-provider';
+    throw error;
+  }
+}
+
 /** The access state format 13 stores for this record's provider evidence. */
 function legacyOwnership(item) {
   const { provider, metadata = {}, ownership } = item;
@@ -54,6 +69,7 @@ function refuseTooLarge(database) {
  * it is not modified. `report` lists what format 13 cannot represent.
  */
 export function projectLegacyDatabase(database) {
+  refuseUnsupportedLegacyProviders(database);
   refuseTooLarge(database);
   const report = { consoleAccounts: [], accountLinks: 0, pendingRemovals: 0, multipleAccessRecords: 0, productIdentifiers: 0, shownUnconfirmed: 0, manning: false };
   const providerItems = Object.fromEntries(Object.entries(database.providerItems).map(([id, item]) => [id, legacyRecord(item, report)]));

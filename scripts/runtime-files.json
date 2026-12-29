@@ -274,5 +274,8 @@
   "src/lib/libro-fm-csv.js",
   "src/providers/libro-fm.js",
   "src/providers/libro-fm-content.js",
-  "icons/provider-icons/libro-fm-64.png"
+  "icons/provider-icons/libro-fm-64.png",
+  "src/providers/storybundle.js",
+  "src/providers/neon-ichiban.js",
+  "src/providers/purchased-books-content.js"
 ]

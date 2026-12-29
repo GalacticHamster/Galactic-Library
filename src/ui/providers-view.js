@@ -19,6 +19,12 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
  const companionCards=new Map(['humble','fanatical'].map(provider=>[provider,document.querySelector('#purchase-sharing-'+provider)]));
  const actions=createAccountActions({read:()=>database,select,rename});
  const management=createProfileManagementActions({read:()=>database,preview,remove,reset});
+ async function enableSite(site,target){
+   const permission=await requestOptionalHostPermission(target.id,globalThis.chrome);
+   if(!permission.granted)throw Error(`Site access for ${site.name} was not granted. Your saved library was not changed.`+(site.provider==='libro-fm'?' Import Libro.fm CSV works without site access.':''));
+   const outcome=await globalThis.chrome?.runtime?.sendMessage?.({type:'SYNC_OPTIONAL_PROVIDER_HOST',targetId:target.id,injectOpenTabs:true});
+   if(!outcome?.ok||!outcome.granted)throw Error(outcome?.error??`Could not enable the ${site.name} importer.`);
+ }
  function button(label,run){const b=node('button',label);b.type='button';b.disabled=busy;b.addEventListener('click',()=>{if(!busy)run();});return b;}
  function dialog(title){
    const root=node('dialog');root.className='account-dialog';const heading=node('h3',title);root.setAttribute('aria-label',title);root.append(heading);
@@ -65,7 +71,7 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
    const unambiguous=site.accounts.length===1&&current.state.connected&&current.state.lastSync;
    d.root.insertBefore(node('p',`On ${site.name}, sign in to ${nickname(p)}. ${unambiguous?'The panel remembers this saved account; choose another nickname before updating a different store account.':'Check the account nickname on the Galactic Library panel and confirm the signed-in account.'} Then choose ${label}. Opening the site does not start an import.`),d.feedback);
    if(site.provider==='fandango-at-home'&&mode==='quick')d.root.insertBefore(node('p','Fandango Quick update uses Recently Purchased View All grids when available. Otherwise it checks the full library using the reported totals. Full rescan always checks the complete supported listing.'),d.feedback);
-   const open=button('Open '+site.name+' website',async()=>{try{await openProvider(site.url);d.feedback.textContent='Provider page opened. Check the selected account and start the update there.';}catch(error){d.feedback.textContent=error.message;}});d.controls.append(open);d.root.showModal();
+   const open=button('Open '+site.name+' website',async()=>{try{const target=getOptionalTarget('gl-opt-'+site.provider);if(target)await enableSite(site,target);await openProvider(site.url);d.feedback.textContent='Provider page opened. Check the selected account and start the update there.';}catch(error){d.feedback.textContent=error.message;}});d.controls.append(open);d.root.showModal();
  }
  function resetAccount(site,p){
    const d=dialog('Reset import history · '+nickname(p));
@@ -142,9 +148,10 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
        row.append(label,revoke);accountHost.append(row);
        refreshAudibleControls().catch(()=>{});
      }
-     if(site.provider==='libro-fm'){
-       const target=getOptionalTarget('gl-opt-libro-fm');
+     const target=getOptionalTarget('gl-opt-'+site.provider);
+     if(target){
        const controls=node('p');controls.className='actions';
+       if(site.provider==='libro-fm'){
        const csvInput=node('input');csvInput.type='file';csvInput.accept='.csv,text/csv';csvInput.hidden=true;
        const csvButton=button('Import Libro.fm CSV',()=>csvInput.click());
        csvInput.addEventListener('change',async()=>{
@@ -156,24 +163,25 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
            status.textContent=`Imported ${res.importedCount} Libro.fm audiobook${res.importedCount===1?'':'s'} from CSV (${res.audiobookCount} stored locally). Earlier records were preserved.`;
          }catch(error){status.textContent=error.message;}
        });
+         controls.append(csvButton,csvInput);
+       }
        const revoke=button('Revoke site access',async()=>{
-         const res=await revokeOptionalHostPermission('gl-opt-libro-fm',globalThis.chrome);
+         const res=await revokeOptionalHostPermission(target.id,globalThis.chrome);
          revoke.hidden=true;
-         status.textContent=res.removed?'Removed optional site access for libro.fm. Previously imported audiobooks remain in your library.':'Optional site access for libro.fm was already inactive.';
+         status.textContent=res.removed?`Removed site access for ${site.name}. Previous imports remain in your library.`:`Site access for ${site.name} was already inactive.`;
        });
        revoke.hidden=true;
-       hasOptionalHostPermission('gl-opt-libro-fm',globalThis.chrome).then(perm=>{revoke.hidden=!perm.granted;}).catch(()=>{});
+       hasOptionalHostPermission(target.id,globalThis.chrome).then(perm=>{revoke.hidden=!perm.granted;}).catch(()=>{});
        link.addEventListener('click',async event=>{
          event.preventDefault();
-         if(!target)return;
-         const perm=await requestOptionalHostPermission(target.id,globalThis.chrome);
-         if(!perm.granted){status.textContent='Site access for libro.fm was not granted. You can still use Import Libro.fm CSV without site permissions. Your saved library was not changed.';return;}
-         try{await globalThis.chrome?.runtime?.sendMessage?.({type:'SYNC_OPTIONAL_PROVIDER_HOST',targetId:target.id,injectOpenTabs:true});}catch{}
-         revoke.hidden=false;
-         await openProvider(site.url);
-         status.textContent='Enabled libro.fm and opened your Libro.fm library.';
+         try{
+           await enableSite(site,target);
+           revoke.hidden=false;
+           await openProvider(site.url);
+           status.textContent=`Enabled site access for ${site.name} and opened its website.`;
+         }catch(error){status.textContent=error.message;}
        });
-       controls.append(csvButton,csvInput,revoke);accountHost.append(controls);
+       controls.append(revoke);accountHost.append(controls);
      }
      accountHost.append(link);
      if(companion)accountHost.append(node('p','When Humble Library or Fanatical Library is available, it handles its own store imports. Supported saved purchases share automatically with Galactic Library by default; the sharing setting above lets you turn this off. Otherwise use the Galactic Library importer on the website.'));

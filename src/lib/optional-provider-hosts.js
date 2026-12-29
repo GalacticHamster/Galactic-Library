@@ -3,6 +3,8 @@
 // Reusable optional host-permission and dynamic content-script infrastructure
 // for upcoming providers and international marketplaces.
 
+import { AUDIBLE_MARKETPLACES } from './provider-i18n.js';
+
 export const OPTIONAL_SCRIPT_PREFIX = 'gl-opt-';
 
 const AUDIBLE_OPTIONAL_SCRIPTS = Object.freeze([
@@ -47,7 +49,7 @@ function audibleOptionalTarget(code, host, label) {
     css: AUDIBLE_OPTIONAL_CSS,
     runAt: 'document_idle',
     world: 'ISOLATED',
-    validationLevel: 'infrastructure-only'
+    validationLevel: AUDIBLE_MARKETPLACES.find(marketplace => marketplace.code === code).validationLevel
   });
 }
 
@@ -78,6 +80,20 @@ export const OPTIONAL_PROVIDER_TARGETS = Object.freeze([
     runAt: 'document_idle',
     world: 'ISOLATED',
     validationLevel: 'infrastructure-only'
+  }),
+  freezeTarget({
+    id: 'gl-opt-storybundle', provider: 'storybundle', marketplace: null,
+    label: 'StoryBundle (storybundle.com)', origin: 'https://storybundle.com',
+    origins: ['https://storybundle.com/*'], matches: ['https://storybundle.com/users/*'],
+    js: ['shared/theme.js','src/providers/floating-panel.js','src/providers/storybundle.js','src/providers/purchased-books-content.js'],
+    css: ['shared/theme.css'], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'synthetic-validated'
+  }),
+  freezeTarget({
+    id: 'gl-opt-neon-ichiban', provider: 'neon-ichiban', marketplace: null,
+    label: 'Neon Ichiban (neonichiban.com)', origin: 'https://neonichiban.com',
+    origins: ['https://neonichiban.com/*'], matches: ['https://neonichiban.com/mycollection*'],
+    js: ['shared/theme.js','src/providers/floating-panel.js','src/providers/neon-ichiban.js','src/providers/purchased-books-content.js'],
+    css: ['shared/theme.css'], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'live-account-validated'
   })
 ]);
 
@@ -389,6 +405,13 @@ export async function isGrantedOptionalProviderOrigin(provider, url, browser = g
   if (!target || target.provider !== provider) return false;
   const status = await hasOptionalHostPermission(target.id, browser, { targets });
   return status.granted;
+}
+
+export async function requireProviderSiteAccess(provider, url, browser = globalThis.chrome) {
+  if (provider !== 'libro-fm' && getOptionalTargetByOrigin(url)?.provider !== provider) return;
+  if (!await isGrantedOptionalProviderOrigin(provider, url, browser)) {
+    throw Error('Site access is disabled. Enable it again in Galactic Library → Providers before checking this library.');
+  }
 }
 
 // Serializes reconciliation calls inside the background service worker so

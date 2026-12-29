@@ -9,6 +9,11 @@ import { listed, mixedLibrary, newLibrary, releasedLibrary } from './library-ope
 import { providerSyncSnapshot, providerSyncValue } from './provider-sync-fixture.js';
 import { GROUP, RECEIPTS_KEY, SCANS_KEY, createLibraryOperations, mergeTitle, removeRetainedAccount } from '../src/background/library-operations.js';
 import { normalizeProviderItem, rebuildCanonicalItems, validateDatabase } from '../src/lib/models.js';
+import { parseLibroFmCsv } from '../src/lib/libro-fm-csv.js';
+import { createBackup, parseBackup } from '../src/lib/storage.js';
+import { refuseUnsupportedLegacyProviders } from '../src/lib/legacy-backup.js';
+import '../src/providers/storybundle.js';
+import '../src/providers/neon-ichiban.js';
 
 const values = Object.values, entries = Object.entries, failure = async work => { try { await work(); } catch (error) { return error; } throw Error('Nothing was refused.'); };
 const complete = library => json(inOrder({ canonicalItems: rebuildCanonicalItems(library.providerItems, library.manualMatchDecisions, library.canonicalItems, library.editionSeparations) })).canonicalItems;
@@ -35,6 +40,90 @@ function same(now, expected, about, groups = false) { if (groups) { const { cano
 const removed = (before, now) => Object.keys(before.providerItems).filter(id => !now.providerItems[id]);
 
 addGroups({
+  async 'expansion-books'() {
+    const dom = html => new DOMParser().parseFromString(html, 'text/html');
+    const accountUrl = 'https://storybundle.com/users/42';
+    const index = dom('<a href="/logout">Log Out</a><table><tr><td><label>Synthetic bundle</label><em>Purchased on May 3, 2025</em><a href="/downloads/fixture-capability-one">Open</a></td></tr></table>');
+    const [purchase] = GalacticStoryBundle.readIndex(index, accountUrl);
+    assert.equal(purchase.acquiredAt, '2025-05-03T00:00:00.000Z');
+    assert.ok(/fixture-capability-one$/.test(purchase.page), 'private URL is used only inside acquisition');
+    const detail = dom('<div class="section_container"><h4>Synthetic bundle</h4><ul>' +
+      '<li class="book"><a href="/books/35/download/fixture-capability-two"><img src="/system/book_covers/42/profile/cover.jpg?123"><div class="title"><label>First ebook</label></div></a></li>' +
+      '<li><a href="/books/36/download/fixture-capability-two"><img src="https://elsewhere.invalid/private.jpg?token=fixture"><div class="title">Second ebook</div></a></li>' +
+      '<li class="book"><a href="/downloads/fixture-capability-three"><div class="title">Unlicensed advertisement</div></a></li></ul></div>');
+    const story = GalacticStoryBundle.readBundle(detail, purchase);
+    assert.equal(story.items.length, 2);
+    assert.equal(story.unresolved, 1);
+    assert.ok(!JSON.stringify(story).includes('fixture-capability'));
+    assert.equal(story.items[1].metadata.imageUrl, undefined);
+
+    const variant = { uuid:'11111111-aaaa-4444-9999-111111111111', full_title:'Synthetic comic #2', series_run:{title:'Synthetic comic'},
+      variant_identifier:'Variant A', has_remarqued_editions:true, owned_editions_count:2,
+      creators:[{creator:{display_name:'Synthetic Writer'},creator_role:'Writer'}] };
+    const lists = GalacticNeonIchiban.parsePage({ pages_count:1,total_count:3,books:[
+      variant, { ...variant, uuid:'22222222-aaaa-4444-9999-111111111111', variant_identifier:'Variant B' },
+      { ...variant, uuid:'33333333-aaaa-4444-9999-111111111111', owned_editions_count:0 }
+    ]});
+    assert.equal(lists.items.length, 2);
+    assert.equal(lists.unresolved, 1);
+    assert.equal(lists.items[0].metadata.issue, '2');
+    const old = await releasedLibrary(mixedLibrary(random(8), 10));
+    const next = await newLibrary(old.library());
+    for (const [provider,found] of [['storybundle',story.items],['neon-ichiban',lists.items]]) {
+      const begin = () => next.operations.execute('beginProviderScan',[provider,'Fixture account','full',false,12]);
+      const commit = async (items, incomplete) => {
+        const scan = await begin();
+        return next.operations.execute('commitProviderScan',[provider,items,{syncMode:'full',fullSyncAt:'2026-01-01T00:00:00.000Z',scanDiagnostics:{incomplete}},undefined,scan.scanToken,12]);
+      };
+      await commit(found,false);
+      const initial = (await next.library()), before = values(initial.providerItems).filter(i=>i.provider===provider);
+      const first = before.find(i=>i.providerItemId===found[0].providerItemId);
+      await next.run('saveReadingState',[first.recordRef,{status:'reading',progress:41,access:'unknown',downloaded:false}]);
+      const upgraded = provider==='storybundle'?{...found[0],metadata:{...found[0].metadata,storyBundleOrigins:[{title:'Second synthetic purchase',acquiredAt:'2026-01-01'}]}}:found[0];
+      await commit([upgraded],true);
+      const saved = parseBackup(createBackup(await next.library()));
+      const after = values(saved.providerItems).filter(i=>i.provider===provider);
+      assert.deepEqual(after.map(i=>i.recordRef).sort(),before.map(i=>i.recordRef).sort());
+      assert.equal(saved.readingStates[first.recordRef].progress,41);
+      assert.deepEqual(saved.providerHistory,{});
+      if(provider==='storybundle')assert.equal(after.find(i=>i.recordRef===first.recordRef).metadata.storyBundleOrigins.length,2);
+      else assert.deepEqual(after.map(i=>i.metadata.neonVariant).sort(),['Variant A','Variant B']);
+      let downgradeError;
+      try { refuseUnsupportedLegacyProviders(saved); } catch (error) { downgradeError = error.code; }
+      assert.equal(downgradeError,'unsupported-provider');
+      const another = await next.operations.execute('beginProviderScan',[provider,'Second fixture account','full',true,18]);
+      await next.operations.execute('commitProviderScan',[provider,[found[0]],{syncMode:'full'},undefined,another.scanToken,18]);
+      const separated = values((await next.library()).providerItems).filter(item => item.provider===provider&&item.providerItemId===first.providerItemId);
+      assert.equal(separated.length,2);
+      assert.equal(new Set(separated.map(item=>item.profileId)).size,2);
+    }
+    return { distinctSources:2, preservedReadingProgress:41 };
+  },
+
+  async 'libro-identities'() {
+    const provider = 'libro-fm', date = '2026-01-01T00:00:00.000Z';
+    const { items:[csv] } = parseLibroFmCsv('Audiobook name,Author(s),Narrator(s)\nSynthetic book,Writer,Reader');
+    csv.providerItemId = csv.metadata.csvImportKey;
+    const old = await releasedLibrary(mixedLibrary(random(6), 10));
+    await old.run('mergeProviderItems', [provider, [csv], { fullSyncAt:date }]);
+    const initial = old.library();
+    const record = values(initial.providerItems).find(item => item.provider === provider);
+    await old.run('saveReadingState', [record.recordRef, { status:'reading', progress:32, access:'unknown', downloaded:false }]);
+    const next = await newLibrary(old.library());
+    const account = active(initial, provider), title = { ...csv, providerItemId:'9780593152386', metadata:{ ...csv.metadata, audiobookIsbn13:'9780593152386' } };
+    for (const mode of ['incremental','full']) {
+      const begun = await next.operations.execute('beginProviderScan', beginArgs(provider,account,mode));
+      assert.equal(begun.forceFull, false);
+      await next.operations.execute('commitProviderScan', [provider,[title],{syncMode:mode},undefined,begun.scanToken,1,false,null]);
+      const stored = await next.library(), books = values(stored.providerItems).filter(item => item.provider === provider);
+      assert.equal(books.length, 1, 'one stored edition');
+      assert.equal(books[0].recordRef, record.recordRef, 'original reading identity');
+      assert.equal(books[0].metadata.audiobookIsbn13, title.providerItemId);
+      assert.equal(stored.readingStates[record.recordRef].progress,32);
+    }
+    return { sameIdentity:true, readingProgress:32 };
+  },
+
   /** The background ends after each transaction of a large import. The next start completes it, and nothing is retired early. */
   async stopped({ from = 1, every = 3, added = 950 } = {}) {
     let total = Infinity, tested = 0, partial = 0;

@@ -31,13 +31,14 @@
       if (!state?.ok) throw new Error(state?.error ?? 'Could not read the local Libro.fm sync state.');
       const fullRescan = mode === 'full' || !state.hasFullBaseline;
       status.textContent = fullRescan ? 'Scanning your Libro.fm library...' : 'Checking for new Libro.fm audiobooks...';
-      const { items, pagesRead, snapshot } = await globalThis.GalacticLibroFm.fetchLibroFmLibrary(({ pagesRead: p, audiobooks }) => {
+      const { items, pagesRead } = await globalThis.GalacticLibroFm.fetchLibroFmLibrary(({ pagesRead: p, audiobooks }) => {
         status.textContent = `Reading Libro.fm library: ${p} page${p === 1 ? '' : 's'} checked; ${audiobooks} audiobooks found.`;
-      }, fullRescan ? null : state.syncState?.knownProviderItemIds ?? []);
-      status.textContent = items.length ? `Saving ${items.length} Libro.fm audiobook${items.length === 1 ? '' : 's'} locally...` : 'No new Libro.fm titles; recording the completed check...';
-      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'libro-fm', mode: fullRescan ? 'full' : 'incremental', items, snapshot });
+      });
+      if(!items.length)throw Error('No readable Libro.fm audiobooks were found. Confirm that your signed-in library is loaded. Earlier records were kept.');
+      status.textContent = `Saving ${items.length} Libro.fm audiobook${items.length === 1 ? '' : 's'} locally...`;
+      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'libro-fm', mode: fullRescan ? 'full' : 'incremental', items, scanDiagnostics: { incomplete: true } });
       if (!response?.ok) throw new Error(response?.error ?? 'Libro.fm import did not complete.');
-      status.textContent = `${fullRescan ? 'Full rescan' : 'Quick update'} complete (${pagesRead} page${pagesRead === 1 ? '' : 's'}). ${response.audiobookCount} Libro.fm audiobook${response.audiobookCount === 1 ? '' : 's'} stored locally.`;
+      status.textContent = `Checked ${pagesRead} page${pagesRead === 1 ? '' : 's'}. ${response.audiobookCount} Libro.fm audiobook${response.audiobookCount === 1 ? '' : 's'} stored locally. Complete library coverage is unverified. Earlier records were kept.`;
     } catch (error) {
       status.textContent = error.message;
     } finally {

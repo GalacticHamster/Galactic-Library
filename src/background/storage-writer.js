@@ -46,7 +46,7 @@ import { createLegacyBackup, projectLegacyDatabase, describeLegacyLimits, LEGACY
 import { validateProviderSnapshot } from '../lib/provider-snapshot.js';
 import { validateContentReview, CONTENTS_PARSER_VERSION } from '../lib/contents.js';
 import { identityConflicts, identityEvidence, editionEnrichmentConflicts } from '../lib/identity.js';
-import { PROVIDER_SOURCES } from '../lib/metadata-validation.js';
+import { PROVIDER_SOURCES, storyBundleOrigins } from '../lib/metadata-validation.js';
 import { text } from '../lib/validation.js';
 import { needsGoogleBooksEnrichment } from '../lib/enrichment.js';
 import { validateEnrichment } from '../lib/metadata-validation.js';
@@ -2056,6 +2056,17 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
   async function replaceIntoDatabase(provider, values, syncDetails = {}, snapshot, authoritativeDatabase = null, beforeSave = null, completion = null) {
     if (!PROVIDERS.includes(provider)) throw new Error('Invalid provider.');
     if (!Array.isArray(values) || values.length > 50000) throw new Error('Import needs a bounded item list.');
+    if (['storybundle', 'neon-ichiban'].includes(provider)) {
+      const { fullSyncAt, ...safe } = syncDetails;
+      return mergeIntoDatabase(provider, values, safe.scanDiagnostics?.incomplete ? safe : syncDetails, authoritativeDatabase, null, beforeSave, completion);
+    }
+    if (provider === 'libro-fm' || provider === 'audible' && syncDetails.marketplace && syncDetails.marketplace !== 'us') {
+      if (provider === 'audible') validateProviderSnapshot(provider, values, snapshot);
+      const { fullSyncAt, ...safe } = syncDetails;
+      return mergeIntoDatabase(provider, values, {
+        ...safe, scanDiagnostics: { ...safe.scanDiagnostics, incomplete: true, coverageLimit: 'unverified-marketplace-coverage' }
+      }, authoritativeDatabase, null, beforeSave, completion);
+    }
     if (['fandango-at-home', 'audible', 'kobo'].includes(provider) && snapshot?.complete === false) {
       validateProviderSnapshot(provider, values, snapshot);
       const { fullSyncAt, ...safe } = syncDetails;
@@ -2141,12 +2152,6 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const retained = Object.fromEntries(Object.entries(database.providerItems).filter(([, item]) => item.profileId !== profile.profileId));
     const historicalById = historicalRecords(database, profile.profileId);
     if (activeTiming) activeTiming.recordsNormalized = (activeTiming.recordsNormalized ?? 0) + values.length;
-    if (provider === 'libro-fm') {
-      const existingLibro = Object.values(database.providerItems).filter(i => i.profileId === profile.profileId && i.provider === 'libro-fm');
-      const reconciled = reconcileLibroFmRecords(existingLibro, values);
-      values = reconciled.items;
-      for (const oldId of reconciled.supersededCsvIds) delete database.providerItems[oldId];
-    }
     let incoming = timed('entry_validation', () => values.map((value) => {
       if (provider === 'humble') value = preserveHumbleEntitlementReference(database, profile, value);
       const item = normalizeProviderItem({ ...value, provider, profileId: profile.profileId, recordRef: undefined, observedAt: now }, now, { allowEnrichment: false, profileKeySpace: profile.keySpace });
@@ -2293,17 +2298,22 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }
     if (provider === 'libro-fm') {
       const existingLibro = Object.values(database.providerItems).filter(i => i.profileId === profile.profileId && i.provider === 'libro-fm');
-      const reconciled = reconcileLibroFmRecords(existingLibro, values);
-      values = reconciled.items;
+      values = reconcileLibroFmRecords(existingLibro, values);
       preparedIncoming = null;
-      for (const oldId of reconciled.supersededCsvIds) delete database.providerItems[oldId];
     }
     const audible = audibleHistoryDetails(provider, syncDetails, profile, now); syncDetails = audible.details;
     let incoming = preparedIncoming ?? timed('entry_validation', () => normalizedIncoming(database, provider, profile, values));
+    if (provider === 'storybundle') incoming = incoming.map(item => {
+      const previous = database.providerItems[item.id];
+      if (!previous) return item;
+      const origins = storyBundleOrigins([...(previous.metadata.storyBundleOrigins ?? []), ...(item.metadata.storyBundleOrigins ?? [])]);
+      const acquiredAt = [item.acquiredAt, previous.acquiredAt, ...origins.map(origin => origin.acquiredAt)].filter(Boolean).sort()[0] ?? null;
+      return { ...item, acquiredAt, metadata: { ...previous.metadata, ...item.metadata, storyBundleOrigins: origins } };
+    });
     if (provider === 'audible') incoming = enrichAudibleRecords(database, profile.profileId, incoming, audible.history);
     const unique = new Map(incoming.map((item) => [item.id, item]));
     const syncHealth = successfulSyncHealth(database, provider, [...unique.values()], false, syncDetails);
-    if (['amazon-games', 'steam', 'fanatical', 'humble', 'fandango-at-home', 'audible', 'kobo', 'epic'].includes(provider) && syncDetails.syncMode === 'full') syncHealth.mode = 'full';
+    if (['amazon-games', 'steam', 'fanatical', 'humble', 'fandango-at-home', 'audible', 'libro-fm', 'storybundle', 'neon-ichiban', 'kobo', 'epic'].includes(provider) && syncDetails.syncMode === 'full') syncHealth.mode = 'full';
     reconcileMediaChanges(database, incoming);
     database.providerItems = { ...database.providerItems, ...Object.fromEntries(unique) };
     for (const [ref, entry] of Object.entries(database.providerHistory)) if (entry.item.provider === provider && entry.item.profileId === profile.profileId && unique.get(entry.item.id)?.recordRef === ref) delete database.providerHistory[ref];

@@ -109,6 +109,15 @@ test('Audible marketplace isolation: scanning audible.fr never retires or overwr
   assert.equal(frTwo.metadata.detailUrl, 'https://www.audible.fr/pd/Livre-Deux/B000000099');
   assert.equal(Object.keys(afterSecondFr.providerHistory).length, 0, 'US items must never move to Earlier imports');
 
+  let afterOmission;
+  const subset = frItems.slice(1);
+  const subsetSnapshot = Snap.completeProviderSnapshot('audible', subset, [Snap.completedScope('library', 1, 1, 'pagination-end', 1)]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    afterOmission = await writer.replaceProviderItems('audible', subset, { source: 'audible-library-page', syncMode: 'full', marketplace: 'fr' }, subsetSnapshot);
+  }
+  assert.equal(Object.keys(afterOmission.providerItems).length, 4, 'unverified international coverage cannot retire a holding even within the same marketplace');
+  assert.deepEqual(afterOmission.providerHistory, {});
+
   // 3. Backup/restore roundtrip preserves multi-marketplace Audible holdings
   const backup = createBackup(afterSecondFr);
   const restored = parseBackup(backup);

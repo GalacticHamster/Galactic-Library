@@ -286,6 +286,8 @@
     "https://www.audible.es/*",
     "https://www.audible.in/*",
     "https://www.audible.com.br/*",
-    "https://libro.fm/*"
+    "https://libro.fm/*",
+    "https://storybundle.com/*",
+    "https://neonichiban.com/*"
   ]
 }

@@ -195,18 +195,16 @@
     };
   }
 
-  async function fetchLibroFmLibrary(reportProgress = () => {}, knownItemIds = null) {
-    const incremental = Array.isArray(knownItemIds);
-    const known = new Set((incremental ? knownItemIds : []).map((id) => String(id).trim().toLowerCase()));
+  async function fetchLibroFmLibrary(reportProgress = () => {}) {
     const origin = global.location?.origin === 'https://www.libro.fm' ? 'https://www.libro.fm' : 'https://libro.fm';
     const itemsById = new Map();
     const visitedUrls = new Set();
     let currentUrl = `${origin}/user/library`;
     let pagesRead = 0;
-    let complete = false;
 
     for (let page = 1; page <= MAX_PAGES && currentUrl; page++) {
       if (visitedUrls.has(currentUrl)) break;
+      await global.GalacticSync?.checkSiteAccess('libro-fm');
       visitedUrls.add(currentUrl);
       reportProgress({ pagesRead: page - 1, audiobooks: itemsById.size });
 
@@ -229,33 +227,18 @@
 
       const pageItems = libroFmItemsFromDocument(doc, origin);
       pagesRead = page;
-      let newOnPage = 0;
       for (const item of pageItems) {
-        if (!itemsById.has(item.providerItemId)) {
-          itemsById.set(item.providerItemId, item);
-          if (!incremental || !known.has(item.providerItemId.toLowerCase())) newOnPage++;
-        }
+        if (!itemsById.has(item.providerItemId)) itemsById.set(item.providerItemId, item);
       }
       reportProgress({ pagesRead, audiobooks: itemsById.size });
 
-      if (incremental && pageItems.length > 0 && newOnPage === 0) {
-        complete = true;
-        break;
-      }
       const next = nextPageUrl(doc, currentUrl);
-      if (!next) {
-        complete = true;
-        break;
-      }
+      if (!next) break;
       currentUrl = next;
       await new Promise((resolve) => setTimeout(resolve, BETWEEN_PAGES_MS));
     }
 
-    const items = [...itemsById.values()];
-    const snapshot = !incremental && complete && global.GalacticProviderSnapshot
-      ? global.GalacticProviderSnapshot.completeProviderSnapshot('libro-fm', items, [global.GalacticProviderSnapshot.completedScope('library', items.length, null, 'pagination-end', pagesRead)])
-      : undefined;
-    return { items, pagesRead, complete, snapshot };
+    return { items: [...itemsById.values()], pagesRead };
   }
 
   global.GalacticLibroFm = {

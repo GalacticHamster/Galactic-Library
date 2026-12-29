@@ -5,6 +5,15 @@ This guide defines two repeatable, privacy-safe investigation workflows for upco
 1. **Agent-driven bounded live-account investigations** for providers where a maintainer test library is available (**StoryBundle**, **Neon Ichiban**, and **Izneo**).
 2. **Public evidence & privacy-safe user diagnostic collection** for providers requested by users where the maintainer does not hold an account (**Audible.fr** / international Audible marketplaces and **Libro.fm**).
 
+## Provider expansion sequence
+
+- **Milestone B:** International Audible and Libro.fm. Live-account validation remains open.
+- **Milestone C:** StoryBundle, Neon Ichiban and Izneo. Verify that Izneo is the intended account before implementing it. Basic comics acquisition can proceed independently of the S7/S8 matching and coverage work.
+- **Milestone D:** Steam and GOG coverage improvements.
+- **Milestone E:** PlayStation legacy coverage feasibility and, where verified, implementation.
+
+Companion maintenance is a separate workstream.
+
 ## Strict Privacy & Non-Collection Rules (All Providers)
 
 Never collect, log, persist, or export any of the following during live inspection or user diagnostics:
@@ -34,6 +43,8 @@ When the maintainer authenticates in a disposable validation browser profile, th
    - Ownership / entitlement signals (permanent purchase vs. subscription pass vs. resold/promo/free item).
 4. Produce a sanitized synthetic fixture in `tests/` before implementing the provider parser.
 
+Keep the dedicated validation browser and authenticated tabs open between investigations. Use separate disposable profiles for synthetic tests that write extension data. Request only the sign-in or challenge response from the user, then perform inspection directly. Restrict inspection output to the structural summary above, with names and identifier values replaced by synthetic examples in fixtures.
+
 ### Provider-Specific Verification Checklists
 
 #### StoryBundle (`storybundle.com`)
@@ -51,6 +62,16 @@ When the maintainer authenticates in a disposable validation browser profile, th
 - **Verify:** Exact structural distinction between **purchased albums** (`owned`) and **izneo Pass** subscription reads (`subscription`); series/tome/*Intégrale* numbering; language code; internal album ID and any ISBN/EAN exposure.
 - **Guard:** Respect Presumption of Ownership when viewing a purchases-only list; never treat general catalog or Pass browsing pages as owned items.
 
+### Milestone C acquisition evidence
+
+| Provider | Status | Authenticated contract and limits |
+|---|---|---|
+| StoryBundle | Implemented, synthetic validation and live purchase-page samples | The account purchase index is server-rendered at `/users/{account}`. Rows expose a bundle title, a date where available and a capability link to an HTML purchase page. The importer visits only those HTML pages and uses the numeric segment of each individual book link as the source identity. It never requests the book link or saves either capability segment. Two sampled purchases yielded named books, dated bundle provenance and public covers. An additional older page exposed untitled download controls. Its books remain unresolved. A repeated read of the same titled purchase returned the same book IDs. The sampled pages exposed no independent author identifiers or reliable per-book format list. The scan is limited to 60 listed purchases and three minutes of traversal, with a final account-index check. It never reconciles absence. |
+| Neon Ichiban | Basic acquisition implemented and live-account validated | **My Collection → Items** sends a same-origin GET to `/api/ni/collection/library/books`, with page number, page size and ordering. A two-page collection matched its reported item count without duplicate UUIDs, and repeated acquisition returned the same UUIDs. Positive `owned_editions_count` provides ownership for the returned book UUID. Explicit volume and issue designators, series, creators, public covers, variant identifiers and the presence of a remarqued edition are kept when supplied. There was no positive remarque in the live sample. Separate copies within an edition count and collected contents are not inferred. A missing entry never implies resale or independently confirmed non-ownership. A scan is limited to 100 pages and rechecks the first page before saving. |
+| Izneo | Correct platform confirmed, acquisition held | The French library at `/fr/bibliotheque` contained the intended series. Its native account UI read `POST /fr/api/web/library-v2` successfully with offset, limit and collection filters. A bounded direct replay returned HTTP 400. Native rows exposed album ID, EAN, original title, series and volume, but both ordinary and subscription link fields were populated in sampled rows. Numeric banner values were unclassified and the storefront **Lire** button only established access. Izneo also documents temporary registration reads appearing in the library. A purchases-only listing or a verified per-album entitlement discriminator is still needed before assigning Owned. No Izneo permission or importer is registered. |
+
+The new providers use per-site optional permissions and account-scoped additive saves. Regular backups retain the new records. Preparing for an older version is refused while a library contains a new provider that release cannot read.
+
 ---
 
 ## 2. Public Evidence & Privacy-Safe User Diagnostics (Audible.fr & Libro.fm)
@@ -62,6 +83,16 @@ Because the maintainer may not hold accounts on **Audible.fr** or **Libro.fm**, 
 1. **`infrastructure-only`** — Origin registered in `optional_host_permissions`, marketplace/locale metadata and date/currency parsers implemented and unit-tested; live DOM not yet verified.
 2. **`synthetic-validated`** — Parser verified against realistic synthetic HTML/CSV fixtures matching known storefront structure.
 3. **`live-account-validated`** — Verified against a real authenticated account (or privacy-safe structural diagnostic report from a real account) confirming selectors, pagination termination, and entitlement markers.
+
+| Acquisition path | Evidence |
+|---|---|
+| Audible US | Previously live-account validated |
+| Audible France | Synthetic marketplace partition, ownership labels, localized dates and purchase evidence. Live selectors, pagination and history labels remain open |
+| Other international Audible marketplaces | Infrastructure and locale parsing tested. Authenticated listing and history structure remain open |
+| Libro.fm CSV | Publicly documented column layout and synthetic parser, repeated import and reconciliation tests |
+| Libro.fm session | Infrastructure and synthetic field/URL probes. Authenticated purchased-library selectors, acquisition order and pagination remain open |
+
+International Audible and Libro.fm listings do not authorize retirement of unseen records. Libro.fm retains the saved record ID when a later scan can identify its edition unambiguously. Conflicting narration, conflicting publication dates or multiple plausible copies leave records separate. CSV import remains available without granting website access. Revoking website access blocks new scans and commits from pages that already loaded the panel.
 
 ### Audible.fr — Minimum Remaining Structural Unknowns
 

@@ -311,6 +311,7 @@
   function recordSaveState(state){if(lastDiagnostics&&!lastDiagnostics.readOnly&&['not-sent','committed','not-confirmed'].includes(state))lastDiagnostics.saveState=state;}
 
   async function fetchAudibleLibraryPage(page, recover = false) {
+    if(activeMarketplace()?.code!=='us')await global.GalacticSync?.checkSiteAccess('audible');
     const url = new URL('/library/titles', location.origin);
     url.searchParams.set('pageSize', String(PAGE_SIZE));
     url.searchParams.set('page', String(page));
@@ -406,13 +407,14 @@
       }
       if(pageData.pagination.selectedPage!==null&&pageData.pagination.selectedPage!==page)fail('returned-page-mismatch','Audible returned a different library page than requested. No library changes were saved.');
       if (!pageData.next) {
-        if(recover&&expectedCount===null&&!pageData.pagination.terminal&&pageData.pagination.selectedPage===null&&!pageData.pagination.targets.length)coverageUnverified=true;
+        if(recover&&expectedCount===null&&!pageData.pagination.terminal)coverageUnverified=true;
         finished = true; break;
       }
       await wait(BETWEEN_PAGES_MS);
     }
     if (!finished&&!failedPages) {if(recover&&itemsById.size){failedPages++;limitReached=true;}else throw new Error(`Audible reached its ${MAX_PAGES}-page limit before the end of the library.`);}
     if (!itemsById.size && !incremental) throw new Error('Audible returned no readable library titles. Please try again later.');
+    if(recover&&!incremental&&activeMarketplace().code!=='us')coverageUnverified=true;
     let items = [...itemsById.values()];
     if(recover&&!incremental&&expectedCount!==null&&items.length!==expectedCount)failedPages=Math.max(1,failedPages);
     const incomplete=recover&&Boolean(failedItems||failedPages||coverageUnverified);
@@ -779,11 +781,13 @@
         }
         return doc;
       },
-      choose(select,option){
+      async choose(select,option){
+        if(activeMarketplace().code!=='us')await global.GalacticSync?.checkSiteAccess('audible');
         if(select.disabled||option.disabled||select.ownerDocument!==frame.contentDocument)throw Error('history-control-unavailable');
         select.value=option.value;select.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
       },
-      follow(control){
+      async follow(control){
+        if(activeMarketplace().code!=='us')await global.GalacticSync?.checkSiteAccess('audible');
         if(control.ownerDocument!==frame.contentDocument)throw Error('history-control-unavailable');
         if(control.hasAttribute('href')){const url=new URL(control.getAttribute('href'),frame.contentDocument.URL);if(url.origin!==global.location.origin||url.pathname.replace(/\/$/u,'')!==path)throw Error('history-control-unavailable');frame.contentWindow.location.href=url.href;}
         else control.click();
@@ -795,6 +799,7 @@
   // native controls, not invented filter URLs. No imports or ownership writes.
   // The optional driver is used only by disposable tests, never from messages.
   async function probePurchaseHistoryAccess({knownItemIds=null,driverFactory=historyFrame,timeoutMs=15000,pollMs=150,progress=()=>{}}={}){
+    if(driverFactory===historyFrame&&activeMarketplace()?.code!=='us')await global.GalacticSync?.checkSiteAccess('audible');
     const result={format:1,provider:'audible',purpose:'automatic-history-access',readOnly:true,historyComplete:false,accountVerified:false,state:'blocked',reason:'history-access-not-verified',availableYears:[],documentNavigationObserved:false};
     let driver;
     const origin=marketplaceForOrigin(global.location?.origin)?global.location.origin:'https://www.audible.com';
@@ -822,7 +827,7 @@
         const views=[...current.doc.querySelectorAll('select')].filter(select=>[...select.options].some(option=>/^your orders$/iu.test(textOf(option))));
         if(views.length!==1)throw Error('history-control-unavailable');
         const option=[...views[0].options].find(option=>/^your orders$/iu.test(textOf(option)));
-        driver.choose(views[0],option);current=await waitFor(current.doc,{view:'orders'});
+        await driver.choose(views[0],option);current=await waitFor(current.doc,{view:'orders'});
       }
       result.initial=current.report;
       const options=[...current.select.options].filter(option=>/^\d{4}$/u.test(textOf(option))&&!option.disabled);
@@ -833,7 +838,7 @@
       if(target===undefined)throw Error('history-year-unavailable');
       const option=options.find(option=>Number(textOf(option))===target);result.targetYear=target;
       progress('Checking whether Audible can open another year automatically...');
-      driver.choose(current.select,option);
+      await driver.choose(current.select,option);
       const changed=await waitFor(current.doc,{view:'orders',year:target});result.selected=changed.report;
       result.documentNavigationObserved=true;result.state='navigation-verified';result.reason=null;
       // A successful switch proves neither all-page traversal nor refunds. The
@@ -845,6 +850,7 @@
     return result;
   }
   async function scanHistoryPart({mode='full',now=new Date(),driverFactory=historyFrame,timeoutMs=15000,pollMs=150,progress=()=>{},kind='purchases'}={}){
+    if(driverFactory===historyFrame&&activeMarketplace()?.code!=='us')await global.GalacticSync?.checkSiteAccess('audible');
     const origin=marketplaceForOrigin(global.location?.origin)?global.location.origin:'https://www.audible.com';
     const marketplace=activeMarketplace(origin);
     const gift=kind==='gifts',historyPath=gift?'/account/gift-history':'/account/purchase-history';
@@ -898,9 +904,9 @@
         const selects=[...current.doc.querySelectorAll('select')].filter(s=>[...s.options].some(o=>(gift?/^gifts? received$/iu:/^your orders$/iu).test(textOf(o)))&&(gift||[...s.options].some(o=>/^refund history$/iu.test(textOf(o)))));
         if(selects.length!==1)throw Error('history-controls');
         const option=[...selects[0].options].find(o=>(gift?/^gifts? received$/iu:view==='orders'?/^your orders$/iu:/^refund history$/iu).test(textOf(o)));
-        driver.choose(selects[0],option);current=await ready(current.doc,view);
+        await driver.choose(selects[0],option);current=await ready(current.doc,view);
       }
-      if(year!==undefined&&current.report.selectedTime!==year){const select=yearSelect(current.doc),option=[...select.options].find(o=>textOf(o)===String(year)&&!o.disabled);if(!option)throw Error('history-year-unavailable');driver.choose(select,option);current=await ready(current.doc,view,year);}
+      if(year!==undefined&&current.report.selectedTime!==year){const select=yearSelect(current.doc),option=[...select.options].find(o=>textOf(o)===String(year)&&!o.disabled);if(!option)throw Error('history-year-unavailable');await driver.choose(select,option);current=await ready(current.doc,view,year);}
       if(gift&&year!==undefined)current=await ready(null,view,year);
     };
     const continuation=doc=>{
@@ -1049,7 +1055,7 @@
                   if(!emptyHistory(doc,view))throw Error('history-empty-unconfirmed');
                 }
                 const page=continuation(doc);if(!page.next)break;
-                if(typeof driver.follow!=='function')throw Error('history-next-unverified');driver.follow(page.next);current=await ready(doc,view,year);
+                if(typeof driver.follow!=='function')throw Error('history-next-unverified');await driver.follow(page.next);current=await ready(doc,view,year);
                 if(page.expectedPage!==null&&continuation(current.doc).currentPage!==page.expectedPage)throw Error('history-pagination-unverified');
               }
               if(gift&&giftExpected!==null&&giftRowsRead!==giftExpected)throw Error('history-count-mismatch');

@@ -40,6 +40,15 @@ export function createItemDetailsBody(canonical,records,database,tools,state={se
       if(entry.override||entry.reviewed||entry.inferred)record.append(text('small','Original provider observation: '+entry.observedAccess));
       if(entry.acquiredAt)record.append(text('small','Acquired / added: '+formatDate(entry.acquiredAt,{time:false})));
       if(entry.observedAt)record.append(text('small','Last observed: '+formatDate(entry.observedAt,{time:false})));
+      if(entry.record.metadata.storyBundleOrigins?.length){
+        const purchases=text('details','');
+        purchases.append(text('summary','StoryBundle purchases'));
+        const list=text('ul','');
+        for(const bundle of entry.record.metadata.storyBundleOrigins)list.append(text('li',bundle.title+(bundle.acquiredAt?` · ${formatDate(bundle.acquiredAt,{time:false})}`:'')));
+        purchases.append(list);record.append(purchases);
+      }
+      if(entry.record.metadata.neonVariant)record.append(text('p','Neon Ichiban variant: '+entry.record.metadata.neonVariant));
+      if(entry.record.metadata.neonRemarqued)record.append(text('p','Includes a Digital Remarque'));
       if(entry.reading)record.append(text('p',entry.reading));node.append(record);
       if(entry.readingAccess!=='unknown')record.append(text('small',`Self-reported access: ${readingAccessLabel(entry.readingAccess)}${entry.accessCheckedAt?' · checked '+formatDate(entry.accessCheckedAt,{time:false}):''}`));
       if(entry.reviewExpiresAt)record.append(text('small','Reviewed access expiry: '+formatDate(entry.reviewExpiresAt)));

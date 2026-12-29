@@ -32,7 +32,7 @@ test('Audible marketplace registry covers all 11 official marketplaces with expl
   assert.equal(fr?.language, 'fr');
   assert.equal(fr?.dateOrder, 'DMY');
   assert.equal(fr?.currency, 'EUR');
-  assert.equal(fr?.validationLevel, VALIDATION_LEVELS.INFRASTRUCTURE_ONLY);
+  assert.equal(fr?.validationLevel, VALIDATION_LEVELS.SYNTHETIC_VALIDATED);
 
   assert.equal(resolveAudibleMarketplace('jp')?.origin, 'https://www.audible.co.jp');
   assert.equal(resolveAudibleMarketplace('uk')?.currency, 'GBP');
