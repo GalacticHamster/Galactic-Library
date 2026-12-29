@@ -2,6 +2,8 @@ import {providerLogo} from './provider-logo.js';
 import {formatDate,countLabel} from './formatters.js';
 import {afterFeedbackPaint} from './operation-feedback.js';
 import {providerAccounts,createAccountActions,updateEligibility,createProfileManagementActions,providerActionLabel} from './provider-accounts.js';
+import {AUDIBLE_MARKETPLACES} from '../lib/provider-i18n.js';
+import {getOptionalTarget,hasOptionalHostPermission,requestOptionalHostPermission,revokeOptionalHostPermission} from '../lib/optional-provider-hosts.js';
 
 const node=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
 const date=value=>value?formatDate(value):'Not yet';
@@ -104,7 +106,76 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
      }
      const accountHost=companion?accountTools:body;if(site.scope)accountHost.append(node('p',site.scope));
      accountHost.append(node('p',selected?`Selected for updates: ${nickname(selected)}.`:'No account selected for updates.'));
-     const link=node('a',companion?'Open importer':site.accounts.length?'Open provider website':'Open '+site.name+' to import');link.href=site.url;link.target='_blank';link.rel='noreferrer';if(site.provider==='xbox'||companion)link.addEventListener('click',async event=>{event.preventDefault();try{const result=await openProvider(site.url);if(companion)status.textContent=result?.owner==='companion'?`${result.name} manages imports. Use its importer on the provider page. Saved purchases share automatically unless sharing is turned off.`:'Provider page opened. Use the available importer there; no import has started.';}catch(error){status.textContent=error.message;}});accountHost.append(link);
+     const link=node('a',companion?'Open importer':site.accounts.length?'Open provider website':'Open '+site.name+' to import');link.href=site.url;link.target='_blank';link.rel='noreferrer';if(site.provider==='xbox'||companion)link.addEventListener('click',async event=>{event.preventDefault();try{const result=await openProvider(site.url);if(companion)status.textContent=result?.owner==='companion'?`${result.name} manages imports. Use its importer on the provider page. Saved purchases share automatically unless sharing is turned off.`:'Provider page opened. Use the available importer there; no import has started.';}catch(error){status.textContent=error.message;}});
+     if(site.provider==='audible'){
+       const row=node('p');row.className='actions';
+       const label=node('label','Marketplace ');const select=node('select');select.setAttribute('aria-label','Audible marketplace');
+       for(const market of AUDIBLE_MARKETPLACES){const opt=node('option',`${market.host.replace(/^www\./u,'')} (${market.code.toUpperCase()})`);opt.value=market.code;select.append(opt);}
+       label.append(select);
+       const revoke=button('Revoke site access',async()=>{
+         const targetId=`gl-opt-audible-${select.value}`;
+         const res=await revokeOptionalHostPermission(targetId,globalThis.chrome);
+         revoke.hidden=true;
+         status.textContent=res.removed?'Removed optional site access for this Audible marketplace. Previously imported audiobooks remain in your library.':'Optional site access was already inactive.';
+       });
+       revoke.hidden=true;
+       const refreshAudibleControls=async()=>{
+         const market=AUDIBLE_MARKETPLACES.find(m=>m.code===select.value)??AUDIBLE_MARKETPLACES[0];
+         link.href=`${market.origin}/library/titles`;
+         if(!market.optional){revoke.hidden=true;return;}
+         const perm=await hasOptionalHostPermission(`gl-opt-audible-${market.code}`,globalThis.chrome);
+         revoke.hidden=!perm.granted;
+       };
+       select.addEventListener('change',()=>{refreshAudibleControls().catch(()=>{});});
+       link.addEventListener('click',async event=>{
+         const market=AUDIBLE_MARKETPLACES.find(m=>m.code===select.value)??AUDIBLE_MARKETPLACES[0];
+         if(!market.optional)return;
+         event.preventDefault();
+         const targetId=`gl-opt-audible-${market.code}`;
+         const perm=await requestOptionalHostPermission(targetId,globalThis.chrome);
+         if(!perm.granted){status.textContent=`Site access for ${market.host} was not granted. Your saved library was not changed.`;return;}
+         try{await globalThis.chrome?.runtime?.sendMessage?.({type:'SYNC_OPTIONAL_PROVIDER_HOST',targetId,injectOpenTabs:true});}catch{}
+         revoke.hidden=false;
+         await openProvider(`${market.origin}/library/titles`);
+         status.textContent=`Enabled ${market.host} and opened your Audible library.`;
+       });
+       row.append(label,revoke);accountHost.append(row);
+       refreshAudibleControls().catch(()=>{});
+     }
+     if(site.provider==='libro-fm'){
+       const target=getOptionalTarget('gl-opt-libro-fm');
+       const controls=node('p');controls.className='actions';
+       const csvInput=node('input');csvInput.type='file';csvInput.accept='.csv,text/csv';csvInput.hidden=true;
+       const csvButton=button('Import Libro.fm CSV',()=>csvInput.click());
+       csvInput.addEventListener('change',async()=>{
+         const file=csvInput.files?.[0];csvInput.value='';if(!file)return;
+         try{
+           const csvText=await file.text();
+           const res=await globalThis.chrome?.runtime?.sendMessage?.({type:'IMPORT_LIBRO_FM_CSV',csvText});
+           if(!res?.ok)throw Error(res?.error??'Libro.fm CSV import failed.');
+           status.textContent=`Imported ${res.importedCount} Libro.fm audiobook${res.importedCount===1?'':'s'} from CSV (${res.audiobookCount} stored locally). Earlier records were preserved.`;
+         }catch(error){status.textContent=error.message;}
+       });
+       const revoke=button('Revoke site access',async()=>{
+         const res=await revokeOptionalHostPermission('gl-opt-libro-fm',globalThis.chrome);
+         revoke.hidden=true;
+         status.textContent=res.removed?'Removed optional site access for libro.fm. Previously imported audiobooks remain in your library.':'Optional site access for libro.fm was already inactive.';
+       });
+       revoke.hidden=true;
+       hasOptionalHostPermission('gl-opt-libro-fm',globalThis.chrome).then(perm=>{revoke.hidden=!perm.granted;}).catch(()=>{});
+       link.addEventListener('click',async event=>{
+         event.preventDefault();
+         if(!target)return;
+         const perm=await requestOptionalHostPermission(target.id,globalThis.chrome);
+         if(!perm.granted){status.textContent='Site access for libro.fm was not granted. You can still use Import Libro.fm CSV without site permissions. Your saved library was not changed.';return;}
+         try{await globalThis.chrome?.runtime?.sendMessage?.({type:'SYNC_OPTIONAL_PROVIDER_HOST',targetId:target.id,injectOpenTabs:true});}catch{}
+         revoke.hidden=false;
+         await openProvider(site.url);
+         status.textContent='Enabled libro.fm and opened your Libro.fm library.';
+       });
+       controls.append(csvButton,csvInput,revoke);accountHost.append(controls);
+     }
+     accountHost.append(link);
      if(companion)accountHost.append(node('p','When Humble Library or Fanatical Library is available, it handles its own store imports. Supported saved purchases share automatically with Galactic Library by default; the sharing setting above lets you turn this off. Otherwise use the Galactic Library importer on the website.'));
      if(!site.accounts.length)accountHost.append(node('p','Sign in on the provider website, then choose '+site.fullLabel+'.'));
      else accountHost.append(node('p',companion?'To import another account, sign in on the store website and use Advanced accounts in the active importer. If saved accounts cannot be identified safely, choose their relationship once in Advanced. Existing GL accounts and purchases remain saved.':`To import another account, open the website, sign in to that account, enter a new nickname and explicitly confirm switching on the Galactic Library panel. Choose ${site.quickLabel||site.fullLabel}; a new account gets a complete supported-library scan and these remembered accounts remain saved.`));

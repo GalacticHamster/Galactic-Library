@@ -109,13 +109,14 @@
     if(timing){timing.provider=provider;timing.providerPhase='scan';}return timing;
   }};
 
-  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',manning:'Manning',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
+  const names={steam:'Steam',gog:'GOG',epic:'Epic Games','amazon-games':'Amazon Games',audible:'Audible','libro-fm':'Libro.fm',kindle:'Kindle','amazon-video':'Amazon Video','fandango-at-home':'Fandango at Home',kobo:'Kobo',manning:'Manning',fanatical:'Fanatical',humble:'Humble Bundle',xbox:'Xbox',playstation:'PlayStation',nintendo:'Nintendo'};
   const introductions={
     steam:'Import your Steam games and DLC, including applications Steam cannot currently identify.',
     gog:'Import your GOG games, including hidden games.',
     epic:'Import games and add-ons from your Epic Games library.',
     'amazon-games':'Import games delivered to your Amazon Games library. Code claims and deliveries to other stores are excluded.',
     audible:'Import your Audible audiobooks and supported ownership evidence. Owned, subscription, expired and unconfirmed access remain distinct.',
+    'libro-fm':'Import your DRM-free Libro.fm audiobooks.',
     kindle:'Import your Kindle library. You can also discover the individual works included in your books.',
     'amazon-video':'Import your Amazon Video movies and TV titles.',
     'fandango-at-home':'Import your Fandango at Home movies and TV shows.',
@@ -139,6 +140,7 @@
     kobo:'Quick update reads newest-first My Books pages until it reaches a page already saved in GL. Full rescan also checks Archive and Audiobooks when Kobo exposes them. Without an initial full import, or while library recovery is pending, Quick update checks the wider library. Readable books from unfinished scans are saved without removing earlier records. Your manual corrections remain separate from Kobo’s source evidence.',
     fanatical:'Quick update reads details for new completed orders and skips orders already checked. Full rescan checks all completed orders again and refreshes the saved account library.',
     manning:'Reads ebook titles with EPUB or PDF downloads on the dashboard and keeps earlier imported ebooks.',
+    'libro-fm':'Quick update reads new audiobooks from your signed-in Libro.fm library. Full rescan checks all library pages and enriches any earlier CSV-imported titles without duplicating them.',
     humble:'Humble retired its legacy /api/v1 purchase API, so Galactic Library no longer requests Humble orders directly. Existing Humble records, history and corrections are preserved. Use Humble Library to import and automatically share new purchases with Galactic Library.',
     xbox:'Quick update and Full rescan both inspect the entire supported web list; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     playstation:'Quick update and Full rescan both inspect the entire supported listing; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',

@@ -14,6 +14,14 @@ const AUDIBLE_OPTIONAL_SCRIPTS = Object.freeze([
   'src/providers/audible-content.js'
 ]);
 const AUDIBLE_OPTIONAL_CSS = Object.freeze(['shared/theme.css']);
+const LIBRO_FM_OPTIONAL_SCRIPTS = Object.freeze([
+  'shared/theme.js',
+  'src/providers/floating-panel.js',
+  'src/providers/provider-snapshot.js',
+  'src/providers/metadata.js',
+  'src/providers/libro-fm.js',
+  'src/providers/libro-fm-content.js'
+]);
 
 function freezeTarget(entry) {
   return Object.freeze({
@@ -56,7 +64,21 @@ export const OPTIONAL_PROVIDER_TARGETS = Object.freeze([
   audibleOptionalTarget('it', 'www.audible.it', 'Audible Italy (audible.it)'),
   audibleOptionalTarget('es', 'www.audible.es', 'Audible Spain (audible.es)'),
   audibleOptionalTarget('in', 'www.audible.in', 'Audible India (audible.in)'),
-  audibleOptionalTarget('br', 'www.audible.com.br', 'Audible Brazil (audible.com.br)')
+  audibleOptionalTarget('br', 'www.audible.com.br', 'Audible Brazil (audible.com.br)'),
+  freezeTarget({
+    id: `${OPTIONAL_SCRIPT_PREFIX}libro-fm`,
+    provider: 'libro-fm',
+    marketplace: null,
+    label: 'Libro.fm (libro.fm)',
+    origin: 'https://libro.fm',
+    origins: ['https://libro.fm/*'],
+    matches: ['https://libro.fm/user/library*'],
+    js: LIBRO_FM_OPTIONAL_SCRIPTS,
+    css: AUDIBLE_OPTIONAL_CSS,
+    runAt: 'document_idle',
+    world: 'ISOLATED',
+    validationLevel: 'infrastructure-only'
+  })
 ]);
 
 const TARGET_BY_ID = new Map(OPTIONAL_PROVIDER_TARGETS.map((target) => [target.id, target]));

@@ -39,7 +39,9 @@ export function validateAudibleHistory(value){
   if(!Array.isArray(value.years)||value.years.length>200||value.years.some(y=>!Number.isInteger(y)||y<1900||y>2100)||!Number.isSafeInteger(value.pagesRead)||value.pagesRead<0||value.pagesRead>10000)throw Error('Invalid Audible history traversal.');
   const refundPurchaseYearsChecked=audibleHistoryYears(value.refundPurchaseYearsChecked);
   if(refundPurchaseYearsChecked.some(y=>!value.years.includes(y)))throw Error('Invalid Audible refund year scope.');
-  return {format:1,scope,...audibleGiftHistory(value),failures:audibleHistoryFailures(value.failures),ordersComplete:value.ordersComplete,refundsComplete:value.refundsComplete,purchases,refunds,uncertainRefundAsins,refundPurchaseYearsChecked,years:[...new Set(value.years)].sort((a,b)=>b-a),pagesRead:value.pagesRead,reason:text(value.reason??'',100)};
+  const marketplace=value.marketplace===undefined?'us':text(value.marketplace,16);
+  if(!/^[a-z]{2}$/u.test(marketplace))throw Error('Invalid Audible history marketplace.');
+  return {format:1,scope,marketplace,...audibleGiftHistory(value),failures:audibleHistoryFailures(value.failures),ordersComplete:value.ordersComplete,refundsComplete:value.refundsComplete,purchases,refunds,uncertainRefundAsins,refundPurchaseYearsChecked,years:[...new Set(value.years)].sort((a,b)=>b-a),pagesRead:value.pagesRead,reason:text(value.reason??'',100)};
 }
 
 // A library-derived lock is weaker than dated acquisition evidence. Other
@@ -52,14 +54,24 @@ export function audibleLibraryExpiry(item){
 export function enrichAudibleRecords(database,profileId,incoming,raw,{full=false}={}){
   if(raw===undefined)return incoming;
   const history=validateAudibleHistory(raw),byAsin=new Map(),refunds=new Map();
+  const historyMarketplace=history.marketplace??'us';
   for(const p of history.purchases){const list=byAsin.get(p.asin)??[];list.push(p);byAsin.set(p.asin,list);}
   for(const r of history.refunds){const list=refunds.get(r.asin)??[];list.push(r.date);refunds.set(r.asin,list);}
+  const itemAsin=item=>{
+    const id=String(item?.providerItemId??'');
+    const bare=/^[A-Z0-9]{10}$/u.test(id)?id:/^[a-z]{2}:([A-Z0-9]{10})$/u.exec(id)?.[1]??null;
+    if(!bare)return null;
+    if(item.metadata?.asin&&item.metadata.asin!==bare)return null;
+    return bare;
+  };
+  const itemMarketplace=item=>item?.metadata?.marketplace||(/^[a-z]{2}:[A-Z0-9]{10}$/u.test(String(item?.providerItemId??''))?String(item.providerItemId).slice(0,2):'us');
   const uncertain=new Set(history.uncertainRefundAsins),supplied=new Set(incoming.map(i=>i.id));
-  const records=full?incoming:[...incoming,...Object.values(database.providerItems).filter(i=>i.profileId===profileId&&!supplied.has(i.id)&&(byAsin.has(i.providerItemId)||refunds.has(i.providerItemId)))];
+  const records=full?incoming:[...incoming,...Object.values(database.providerItems).filter(i=>{const a=itemAsin(i);return i.profileId===profileId&&!supplied.has(i.id)&&itemMarketplace(i)===historyMarketplace&&a&&(byAsin.has(a)||refunds.has(a));})];
   return records.flatMap(item=>{
-    if(item.provider!=='audible'||item.profileId!==profileId||item.mediaType!=='audiobook'||item.metadata.asin&&item.metadata.asin!==item.providerItemId)return [item];
-    const evidence=audiblePurchaseEvidence([...(item.metadata.audiblePurchaseEvidence??[]),...(byAsin.get(item.providerItemId)??[])]);
-    const returned=[...new Set([...(item.metadata.audibleRefundDates??[]),...(refunds.get(item.providerItemId)??[])])].sort();
+    const asin=itemAsin(item);
+    if(item.provider!=='audible'||item.profileId!==profileId||item.mediaType!=='audiobook'||!asin||itemMarketplace(item)!==historyMarketplace)return [item];
+    const evidence=audiblePurchaseEvidence([...(item.metadata.audiblePurchaseEvidence??[]),...(byAsin.get(asin)??[])]);
+    const returned=[...new Set([...(item.metadata.audibleRefundDates??[]),...(refunds.get(asin)??[])])].sort();
     const metadata={...item.metadata},dates=[...new Set(evidence.map(e=>e.date))].sort(),lastPurchase=dates.at(-1),lastReturn=returned.at(-1);
     if(evidence.length)metadata.audiblePurchaseEvidence=evidence;
     if(returned.length)metadata.audibleRefundDates=returned;
@@ -72,11 +84,11 @@ export function enrichAudibleRecords(database,profileId,incoming,raw,{full=false
     // A directly observed redemption in this recipient's Gift received view is
     // positive acquisition evidence, independent of the sender's purchase year.
     // It never overrides a later explicit return, revocation or manual review.
-    const receivedGift=(byAsin.get(item.providerItemId)??[]).some(e=>e.method==='gift'&&e.date===lastPurchase&&history.giftYears?.includes(Number(e.date.slice(0,4))));
+    const receivedGift=(byAsin.get(asin)??[]).some(e=>e.method==='gift'&&e.date===lastPurchase&&history.giftYears?.includes(Number(e.date.slice(0,4))));
     const purchaseRefundsChecked=receivedGift||history.refundsComplete||scopedFull&&dates.length>0&&dates.every(day=>history.refundPurchaseYearsChecked.includes(Number(day.slice(0,4))));
-    if(!uncertain.has(item.providerItemId)){
-      const checkedReturn=history.scope==='full'||(refunds.get(item.providerItemId)??[]).some(day=>day===lastReturn&&history.years.includes(Number(day.slice(0,4))));
-      const checkedPurchase=history.scope==='full'||byAsin.has(item.providerItemId);
+    if(!uncertain.has(asin)){
+      const checkedReturn=history.scope==='full'||(refunds.get(asin)??[]).some(day=>day===lastReturn&&history.years.includes(Number(day.slice(0,4))));
+      const checkedPurchase=history.scope==='full'||byAsin.has(asin);
       if(lastReturn&&checkedReturn&&history.ordersComplete&&(history.refundsComplete||scopedFull)&&(!lastPurchase||lastReturn>lastPurchase)){ownership='returned';metadata.audibleOwnershipBasis='audible-refund-history';}
       else if(purchaseRefundsChecked&&lastPurchase&&checkedPurchase&&(!lastReturn||lastPurchase>lastReturn)&&(!['returned','revoked','expired'].includes(item.ownership)||audibleLibraryExpiry(item)||item.metadata.audibleOwnershipBasis==='audible-refund-history'&&lastReturn&&lastPurchase>lastReturn)){ownership='owned';metadata.audibleOwnershipBasis='audible-purchase-history';}
     }

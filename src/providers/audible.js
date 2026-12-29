@@ -8,26 +8,83 @@
   const MAX_PAGES = 500;
   const BETWEEN_PAGES_MS = 250;
   const HISTORY_PAGERS='.bc-pagination,.pagination,.pagingElements,[class*="paging" i],[class*="pagination" i],nav[aria-label*="pagination" i],[role="navigation"][aria-label*="pagination" i]';
+  const AUDIBLE_MARKETPLACES={
+    'https://www.audible.com':{code:'us',language:'en',dateOrder:'MDY',currency:'USD'},
+    'https://www.audible.fr':{code:'fr',language:'fr',dateOrder:'DMY',currency:'EUR'},
+    'https://www.audible.co.uk':{code:'uk',language:'en',dateOrder:'DMY',currency:'GBP'},
+    'https://www.audible.de':{code:'de',language:'de',dateOrder:'DMY',currency:'EUR'},
+    'https://www.audible.ca':{code:'ca',language:'en',dateOrder:'DMY',currency:'CAD'},
+    'https://www.audible.com.au':{code:'au',language:'en',dateOrder:'DMY',currency:'AUD'},
+    'https://www.audible.co.jp':{code:'jp',language:'ja',dateOrder:'YMD',currency:'JPY'},
+    'https://www.audible.it':{code:'it',language:'it',dateOrder:'DMY',currency:'EUR'},
+    'https://www.audible.es':{code:'es',language:'es',dateOrder:'DMY',currency:'EUR'},
+    'https://www.audible.in':{code:'in',language:'en',dateOrder:'DMY',currency:'INR'},
+    'https://www.audible.com.br':{code:'br',language:'pt',dateOrder:'DMY',currency:'BRL'}
+  };
+  function marketplaceForOrigin(origin){
+    if(typeof origin==='string'&&Object.hasOwn(AUDIBLE_MARKETPLACES,origin))return AUDIBLE_MARKETPLACES[origin];
+    return null;
+  }
+  function activeMarketplace(urlOrOrigin=global.location?.origin){
+    try{const origin=new URL(urlOrOrigin).origin;return marketplaceForOrigin(origin)??AUDIBLE_MARKETPLACES['https://www.audible.com'];}
+    catch{return marketplaceForOrigin(urlOrOrigin)??AUDIBLE_MARKETPLACES['https://www.audible.com'];}
+  }
+  function parseAudibleDate(raw,dateOrder='MDY',fallbackYear=null){
+    const text=String(raw??'').normalize('NFKC').replace(/\s+/gu,' ').trim();
+    const ymd=/^(\d{4})[-/.年](\d{1,2})[-/.月](\d{1,2})日?$/u.exec(text);
+    const num=!ymd?/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})$/u.exec(text):null;
+    let y,m,d;
+    if(ymd){y=Number(ymd[1]);m=Number(ymd[2]);d=Number(ymd[3]);}
+    else if(num){
+      const rawYear=num[3];
+      if(rawYear.length===4)y=Number(rawYear);
+      else if(Number.isInteger(fallbackYear)&&fallbackYear%100===Number(rawYear))y=fallbackYear;
+      else return null;
+      if(dateOrder==='DMY'){d=Number(num[1]);m=Number(num[2]);}
+      else{m=Number(num[1]);d=Number(num[2]);}
+    }else return null;
+    if(!Number.isInteger(y)||y<1900||y>2100||m<1||m>12||d<1||d>31)return null;
+    const iso=`${String(y).padStart(4,'0')}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const check=new Date(iso+'T00:00:00Z');
+    return Number.isFinite(check.getTime())&&check.toISOString().slice(0,10)===iso?iso:null;
+  }
+  function parseAudiblePayment(raw){
+    const text=String(raw??'').normalize('NFKC').replace(/[\u00a0\u202f]/gu,' ').replace(/\s+/gu,' ').trim();
+    if(!text)return null;
+    if(/^\d+(?:[.,]\d+)?\s*(?:credits?|cr[ée]dits?|guthaben|cr[ée]ditos?|crediti|クレジット)$/iu.test(text))return {kind:'credit',zero:false};
+    const cash=/^(?:(?:R\$|CA\$|AU\$|A\$|C\$|[$€£¥￥₹])\s*(\d[\d.,\s]*)|(\d[\d.,\s]*)\s*(?:R\$|[$€£¥￥₹]))$/u.exec(text);
+    if(!cash)return null;
+    const rawNum=(cash[1]??cash[2]??'').replace(/\s+/gu,'');
+    const normalized=/^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/u.test(rawNum)||/^\d+(?:\.\d{1,2})?$/u.test(rawNum)
+      ? rawNum.replace(/,/gu,'')
+      : /^\d{1,3}(?:\.\d{3})*(?:,\d{1,2})$/u.test(rawNum)||/^\d+,\d{1,2}$/u.test(rawNum)
+        ? rawNum.replace(/\./gu,'').replace(',','.')
+        : null;
+    if(!normalized)return null;
+    const amount=Number(normalized);
+    return Number.isFinite(amount)&&amount>=0?{kind:'cash',zero:amount===0}:null;
+  }
 
   function textOf(element) {
     return String(element?.getAttribute?.('aria-label') ?? element?.textContent ?? '').replace(/\s+/gu, ' ').trim();
   }
 
-  const completedReturn=/^(?:returned|refunded|return complete|refund complete)(?:[.!]|\s+on\s*\S.*)?$/iu;
-  function returnDateFromStatus(status,purchaseYear,now=new Date()){
-    const match=/^(?:returned|refunded|return complete|refund complete)\s+on\s*(\d{2})-(\d{2})-(\d{4}|\d{2})[.!]?$/iu.exec(status);
+  const completedReturn=/^(?:returned|refunded|return complete|refund complete|retourn[ée]|rembours[ée]|retour effectu[ée]|remboursement effectu[ée]|zur[üu]ckgegeben|erstattet|devuelto|reembolsado|restituito|rimborsato|返品済み|返金済み|devolvido)(?:[.!]|\s+(?:on|le|am|el|il|em)\s*\S.*)?$/iu;
+  function returnDateFromStatus(status,purchaseYear,now=new Date(),dateOrder='MDY'){
+    const match=/^(?:returned|refunded|return complete|refund complete|retourn[ée]|rembours[ée]|retour effectu[ée]|remboursement effectu[ée]|zur[üu]ckgegeben|erstattet|devuelto|reembolsado|restituito|rimborsato|返品済み|返金済み|devolvido)\s+(?:on|le|am|el|il|em)\s*(\d{1,4}[-/.年]\d{1,2}[-/.月]\d{1,4}日?)[.!]?$/iu.exec(status);
     if(!match)return null;
-    const [,month,day,rawYear]=match;
-    let year=Number(rawYear);
-    if(rawYear.length===2){
+    const rawDate=match[1];
+    const shortYear=/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{2})$/u.exec(rawDate);
+    if(shortYear){
       if(!Number.isInteger(purchaseYear))return null;
-      // Resolve a short year only when the selected purchase year and current
-      // calendar establish one possible century. Ambiguous dates stay unknown.
-      const candidates=[1900+year,2000+year].filter(y=>y>=purchaseYear&&y<=now.getFullYear());
-      if(candidates.length!==1)return null;year=candidates[0];
+      const yearNum=Number(shortYear[3]);
+      const candidates=[1900+yearNum,2000+yearNum].filter(y=>y>=purchaseYear&&y<=now.getFullYear());
+      if(candidates.length!==1)return null;
+      const iso=parseAudibleDate(rawDate,dateOrder,candidates[0]);
+      return iso&&Number(iso.slice(0,4))>=purchaseYear?iso:null;
     }
-    const iso=String(year).padStart(4,'0')+'-'+month+'-'+day,parsed=new Date(iso+'T00:00:00Z');
-    return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso&&(!Number.isInteger(purchaseYear)||year>=purchaseYear)?iso:null;
+    const iso=parseAudibleDate(rawDate,dateOrder,purchaseYear);
+    return iso&&(!Number.isInteger(purchaseYear)||Number(iso.slice(0,4))>=purchaseYear)?iso:null;
   }
   function audibleItemIdFromUrl(value) {
     try {
@@ -40,14 +97,17 @@
   }
 
   function audibleItemFromLibraryEntry(entry) {
-    let detailUrl;
+    let detailUrl='',origin=global.location?.origin ?? 'https://www.audible.com';
     try {
-      const url = new URL(entry?.url, global.location?.origin ?? 'https://www.audible.com');
+      const url = new URL(entry?.url, origin);
+      origin = url.origin;
       detailUrl = `${url.origin}${url.pathname}`;
     } catch {
       detailUrl = '';
     }
-    const providerItemId = audibleItemIdFromUrl(detailUrl);
+    const marketplace=marketplaceForOrigin(origin);
+    const asin = audibleItemIdFromUrl(detailUrl);
+    const providerItemId = marketplace && marketplace.code !== 'us' && /^[A-Z0-9]{10}$/u.test(asin) ? `${marketplace.code}:${asin}` : asin;
     const title = String(entry?.title ?? '').replace(/\s+/gu, ' ').trim();
     if (!providerItemId || !title) return null;
     return {
@@ -58,7 +118,8 @@
       metadata: {
         ...(global.GalacticProviderMetadata?.extract(entry) ?? {}),
         source: 'audible-library-page',
-        ...(/^[A-Z0-9]{10}$/u.test(providerItemId)?{asin:providerItemId}:{}),
+        ...(/^[A-Z0-9]{10}$/u.test(asin)?{asin}:{}),
+        ...(marketplace && marketplace.code !== 'us' ? { marketplace: marketplace.code, language: marketplace.language } : {}),
         detailUrl,
         authors: global.GalacticProviderMetadata?.extract(entry).authors ?? (Array.isArray(entry.authors) ? entry.authors.filter(Boolean) : []),
         narrators: Array.isArray(entry.narrators) ? entry.narrators.filter(Boolean) : [],
@@ -75,9 +136,10 @@
     // The standalone library Remove action is distinct from list management.
     // Its absence never establishes ownership. Locked temporary access has no
     // known expiration date; purchase/gift evidence is reconciled separately.
-    if(/\bfavou?rites?\b|\bwish\s?list\b|\bcollections?\b/iu.test(action))return 'unknown';
-    const temporary=/^(?:remove|remove from (?:your )?(?:audible )?plus (?:catalog|catalogue)(?: library)?|included (?:in|with) (?:your )?(?:audible )?plus (?:membership|subscription|catalog|catalogue))[.!]?$/iu.test(action);
-    return temporary?(String(availabilityText).trim().toLowerCase()==='unavailable'?'expired':'subscription'):'unknown';
+    if(/\bfavou?rites?\b|\bwish\s?list\b|\bcollections?\b|\bfavoris\b|\bliste d['’]envies?\b/iu.test(action))return 'unknown';
+    const temporary=/^(?:remove|remove from (?:your )?(?:audible )?plus (?:catalog|catalogue)(?: library)?|included (?:in|with) (?:your )?(?:audible )?plus (?:membership|subscription|catalog|catalogue)|supprimer|supprimer de la biblioth[èe]que|supprimer du catalogue plus|retirer du catalogue plus|inclus dans (?:votre )?(?:abonnement|catalogue) (?:audible )?plus|aus (?:der )?bibliothek entfernen|aus dem plus-katalog entfernen|eliminar de la biblioteca|quitar del cat[áa]logo plus|rimuovi dalla libreria|rimuovi dal catalogo plus|ライブラリー?から削除|remover da biblioteca|remover do cat[áa]logo plus)[.!]?$/iu.test(action);
+    const unavailable=/^(?:unavailable|indisponible|titre indisponible|nicht verf[üu]gbar|no disponible|non disponibile|利用不可|利用できません|indispon[íi]vel)$/iu.test(String(availabilityText).trim());
+    return temporary?(unavailable?'expired':'subscription'):'unknown';
   }
 
   function newAudibleItems(items, knownItemIds = []) {
@@ -88,7 +150,7 @@
   function libraryActionFromContainer(container) {
     const actions=libraryControls(container).map(element=>textOf(element));
     return actions.find(text=>ownershipFromLibraryAction(text)==='subscription')
-      ?? actions.find(text=>/\bremove\b/iu.test(text)) ?? '';
+      ?? actions.find(text=>/\b(?:remove|supprimer|retirer|entfernen|eliminar|rimuovi|remover)\b|削除/iu.test(text)) ?? '';
   }
 
   function libraryControls(container){
@@ -124,7 +186,7 @@
       const container = link.closest('.adbl-library-content-row') ?? link.closest('li, [data-testid*="library"], [class*="library"], [class*="tile"], [class*="item"]') ?? link.parentElement ?? link;
       const libraryAction = libraryActionFromContainer(container);
       // Read the row's action/status labels, never its title or synopsis.
-      const unavailable=libraryControls(container).some(element=>/^unavailable$/iu.test(textOf(element)));
+      const unavailable=libraryControls(container).some(element=>/^(?:unavailable|indisponible|titre indisponible|nicht verf[üu]gbar|no disponible|non disponibile|利用不可|利用できません|indispon[íi]vel)$/iu.test(textOf(element)));
       const item = audibleItemFromLibraryEntry({
         url,
         title,
@@ -141,7 +203,12 @@
   }
 
   function validLibraryItem(item){
-    return Boolean(item&&/^[A-Z0-9]{10}$/u.test(item.providerItemId)&&item.metadata?.asin===item.providerItemId&&item.metadata.source==='audible-library-page'
+    const id=String(item?.providerItemId??'');
+    const bare=/^[A-Z0-9]{10}$/u.test(id)?id:null;
+    const scoped=/^([a-z]{2}):([A-Z0-9]{10})$/u.exec(id);
+    const asin=bare??scoped?.[2]??null;
+    const marketOk=bare?(!item?.metadata?.marketplace||item.metadata.marketplace==='us'):Boolean(scoped&&item?.metadata?.marketplace===scoped[1]&&scoped[1]!=='us');
+    return Boolean(item&&asin&&marketOk&&item.metadata?.asin===asin&&item.metadata.source==='audible-library-page'
       &&item.mediaType==='audiobook'&&typeof item.title==='string'&&item.title.trim()&&item.title.length<=500
       &&['unknown','subscription','expired'].includes(item.ownership)&&item.ownership===ownershipFromLibraryAction(item.metadata.libraryAction,item.metadata.libraryAvailability)
       &&!item.metadata.audiblePurchaseEvidence&&!item.metadata.audibleRefundDates&&!item.metadata.audibleAcquiredOn
@@ -157,12 +224,14 @@
   const pageNumber=value=>typeof value==='string'&&/^\d{1,6}$/u.test(value)&&Number(value)>0?Number(value):null;
   // Report where numeric count matches occur, never their surrounding text.
   // A parsed document includes script text and hidden UI, unlike the visible page.
+  const COUNT_PATTERN=/\b(\d[\d,.\u00a0\u202f ]*)\s*(?:titles?|audiobooks?|titres?|livres?\s+audio|titel|h[öo]rb[üu]cher?|t[íi]tulos?|audiolibros?|titoli|titolo|audiolibri?|audiolivros?|タイトル|件)\b/giu;
+  const parseCountDigits=raw=>{const cleaned=String(raw??'').replace(/[,.\u00a0\u202f ]+/gu,'');return /^\d+$/u.test(cleaned)?Number(cleaned):null;};
   function countDiagnostics(document){
     const candidates=[],walker=document.createTreeWalker(document.body,NodeFilter.SHOW_TEXT);
     let node;while((node=walker.nextNode())&&candidates.length<20){
       const parent=node.parentElement;if(!parent)continue;
-      for(const match of node.textContent.matchAll(/\b([\d,]+)\s+(?:titles|audiobooks)\b/giu)){
-        const value=Number(match[1].replace(/,/gu,''));
+      for(const match of node.textContent.matchAll(COUNT_PATTERN)){
+        const value=parseCountDigits(match[1]);
         candidates.push({value:Number.isSafeInteger(value)?value:null,tag:parent.tagName.toLowerCase(),inScriptOrStyle:Boolean(parent.closest('script,style,template,noscript')),hiddenMarkup:Boolean(parent.closest('[hidden],[aria-hidden="true"],[style*="display:none" i],[style*="display: none" i]')),inControl:Boolean(parent.closest('button,select,option,input,[role="button"]')),inLibrary:Boolean(parent.closest('#library-content,[data-testid="library-titles"]')),inEntry:Boolean(parent.closest('.adbl-library-content-row,a[href*="/pd/"]'))});
         if(candidates.length===20)break;
       }
@@ -175,7 +244,7 @@
     // count by joining unrelated page blocks (for example a counter and heading).
     for(const summary of document.querySelectorAll('#library-content p,#library-content h1,#library-content h2,#library-content h3,#library-content [role="status"],[data-testid="library-titles"] p,[data-testid="library-titles"] h1,[data-testid="library-titles"] h2,[data-testid="library-titles"] h3,[data-testid="library-titles"] [role="status"]')){
       if(summary.closest('.adbl-library-content-row,[hidden],[aria-hidden="true"],button,select,[role="button"],[style*="display:none" i],[style*="display: none" i]')||summary.querySelector('a,button,select,input,script,style,template,[hidden],[aria-hidden="true"],[role="button"],[style*="display:none" i],[style*="display: none" i],p,h1,h2,h3,[role="status"]'))continue;
-      for(const match of summary.textContent.matchAll(/\b([\d,]+)\s+(?:titles|audiobooks)\b/giu))totals.add(Number(match[1].replace(/,/gu,'')));
+      for(const match of summary.textContent.matchAll(COUNT_PATTERN)){const value=parseCountDigits(match[1]);if(value!==null)totals.add(value);}
     }
     if([...totals].some(value=>!Number.isSafeInteger(value)||value<0))fail('reported-total-invalid','Audible returned invalid library totals. No library changes were saved.');
     if(totals.size>1)fail('reported-total-conflict','Audible returned conflicting library totals. No library changes were saved.');
@@ -186,8 +255,8 @@
     const targets=new Set(),selected=[],problems=new Set(),invalidControls=[];
     for(const control of document.querySelectorAll('a, button')){
       const label=`${control.textContent??''} ${control.getAttribute('aria-label')??''} ${control.className??''}`;
-      const nextLabel=/\bnext\b|pagingNext|pagination-next/iu.test(label);
-      const previousLabel=/\bprevious\b|\bprev\b|\bfirst\b|pagingPrevious|pagination-prev/iu.test(label);
+      const nextLabel=/\b(?:next|suivant|page suivante|weiter|n[äa]chste|siguiente|avanti|successivo|pr[óo]xim[oa])\b|次へ|pagingNext|pagination-next/iu.test(label);
+      const previousLabel=/\b(?:previous|prev|first|pr[ée]c[ée]dent|page pr[ée]c[ée]dente|zur[üu]ck|vorherige|anterior|indietro|precedente)\b|前へ|pagingPrevious|pagination-prev/iu.test(label);
       const pager=control.closest('.bc-pagination, .pagingElements, [data-testid*="pagination"], nav[aria-label*="pagination" i], [role="navigation"][aria-label*="pagination" i]');
       let url;try{if(control.getAttribute('href'))url=new URL(control.getAttribute('href'),global.location.origin);}catch{/* An unrelated or malformed link cannot advance the library. */}
       const libraryLink=url&&url.origin===global.location.origin&&/^\/library(?:\/titles)?\/?$/u.test(url.pathname);
@@ -362,14 +431,29 @@
     const rowLimit=forImport?10000:100,rowScanLimit=forImport?100000:2000;
     const report={format:3,provider:'audible',purpose:'ownership-feasibility',readOnly:true,historyComplete:false,accountVerified:false,state:'wrong-page'};
     let page;try{page=new URL(url);}catch{return report;}
-    if(page.origin!=='https://www.audible.com'||!/^\/account\/purchase-history\/?$/u.test(page.pathname))return report;
+    const marketplace=marketplaceForOrigin(page.origin);
+    if(!marketplace||!/^\/account\/purchase-history\/?$/u.test(page.pathname))return report;
+    report.marketplace=marketplace.code;
     const label=element=>String(element?.textContent??'').replace(/\s+/gu,' ').trim().slice(0,200);
     const visible=element=>!element.closest('[hidden],[aria-hidden="true"]')&&(!document.defaultView||element.getClientRects().length>0);
     const rowSelector='tr,[role="row"],.bc-row-responsive,.bc-row';
     const cells=row=>[...row.children].filter(visible);
-    const known=Array.isArray(knownItemIds)?new Set(knownItemIds.filter(id=>typeof id==='string'&&/^[A-Z0-9]{10}$/u.test(id))):null;
+    const known=Array.isArray(knownItemIds)?new Set(knownItemIds.map(id=>String(id??'').replace(/^[a-z]{2}:/u,'')).filter(id=>/^[A-Z0-9]{10}$/u.test(id))):null;
     const asinFromLink=link=>{try{const u=new URL(link.getAttribute('href'),page.origin);if(u.origin===page.origin&&/^\/pd\//u.test(u.pathname)){const id=audibleItemIdFromUrl(u.href);if(/^[A-Z0-9]{10}$/u.test(id))return id;}}catch{}return null;};
-    const viewName=text=>({'your orders':'orders','pre-orders':'pre-orders','membership charges':'membership-charges','refund history':'refund-history'}[text.toLowerCase()]??null);
+    const canonicalHeader=text=>{
+      const norm=text.toLowerCase();
+      if(['title','titre','titel','título','titulo','titolo','タイトル'].includes(norm))return 'title';
+      if(['purchased','acheté','achete',"date d'achat",'date d’achat','gekauft','kaufdatum','comprado','fecha de compra','acquistato','data di acquisto','購入日','data da compra'].includes(norm))return 'purchased';
+      if(['total','gesamt','summe','totale','合計'].includes(norm))return 'total';
+      if(['options','optionen','opciones','opzioni','オプション','opções','opcoes'].includes(norm))return 'options';
+      return norm;
+    };
+    const viewName=text=>({
+      'your orders':'orders','vos commandes':'orders','commandes':'orders','ihre bestellungen':'orders','meine bestellungen':'orders','tus pedidos':'orders','mis pedidos':'orders','i tuoi ordini':'orders','ordini':'orders','注文履歴':'orders','ご注文':'orders','seus pedidos':'orders','meus pedidos':'orders',
+      'pre-orders':'pre-orders','précommandes':'pre-orders','precommandes':'pre-orders','vorbestellungen':'pre-orders','preventas':'pre-orders','pre-ordini':'pre-orders','予約注文':'pre-orders','pré-vendas':'pre-orders',
+      'membership charges':'membership-charges',"frais d'abonnement":'membership-charges','frais d’abonnement':'membership-charges','abo-gebühren':'membership-charges','cargos de suscripción':'membership-charges','addebiti abbonamento':'membership-charges','会員プランの請求':'membership-charges','cobranças de assinatura':'membership-charges',
+      'refund history':'refund-history','historique des remboursements':'refund-history','remboursements':'refund-history','rückgabeverlauf':'refund-history','erstattungsverlauf':'refund-history','historial de reembolsos':'refund-history','cronologia rimborsi':'refund-history','返品履歴':'refund-history','返金履歴':'refund-history','histórico de reembolsos':'refund-history'
+    }[text.toLowerCase()]??null);
     const timeName=text=>/^\d{4}$/u.test(text)&&Number(text)>=1900&&Number(text)<=2100?Number(text):/^last (?:90|180|365) days$/iu.test(text)?text.toLowerCase().replaceAll(' ','-'):null;
     const views=new Set(),selectedViews=new Set(),periods=new Set();let selectedPeriod=null;
     for(const select of [...document.querySelectorAll('select')].filter(visible).slice(0,30)){
@@ -380,20 +464,20 @@
       }
     }
     const candidates=[...document.querySelectorAll(rowSelector)].filter(visible),headers=candidates.slice(0,rowScanLimit).filter(row=>{
-      const names=cells(row).map(cell=>label(cell).toLowerCase());return ['title','purchased','total','options'].every(name=>names.includes(name));
+      const names=cells(row).map(cell=>canonicalHeader(label(cell)));return ['title','purchased','total','options'].every(name=>names.includes(name));
     });
     // Fixed labels and tag/count structure help diagnose an unfamiliar layout
     // without exporting classes, DOM IDs, surrounding prose or order contents.
     const tag=element=>/^(?:table|thead|tbody|tr|th|td|div|span|p|section|main|ul|li|form|body|html)$/u.test(element.tagName.toLowerCase())?element.tagName.toLowerCase():'other';
     const headerElements=[...document.querySelectorAll('th,[role="columnheader"],span,div,p')],headerShapes=[];
     for(const element of headerElements.slice(0,5000)){
-      const field=label(element).toLowerCase();if(!['title','purchased','total','options'].includes(field)||!visible(element)||headerShapes.some(shape=>shape.field===field))continue;
+      const field=canonicalHeader(label(element));if(!['title','purchased','total','options'].includes(field)||!visible(element)||headerShapes.some(shape=>shape.field===field))continue;
       const ancestors=[];let parent=element.parentElement;for(let depth=0;parent&&depth<3;depth++,parent=parent.parentElement)ancestors.push({tag:tag(parent),children:parent.children.length});
       headerShapes.push({field,tag:tag(element),ancestors});
     }
     const rows=new Map(),invalidRows=new Set();
     for(const header of headers){
-      const names=cells(header).map(cell=>label(cell).toLowerCase()),scope=header.closest('table,[role="table"]')??header.parentElement;
+      const names=cells(header).map(cell=>canonicalHeader(label(cell))),scope=header.closest('table,[role="table"]')??header.parentElement;
       const scopedRows=[...scope.querySelectorAll(rowSelector)].slice(0,rowScanLimit);let previousGroup=null,carry=[];
       for(const row of scopedRows){
         if(rows.size>=rowLimit)break;
@@ -422,15 +506,16 @@
     const asins=new Set(),matches=new Set(),facts=[],orderAttributes={},orderParameters={};
     const orderAttributeNames=['data-order-id','data-orderid','data-order-number','data-purchase-order-id'];
     for(const [row,{parts,names,group,scope}]of rows){
-      const value=name=>label(parts[names.indexOf(name)]),date=value('purchased').match(/^(\d{2})-(\d{2})-(\d{4})$/u);
+      const value=name=>label(parts[names.indexOf(name)]),parsedIso=parseAudibleDate(value('purchased'),marketplace.dateOrder);
       let dateValid=false;
       if(!value('purchased'))totals.rowsWithBlankPurchaseDate++;
-      if(date){const [,m,d,y]=date,parsed=new Date(Date.UTC(Number(y),Number(m)-1,Number(d)));if(parsed.getUTCFullYear()===Number(y)&&parsed.getUTCMonth()===Number(m)-1&&parsed.getUTCDate()===Number(d)){totals.rowsWithPurchaseDate++;dateValid=true;}}
+      if(parsedIso){totals.rowsWithPurchaseDate++;dateValid=true;}
       const total=value('total');
       if(!total)totals.rowsWithBlankTotal++;
       let payment=null;
-      if(/^\d+(?:\.\d+)? credits?$/iu.test(total)){totals.rowsWithCreditTotal++;payment='credit';}
-      else if(/^\$\s*\d[\d,]*(?:\.\d{2})?$/u.test(total)){totals.rowsWithCashTotal++;payment='cash';if(Number(total.replace(/[$,\s]/gu,''))===0)totals.rowsWithZeroCashTotal++;}
+      const parsedPayment=parseAudiblePayment(total);
+      if(parsedPayment?.kind==='credit'){totals.rowsWithCreditTotal++;payment='credit';}
+      else if(parsedPayment?.kind==='cash'){totals.rowsWithCashTotal++;payment='cash';if(parsedPayment.zero)totals.rowsWithZeroCashTotal++;}
       else totals.rowsWithUnrecognizedTotal++;
       const ids=new Set([...row.querySelectorAll('a[href]')].filter(visible).slice(0,100).map(asinFromLink).filter(Boolean));
       for(const element of [row,...row.querySelectorAll('[data-asin]')])if(visible(element)&&/^[A-Z0-9]{10}$/iu.test(element.getAttribute('data-asin')??''))ids.add(element.getAttribute('data-asin').toUpperCase());
@@ -439,20 +524,22 @@
       else if(ids.size>1)totals.rowsWithMultipleAsins++;
       const options=parts[names.indexOf('options')],actions=[...options.querySelectorAll('a,button,[role="button"]')].filter(visible).map(label);
       const statuses=[label(options),...[...options.querySelectorAll('span,p,div')].filter(visible).slice(0,100).map(label)];
-      const permanentMethod=statuses.some(s=>/^gift (?:redeemed|redemption complete)[.!]?$/iu.test(s))?'gift':statuses.some(s=>/^promotional (?:purchase|acquisition) complete[.!]?$/iu.test(s))?'promotion':null;
-      const nonPurchase=/\b(?:pre-?order|pending|cancelled|canceled|reversed|failed|borrowed|rental|subscription access|trial access|membership charge|gift order|gift purchase|gift for|gift code sent|gift recipient|sent as a gift)\b/iu.test(statuses.join(' ')+' '+total)||!permanentMethod&&/^gift$/iu.test(total);
+      const permanentMethod=statuses.some(s=>/^(?:gift (?:redeemed|redemption complete)|cadeau utilis[ée]|geschenk eingel[öo]st)[.!]?$/iu.test(s))?'gift':statuses.some(s=>/^(?:promotional (?:purchase|acquisition) complete|achat promotionnel)[.!]?$/iu.test(s))?'promotion':null;
+      const nonPurchase=/\b(?:pre-?order|pr[ée]commande|pending|en attente|cancelled|canceled|annul[ée]|reversed|failed|borrowed|rental|subscription access|trial access|membership charge|gift order|gift purchase|gift for|gift code sent|gift recipient|sent as a gift)\b/iu.test(statuses.join(' ')+' '+total)||!permanentMethod&&/^(?:gift|cadeau)$/iu.test(total);
+      const isOrderDetails=text=>/^(?:order details|d[ée]tails de la commande|bestelldetails|detalles del pedido|dettagli ordine|注文詳細|detalhes do pedido)$/iu.test(text);
+      const isReturnAction=text=>/^(?:return this title|retourner ce titre|diesen titel zur[üu]ckgeben|devolver este t[íi]tulo|restituisci questo titolo|このタイトルを返品|devolver este t[íi]tulo)$/iu.test(text);
       if(forImport&&permanentMethod&&!nonPurchase)payment=permanentMethod;
-      if(forImport&&!payment&&total&&!nonPurchase&&selectedViews.has('orders')&&actions.some(text=>/^order details$/iu.test(text)))payment='purchase';
-      if(actions.some(text=>/^order details$/iu.test(text)))totals.rowsWithOrderDetails++;
-      if(actions.some(text=>/^return this title$/iu.test(text)))totals.rowsWithReturnAction++;
+      if(forImport&&!payment&&total&&!nonPurchase&&selectedViews.has('orders')&&actions.some(isOrderDetails))payment='purchase';
+      if(actions.some(isOrderDetails))totals.rowsWithOrderDetails++;
+      if(actions.some(isReturnAction))totals.rowsWithReturnAction++;
       const isReturned=statuses.some(s=>completedReturn.test(s));
       if(isReturned){
         totals.rowsWithCompletedReturnWording++;
-        const dates=new Set(statuses.map(s=>returnDateFromStatus(s,Number.isInteger(selectedPeriod)?selectedPeriod:null,now)).filter(Boolean));
+        const dates=new Set(statuses.map(s=>returnDateFromStatus(s,Number.isInteger(selectedPeriod)?selectedPeriod:null,now,marketplace.dateOrder)).filter(Boolean));
         if(onEvidence&&ids.size===1)onEvidence({kind:'returned',asin:[...ids][0],date:dates.size===1?[...dates][0]:null});
       }
       const orderLinks=new Set();
-      for(const link of options.querySelectorAll('a[href]'))if(visible(link)&&/^order details$/iu.test(label(link))){try{const u=new URL(link.getAttribute('href'),page.origin);if(u.origin===page.origin&&/^\/account\/(?:order-details|order-history)(?:\/|$)/u.test(u.pathname))orderLinks.add(u.href);}catch{}}
+      for(const link of options.querySelectorAll('a[href]'))if(visible(link)&&isOrderDetails(label(link))){try{const u=new URL(link.getAttribute('href'),page.origin);if(u.origin===page.origin&&/^\/account\/(?:order-details|order-history)(?:\/|$)/u.test(u.pathname))orderLinks.add(u.href);}catch{}}
       const orderKeys=new Set(),orderContainer=row.closest(orderAttributeNames.map(key=>'['+key+']').join(','));
       const orderElements=[...(orderContainer&&scope.contains(orderContainer)?[orderContainer]:[]),...row.querySelectorAll(orderAttributeNames.map(key=>'['+key+']').join(','))].slice(0,100);
       for(const element of new Set(orderElements))for(const key of orderAttributeNames){const value=element.getAttribute(key);if(value&&value.length<=200){orderKeys.add('attribute:'+key+':'+value);orderAttributes[key]=(orderAttributes[key]??0)+1;}}
@@ -461,7 +548,7 @@
       }catch{}}
       const titleCell=parts[names.indexOf('title')],titleLinks=[...titleCell.querySelectorAll('a[href]')].filter(link=>visible(link)&&ids.has(asinFromLink(link)));
       const title=titleLinks.map(label).find(Boolean)??'';
-      facts.push({row,scope,group,ids,title,nonPurchase,isReturned,date:value('purchased'),dateValid,dateCell:parts[names.indexOf('purchased')],total,payment,totalCell:parts[names.indexOf('total')],orderLinks,orderKeys});
+      facts.push({row,scope,group,ids,title,nonPurchase,isReturned,date:parsedIso??value('purchased'),dateValid,dateCell:parts[names.indexOf('purchased')],total,payment,totalZero:parsedPayment?.zero===true,totalCell:parts[names.indexOf('total')],orderLinks,orderKeys});
     }
     // These are grouping candidates, not ownership decisions. A date/total
     // never flows into the next row just because its own cells are blank.
@@ -492,7 +579,7 @@
       grouping.candidateOrderSizeCounts[unique.size]=(grouping.candidateOrderSizeCounts[unique.size]??0)+1;
       grouping.candidateOrdersByBasis[basis]=(grouping.candidateOrdersByBasis[basis]??0)+1;
       // Private preview collector only. Never place these values in diagnostics.
-      if(onEvidence&&(!forImport||completedOrder)){const [month,day,year]=dated[0].date.split('-');const method=['gift','promotion','credit'].includes(paid[0]?.payment)?paid[0].payment:paid[0]?.payment==='cash'?(Number(paid[0].total.replace(/[$,\s]/gu,''))===0?'free':'cash'):'purchase';for(const book of books)onEvidence({kind:'purchase',asin:[...book.ids][0],title:book.title,acquiredAt:`${year}-${month}-${day}`,method});}
+      if(onEvidence&&(!forImport||completedOrder)){const acquiredAt=dated[0].date;const method=['gift','promotion','credit'].includes(paid[0]?.payment)?paid[0].payment:paid[0]?.payment==='cash'?(paid[0].totalZero?'free':'cash'):'purchase';for(const book of books)onEvidence({kind:'purchase',asin:[...book.ids][0],title:book.title,acquiredAt,method});}
     };
     const groupBy=(values,key)=>{const result=new Map();for(const fact of values){for(const k of key(fact)){const group=result.get(k)??[];group.push(fact);result.set(k,group);}}return [...result.values()];};
     for(const scope of new Set(facts.map(f=>f.scope))){
@@ -603,7 +690,7 @@
       }
     }
     const limits={purchaseRowScan:candidates.length>rowScanLimit||rows.size>=rowLimit,headerShapes:headerElements.length>5000,pageLinks:visibleLinks.length>=2000,navigation:navigation.boundReached,refundRows:refundHistory.boundReached};
-    const purchaseDateYears={};for(const fact of facts)if(fact.dateValid){const year=fact.date.slice(-4);purchaseDateYears[year]=(purchaseDateYears[year]??0)+1;}
+    const purchaseDateYears={};for(const fact of facts)if(fact.dateValid){const year=fact.date.slice(0,4);purchaseDateYears[year]=(purchaseDateYears[year]??0)+1;}
     return {...report,state:headers.length?'checked':refundHistory.candidateTables?'refund-structure-observed':'structure-unrecognized',viewOptions:[...views],selectedView:selectedViews.size===1?[...selectedViews][0]:'unknown',timeOptions:[...periods],selectedTime:selectedPeriod,recognizedHeaders:headers.length,headerShapes,...totals,...(forImport?{unresolvedPurchaseRows:facts.filter(f=>f.ids.size===1&&!used.has(f)&&!f.nonPurchase&&!f.isReturned).length}:{navigationShapes}),purchaseDateYears,grouping,navigation,refundHistory,limits,distinctRowAsins:asins.size,distinctSavedAsinMatches:matches.size,visiblePageProductAsins:pageAsins.size,libraryComparison:known?'active-saved-profile-not-account-verified':'unavailable',savedLibraryIds:known?.size??0,boundReached:Object.values(limits).some(Boolean)};
   }
   function inspectPurchaseHistory(document,options){return readPurchaseHistory(document,options);}
@@ -650,8 +737,9 @@
         if(!title||cells.length!==names.length){if(row.querySelector('a[href*="/pd/"],[data-asin]')){report.rows++;report.unresolvedPurchaseRows++;}continue;}
         // Sender cells are intentionally never read. A received gift needs its
         // own exact book identity and a valid redemption date in this year.
+        const giftOrigin=marketplaceForOrigin(global.location?.origin)?global.location.origin:'https://www.audible.com';
         const bookCells=cells.filter((_,i)=>i!==names.indexOf('received from'));
-        const ids=new Set();for(const a of bookCells.flatMap(c=>[...c.querySelectorAll('a[href]')])){try{const u=new URL(a.getAttribute('href'),'https://www.audible.com');if(u.origin==='https://www.audible.com'&&u.pathname.startsWith('/pd/')){const id=audibleItemIdFromUrl(u.href);if(/^[A-Z0-9]{10}$/u.test(id))ids.add(id);}}catch{}}
+        const ids=new Set();for(const a of bookCells.flatMap(c=>[...c.querySelectorAll('a[href]')])){try{const u=new URL(a.getAttribute('href'),giftOrigin);if(u.origin===giftOrigin&&u.pathname.startsWith('/pd/')){const id=audibleItemIdFromUrl(u.href);if(/^[A-Z0-9]{10}$/u.test(id))ids.add(id);}}catch{}}
         for(const e of [row,...bookCells.flatMap(c=>[...c.querySelectorAll('[data-asin]')])])if(/^[A-Z0-9]{10}$/iu.test(e.getAttribute('data-asin')??''))ids.add(e.getAttribute('data-asin').toUpperCase());
         if(!ids.size&&!label(title))continue;
         report.rows++;
@@ -672,7 +760,7 @@
   }
   function historyFrame(kind='purchases'){
     const path=kind==='gifts'?'/account/gift-history':'/account/purchase-history';
-    if(global.location?.origin!=='https://www.audible.com')throw Error('unsupported-origin');
+    if(!marketplaceForOrigin(global.location?.origin))throw Error('unsupported-origin');
     const frame=global.document.createElement('iframe');
     frame.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms');
     frame.title='Audible read-only history access check';frame.setAttribute('aria-hidden','true');frame.tabIndex=-1;
@@ -709,7 +797,8 @@
   async function probePurchaseHistoryAccess({knownItemIds=null,driverFactory=historyFrame,timeoutMs=15000,pollMs=150,progress=()=>{}}={}){
     const result={format:1,provider:'audible',purpose:'automatic-history-access',readOnly:true,historyComplete:false,accountVerified:false,state:'blocked',reason:'history-access-not-verified',availableYears:[],documentNavigationObserved:false};
     let driver;
-    const inspect=doc=>inspectPurchaseHistory(doc,{url:'https://www.audible.com/account/purchase-history',knownItemIds});
+    const origin=marketplaceForOrigin(global.location?.origin)?global.location.origin:'https://www.audible.com';
+    const inspect=doc=>inspectPurchaseHistory(doc,{url:`${origin}/account/purchase-history`,knownItemIds});
     const yearControl=doc=>{
       const found=[...doc.querySelectorAll('select')].filter(select=>[...select.options].filter(option=>/^\d{4}$/u.test(textOf(option))&&!option.disabled).length>0);
       return found.length===1?found[0]:null;
@@ -756,10 +845,12 @@
     return result;
   }
   async function scanHistoryPart({mode='full',now=new Date(),driverFactory=historyFrame,timeoutMs=15000,pollMs=150,progress=()=>{},kind='purchases'}={}){
+    const origin=marketplaceForOrigin(global.location?.origin)?global.location.origin:'https://www.audible.com';
+    const marketplace=activeMarketplace(origin);
     const gift=kind==='gifts',historyPath=gift?'/account/gift-history':'/account/purchase-history';
     const openDriver=()=>driverFactory(kind);
     const scope=mode==='incremental'?'recent':'full';
-    const history={format:1,scope,failures:[],ordersComplete:false,refundsComplete:false,purchases:[],refunds:[],uncertainRefundAsins:[],refundPurchaseYearsChecked:[],years:[],pagesRead:0,reason:null};
+    const history={format:1,scope,marketplace:marketplace.code,failures:[],ordersComplete:false,refundsComplete:false,purchases:[],refunds:[],uncertainRefundAsins:[],refundPurchaseYearsChecked:[],years:[],pagesRead:0,reason:null};
     let driver,current;const purchases=new Map(),refunds=new Map(),purchaseCounts=new Map(),refundCounts=new Map(),uncertain=new Set(),started=Date.now();
     const visible=e=>!e.closest('[hidden],[aria-hidden="true"]')&&(!e.ownerDocument.defaultView||e.getClientRects().length>0);
     const recordFailure=(view,year,reason,pagesRead,report)=>{
@@ -773,7 +864,7 @@
     };
     const yearSelect=doc=>{const matches=[...doc.querySelectorAll('select')].filter(s=>visible(s)&&[...s.options].some(o=>/^\d{4}$/u.test(textOf(o))));if(matches.length!==1)throw Error('history-controls');return matches[0];};
     const read=doc=>{
-      const events=[],report=gift?readReceivedGifts(doc,{forImport:true,now},e=>events.push(e)):readPurchaseHistory(doc,{url:'https://www.audible.com/account/purchase-history',forImport:true,now},e=>events.push(e));
+      const events=[],report=gift?readReceivedGifts(doc,{forImport:true,now,url:`${origin}/account/gift-history`},e=>events.push(e)):readPurchaseHistory(doc,{url:`${origin}/account/purchase-history`,forImport:true,now},e=>events.push(e));
       return {doc,report,events};
     };
     const ready=async(previous,view,year)=>{
@@ -823,14 +914,14 @@
       const currentPages=currentElements.filter(visible).map(e=>Number(textOf(e))).filter(n=>Number.isSafeInteger(n)&&n>0);
       const numberedDestinations=new Set();
       for(const a of doc.querySelectorAll('a[href]'))if(visible(a)&&a.closest(pagers)&&/^\d{1,4}$/u.test(textOf(a))){
-        try{const u=new URL(a.getAttribute('href'),'https://www.audible.com'+historyPath);if(u.origin==='https://www.audible.com'&&u.pathname.replace(/\/$/u,'')===historyPath)numberedDestinations.add(u.href);}catch{}
+        try{const u=new URL(a.getAttribute('href'),origin+historyPath);if(u.origin===origin&&u.pathname.replace(/\/$/u,'')===historyPath)numberedDestinations.add(u.href);}catch{}
       }
       const currentPage=currentPages.length&&new Set(currentPages).size===1?currentPages[0]:null;
       for(const e of [...doc.querySelectorAll('a,button,[role="button"]')].filter(visible)){
         const label=textOf(e),pager=e.closest(pagers),rel=e.getAttribute('rel')??'';
-        let url;try{if(e.getAttribute('href'))url=new URL(e.getAttribute('href'),'https://www.audible.com'+historyPath);}catch{}
-        const same=url?.origin==='https://www.audible.com'&&url.pathname.replace(/\/$/u,'')===historyPath;
-        const next=/\bnext\b/iu.test(rel)||/^(?:next|next page|go to next page)[\s›»→]*$/iu.test(label)||/^(?:next|next page)$/iu.test(e.getAttribute('aria-label')??'');
+        let url;try{if(e.getAttribute('href'))url=new URL(e.getAttribute('href'),origin+historyPath);}catch{}
+        const same=url?.origin===origin&&url.pathname.replace(/\/$/u,'')===historyPath;
+        const next=/\bnext\b/iu.test(rel)||/^(?:next|next page|go to next page|suivant|page suivante|weiter|n[äa]chste|siguiente|avanti|successivo|次へ|pr[óo]xim[oa])[\s›»→]*$/iu.test(label)||/^(?:next|next page|suivant|page suivante)$/iu.test(e.getAttribute('aria-label')??'');
         const disabled=e.hasAttribute('disabled')||e.getAttribute('aria-disabled')==='true'||Boolean(e.closest('[class*="disabled" i]'));
         if(/^(?:load|show|see)\s+(?:\d+\s+)?more\b/iu.test(label)&&!disabled)throw Error('history-lazy-loading-unverified');
         if(!pager&&!same)continue;
@@ -876,7 +967,7 @@
         if(rows.length>100000)throw Error('history-safety-limit');
         for(const row of rows){
           if(row===header||!visible(row)||[...row.children].every(e=>e.tagName==='TH'||e.getAttribute('role')==='columnheader'))continue;
-          const ids=new Set();for(const a of row.querySelectorAll('a[href]')){try{const u=new URL(a.getAttribute('href'),'https://www.audible.com');if(u.origin==='https://www.audible.com'&&u.pathname.startsWith('/pd/')){const id=audibleItemIdFromUrl(u.href);if(/^[A-Z0-9]{10}$/u.test(id))ids.add(id);}}catch{}}
+          const ids=new Set();for(const a of row.querySelectorAll('a[href]')){try{const u=new URL(a.getAttribute('href'),origin);if(u.origin===origin&&u.pathname.startsWith('/pd/')){const id=audibleItemIdFromUrl(u.href);if(/^[A-Z0-9]{10}$/u.test(id))ids.add(id);}}catch{}}
           for(const e of [row,...row.querySelectorAll('[data-asin]')])if(/^[A-Z0-9]{10}$/iu.test(e.getAttribute('data-asin')??''))ids.add(e.getAttribute('data-asin').toUpperCase());
           if(ids.size!==1){
             if(ids.size>1)throw Error('history-refund-identity-conflict');
@@ -1003,5 +1094,5 @@
     if(lastDiagnostics?.ownershipHistory)Object.assign(lastDiagnostics.ownershipHistory,{giftsComplete:history.giftsComplete,giftYears:history.giftYears,giftPagesRead:history.giftPagesRead,pagesRead:history.pagesRead,failures:history.failures,reason:history.reason,purchaseObservations:history.purchases.length});
     return history;
   }
-  global.GalacticAudible = { validLibraryItem, audibleItemIdFromUrl, audibleItemFromLibraryEntry, ownershipFromLibraryAction, newAudibleItems, fetchAudibleAudiobooks, inspectPagination, getDiagnostics,recordSaveState,inspectPurchaseHistory,previewPurchaseHistory,probePurchaseHistoryAccess,scanPurchaseHistory,inspectReceivedGifts:readReceivedGifts };
+  global.GalacticAudible = { validLibraryItem, audibleItemIdFromUrl, audibleItemFromLibraryEntry, ownershipFromLibraryAction, newAudibleItems, fetchAudibleAudiobooks, inspectPagination, getDiagnostics,recordSaveState,inspectPurchaseHistory,previewPurchaseHistory,probePurchaseHistoryAccess,scanPurchaseHistory,inspectReceivedGifts:readReceivedGifts,activeMarketplace,marketplaceForOrigin };
 }(globalThis));

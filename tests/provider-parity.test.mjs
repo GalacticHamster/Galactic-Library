@@ -14,9 +14,9 @@ import '../src/lib/contents-performance.js';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = rel => readFile(join(ROOT, rel), 'utf8');
 
-test('PROVIDERS has 15 unique canonical entries matching PROVIDER_SITES and providerLabel', () => {
-  assert.equal(PROVIDERS.length, 15);
-  assert.equal(new Set(PROVIDERS).size, 15);
+test('PROVIDERS has 16 unique canonical entries matching PROVIDER_SITES and providerLabel', () => {
+  assert.equal(PROVIDERS.length, 16);
+  assert.equal(new Set(PROVIDERS).size, 16);
   assert.equal(PROVIDER_SITES.length, PROVIDERS.length);
   const siteIds = new Set(PROVIDER_SITES.map(site => site.provider));
   assert.equal(siteIds.size, PROVIDERS.length);

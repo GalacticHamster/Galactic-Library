@@ -45,6 +45,8 @@ import {INSTALL_SECRET_META_KEY} from '../lib/account-binding.js';
 import {defaultYieldScheduler} from '../lib/cooperative-work.js';
 import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
 import {createOptionalHostCoordinator} from '../lib/optional-provider-hosts.js';
+import {isAudibleOrigin,resolveAudibleMarketplace} from '../lib/provider-i18n.js';
+import {parseLibroFmCsv} from '../lib/libro-fm-csv.js';
 
 let workerLifecycle, purchaseSync;
 const queryDiagnostics = createQueryDiagnostics({ onActivity: (stage, details) => workerLifecycle?.observe(details.operation ?? stage) });
@@ -150,10 +152,35 @@ function timedContentsResponse(timing, sendResponse, value) {
 const optionalHosts = createOptionalHostCoordinator(chrome);
 const reconcileOptionalHosts = () => optionalHosts.reconcile().catch(() => { });
 chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
-  if (!['GET_OPTIONAL_PROVIDER_HOSTS', 'SYNC_OPTIONAL_PROVIDER_HOST'].includes(request?.type)) return undefined;
+  if (!['GET_OPTIONAL_PROVIDER_HOSTS', 'SYNC_OPTIONAL_PROVIDER_HOST', 'IMPORT_LIBRO_FM_CSV'].includes(request?.type)) return undefined;
   if (!isOwnExtensionPage(sender?.url)) {
-    sendResponse({ ok: false, error: 'Optional host settings are available only from Galactic Library pages.' });
+    sendResponse({ ok: false, error: 'This operation is available only from Galactic Library pages.' });
     return undefined;
+  }
+  if (request.type === 'IMPORT_LIBRO_FM_CSV') {
+    if (typeof request.csvText !== 'string' || !request.csvText.trim()) {
+      sendResponse({ ok: false, error: 'Choose a Libro.fm CSV export file first.' });
+      return undefined;
+    }
+    let parsed;
+    try { parsed = parseLibroFmCsv(request.csvText); }
+    catch (error) { sendResponse({ ok: false, error: error.message }); return undefined; }
+    if (!parsed.items.length) {
+      sendResponse({ ok: false, error: 'No readable audiobooks were found in this Libro.fm CSV file.' });
+      return undefined;
+    }
+    const now = new Date().toISOString();
+    mergeProviderItems('libro-fm', parsed.items, { source: 'libro-fm-library', syncMode: 'incremental', quickSyncAt: now })
+      .then((database) => sendResponse({
+        ok: true,
+        importedCount: parsed.items.length,
+        totalRows: parsed.totalRows,
+        skippedRows: parsed.skippedRows,
+        duplicateRows: parsed.duplicateRows,
+        audiobookCount: database.providers['libro-fm']?.audiobookCount ?? parsed.items.length
+      }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
   }
   if (request.type === 'GET_OPTIONAL_PROVIDER_HOSTS') {
     const provider = typeof request.provider === 'string' && request.provider.trim() ? request.provider.trim() : null;
@@ -203,7 +230,8 @@ function isProviderImportPage(provider, url) {
       || (provider === 'gog' && page.origin === 'https://www.gog.com')
       || (provider === 'epic' && page.origin === 'https://store.epicgames.com')
       || (provider === 'amazon-games' && ((page.origin === 'https://gaming.amazon.com' && page.pathname.startsWith('/my-collection')) || (page.origin === 'https://luna.amazon.com' && page.pathname.startsWith('/claims/my-collection'))))
-      || (provider === 'audible' && page.origin === 'https://www.audible.com')
+      || (provider === 'audible' && isAudibleOrigin(page.origin))
+      || (provider === 'libro-fm' && (page.origin === 'https://libro.fm' || page.origin === 'https://www.libro.fm'))
       || (provider === 'kindle' && page.origin === 'https://www.amazon.com')
       || (provider === 'amazon-video' && page.origin === 'https://www.amazon.com' && page.pathname.includes('/gp/video/'))
       || (provider === 'fandango-at-home' && page.origin === 'https://athome.fandango.com')
@@ -678,7 +706,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.provider === 'manning' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full')) {
     sendResponse({ ok: false, error: 'Start a confirmed ebook import from the Manning dashboard.' }); return undefined;
   }
-  const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
+  const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'libro-fm', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
   if (!Array.isArray(request.items) || request.items.length > 50000) {
     sendResponse({ ok: false, error: 'The provider did not provide a valid game list.' });
     return undefined;
@@ -702,7 +730,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           ? 'amazon-games-collection'
           : request.provider === 'audible'
             ? 'audible-library-page'
-            : request.provider === 'kindle'
+            : request.provider === 'libro-fm'
+              ? 'libro-fm-library'
+              : request.provider === 'kindle'
               ? 'amazon-kindle-content-library'
               : request.provider === 'amazon-video'
                 ? 'amazon-prime-video-purchases-library'
@@ -735,6 +765,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       };
   if (request.provider === 'steam' && request.syncState !== undefined) syncDetails.syncState = request.syncState;
   if (request.provider === 'audible' && request.audibleHistory !== undefined) syncDetails.audibleHistory = request.audibleHistory;
+  if (request.provider === 'audible') syncDetails.marketplace = resolveAudibleMarketplace(sender?.url)?.code ?? (typeof request.marketplace === 'string' ? request.marketplace : 'us');
   if (request.scanDiagnostics !== undefined) {
     const raw = request.scanDiagnostics;
     if (!raw || typeof raw !== 'object' || Array.isArray(raw) || raw.incomplete !== undefined && typeof raw.incomplete !== 'boolean' || ['failedRequestCount', 'retries'].some(key => raw[key] !== undefined && (!Number.isSafeInteger(raw[key]) || raw[key] < 0 || raw[key] > 100000))) { sendResponse({ ok: false, error: 'Invalid sync diagnostics.' }); return undefined; }

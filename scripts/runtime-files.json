@@ -270,5 +270,9 @@
   "src/ui/library-storage-panel.js",
   "src/ui/library-recovery.js",
   "src/lib/optional-provider-hosts.js",
-  "src/lib/provider-i18n.js"
+  "src/lib/provider-i18n.js",
+  "src/lib/libro-fm-csv.js",
+  "src/providers/libro-fm.js",
+  "src/providers/libro-fm-content.js",
+  "icons/provider-icons/libro-fm-64.png"
 ]

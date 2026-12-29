@@ -7,9 +7,19 @@
   host.id = 'galactic-library-audible-importer';
 
   const shadow = host.attachShadow({ mode: 'closed' });
-  globalThis.GalacticFloatingPanel.render(shadow,'audible',{onImport:sync,diagnostics:"<details><summary>Scan diagnostics</summary><p>Purchase-history checks have aggregate reports and a separate private purchase-evidence export. Read each export warning before sharing.</p><a href=\"https://www.audible.com/account/purchase-history?gl-audible-ownership-check=1\">Open purchase-history checks (no import)</a></details>"});
+  const origin = globalThis.GalacticAudible.marketplaceForOrigin?.(location.origin) ? location.origin : 'https://www.audible.com';
+  const marketplace = globalThis.GalacticAudible.activeMarketplace?.(origin)?.code ?? 'us';
+  globalThis.GalacticFloatingPanel.render(shadow,'audible',{onImport:sync,diagnostics:"<details><summary>Scan diagnostics</summary><p>Purchase-history checks have aggregate reports and a separate private purchase-evidence export. Read each export warning before sharing.</p><a href=\""+origin+"/account/purchase-history?gl-audible-ownership-check=1\">Open purchase-history checks (no import)</a><br><button type='button' data-audible-lib-diag='1'>Export structural library check (no titles or IDs)</button></details>"});
   const buttons = [...shadow.querySelectorAll('button[data-mode]')];
   const status = shadow.querySelector('.status');
+  shadow.querySelector('button[data-audible-lib-diag]')?.addEventListener('click', () => {
+    const diag = globalThis.GalacticAudible.getDiagnostics?.() ?? { format: 1, provider: 'audible', marketplace, readOnly: true, state: 'idle', pages: [] };
+    const payload = { ...diag, marketplace };
+    const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a'); link.href = url; link.download = `GL-audible-${marketplace}-structural-check.json`; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    status.textContent = `Exported privacy-safe structural diagnostics for Audible (${marketplace.toUpperCase()}). No titles, ASINs, order IDs or credentials were included.`;
+  });
 
   // Audible replaces its query string when changing history views or years.
   // Retain only a short-lived opt-in timestamp in this tab, never account data.
@@ -140,7 +150,7 @@
       try{audibleHistory=await globalThis.GalacticAudible.scanPurchaseHistory({mode:fullRescan?'full':'incremental',progress:message=>{status.textContent=message;}});}
       catch{audibleHistory={format:1,scope:fullRescan?'full':'recent',ordersComplete:false,refundsComplete:false,purchases:[],refunds:[],uncertainRefundAsins:[],years:[],pagesRead:0,reason:'history-inaccessible'};}
       status.textContent = items.length ? `Saving ${items.length} Audible audiobook${items.length === 1 ? '' : 's'} locally...` : 'No new Audible titles; recording the completed check...';
-      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'audible', mode: fullRescan ? 'full' : 'incremental', items, snapshot, audibleHistory });
+      const response = await globalThis.GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider: 'audible', marketplace, mode: fullRescan ? 'full' : 'incremental', items, snapshot, audibleHistory });
       if (!response?.ok) throw new Error(response?.error ?? 'Audible import did not complete.');
       globalThis.GalacticAudible.recordSaveState('committed');
       const checked=Number.isSafeInteger(checkedCount)?`${checkedCount} checked`:fullRescan?`${items.length} checked`:'';

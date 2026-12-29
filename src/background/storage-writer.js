@@ -1,6 +1,7 @@
 import { providerScanMode } from '../lib/provider-scan-mode.js';
 import { normalizePermanentClaimsDatabase } from '../lib/ownership.js';
 import { validateAudibleHistory, enrichAudibleRecords, audibleGiftHistory, audibleLibraryExpiry } from '../lib/audible-ownership.js';
+import { reconcileLibroFmRecords } from '../lib/libro-fm-csv.js';
 import { validateSteamApplicationImport, steamApplicationAccess } from '../lib/provider-state.js';
 import { identicalCapture } from '../lib/source-history.js';
 import { prepareAmazonGamesImport } from '../lib/amazon-games-reconciliation.js';
@@ -2140,6 +2141,12 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const retained = Object.fromEntries(Object.entries(database.providerItems).filter(([, item]) => item.profileId !== profile.profileId));
     const historicalById = historicalRecords(database, profile.profileId);
     if (activeTiming) activeTiming.recordsNormalized = (activeTiming.recordsNormalized ?? 0) + values.length;
+    if (provider === 'libro-fm') {
+      const existingLibro = Object.values(database.providerItems).filter(i => i.profileId === profile.profileId && i.provider === 'libro-fm');
+      const reconciled = reconcileLibroFmRecords(existingLibro, values);
+      values = reconciled.items;
+      for (const oldId of reconciled.supersededCsvIds) delete database.providerItems[oldId];
+    }
     let incoming = timed('entry_validation', () => values.map((value) => {
       if (provider === 'humble') value = preserveHumbleEntitlementReference(database, profile, value);
       const item = normalizeProviderItem({ ...value, provider, profileId: profile.profileId, recordRef: undefined, observedAt: now }, now, { allowEnrichment: false, profileKeySpace: profile.keySpace });
@@ -2148,12 +2155,19 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     }));
     if (provider === 'audible') incoming = enrichAudibleRecords(database, profile.profileId, incoming, audible.history, { full: true });
     const unique = new Map(incoming.map((item) => [item.id, item]));
+    // Audible marketplace isolation: scanning one marketplace (e.g. audible.fr)
+    // must never retire or overwrite holdings from another marketplace (e.g. audible.com).
+    const audibleMarketplaceOf = item => item?.metadata?.marketplace || (/^[a-z]{2}:[A-Z0-9]{10}$/u.test(String(item?.providerItemId ?? '')) ? String(item.providerItemId).slice(0, 2) : 'us');
+    const scannedMarketplace = provider === 'audible' ? (syncDetails.marketplace || audible.history?.marketplace || (incoming.length ? audibleMarketplaceOf(incoming[0]) : null) || 'us') : null;
+    const profileActiveItems = Object.values(database.providerItems).filter(item => item.profileId === profile.profileId);
+    const otherMarketplaceItems = scannedMarketplace ? profileActiveItems.filter(item => audibleMarketplaceOf(item) !== scannedMarketplace) : [];
+    const scopedActiveItems = scannedMarketplace ? profileActiveItems.filter(item => audibleMarketplaceOf(item) === scannedMarketplace) : profileActiveItems;
     // F-P2-03: only a complete, eligible Full scan is absence evidence; a record
     // is retired after two distinct misses, and a large sudden shrink is held.
     const completeness = commitCompleteness(provider, { full: true, diagnostics: syncDetails.scanDiagnostics ?? {} });
     const runningAttempt = syncDetails.scanAttempt?.attemptRef || (profile.state.syncHealth?.status === 'running' ? profile.state.syncHealth.attemptRef : '');
     const retirement = planRetirement({
-      active: Object.values(database.providerItems).filter(item => item.profileId === profile.profileId),
+      active: scopedActiveItems,
       observed: new Set(unique.keys()), prior: profile.state.missingCandidates ?? {},
       eligible: completeness.verdict === 'complete', attemptRef: runningAttempt || crypto.randomUUID(), now,
     });
@@ -2161,7 +2175,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     if (retirement.held) syncDetails = { ...syncDetails, scanDiagnostics: { ...syncDetails.scanDiagnostics, coverageLimit: 'shrink-hold' } };
     for (const [ref, entry] of Object.entries(database.providerHistory)) if (entry.item.profileId === profile.profileId && unique.get(entry.item.id)?.recordRef === ref) delete database.providerHistory[ref];
     // Kept (not yet retired) records stay exactly as saved; they are not re-observed.
-    const records = [...unique.values(), ...retirement.keep];
+    const records = [...otherMarketplaceItems, ...unique.values(), ...retirement.keep];
     const gameCount = records.filter((item) => item.mediaType === 'game').length;
     const addOnCount = records.filter((item) => item.mediaType === 'game-addon').length;
     const softwareCount = records.filter(item => item.mediaType === 'software').length;
@@ -2177,7 +2191,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const syncHealth = successfulSyncHealth(database, provider, [...unique.values()], true, syncDetails);
     if (syncHealth.differences) syncHealth.differences.missing = retirement.retire.length;
     reconcileMediaChanges(database, incoming);
-    database.providerItems = { ...retained, ...Object.fromEntries(retirement.keep.map(item => [item.id, item])), ...Object.fromEntries(unique) };
+    database.providerItems = { ...retained, ...Object.fromEntries(otherMarketplaceItems.map(item => [item.id, item])), ...Object.fromEntries(retirement.keep.map(item => [item.id, item])), ...Object.fromEntries(unique) };
     database.canonicalItems = timed('canonical_rebuild', () => rebuildCanonicalItems(database.providerItems, database.manualMatchDecisions, database.canonicalItems, database.editionSeparations));
     database.providers[provider] = {
       ...profile.state,
@@ -2276,6 +2290,13 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         const { fullSyncAt, ...safe } = syncDetails; syncDetails = safe;
         syncDetails = { ...syncDetails, syncState: { listingIncomplete: true, pendingWindows: [...new Set([...(profile.state.syncState?.pendingWindows ?? []), ...(syncDetails.syncState?.pendingWindows ?? [])])] } };
       }
+    }
+    if (provider === 'libro-fm') {
+      const existingLibro = Object.values(database.providerItems).filter(i => i.profileId === profile.profileId && i.provider === 'libro-fm');
+      const reconciled = reconcileLibroFmRecords(existingLibro, values);
+      values = reconciled.items;
+      preparedIncoming = null;
+      for (const oldId of reconciled.supersededCsvIds) delete database.providerItems[oldId];
     }
     const audible = audibleHistoryDetails(provider, syncDetails, profile, now); syncDetails = audible.details;
     let incoming = preparedIncoming ?? timed('entry_validation', () => normalizedIncoming(database, provider, profile, values));
