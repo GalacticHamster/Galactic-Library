@@ -563,6 +563,10 @@ test('StoryBundle Quick update skips unambiguous already-imported bundles and re
     assert.ok(fetchedPaths.includes('/downloads/tokendddddddd'));
     assert.equal(fetchedPaths.at(-1), '/users/42', 'Must verify account index stability at end of Quick update');
     assert.deepEqual(result.items.map(i => i.providerItemId).sort(), ['501', '502', '503']);
+    assert.ok(result.completedPurchaseKeys.includes(SB.bundleKey('Already Saved Bundle', '2026-01-10T00:00:00.000Z')));
+    assert.ok(result.completedPurchaseKeys.includes(SB.bundleKey('New Spring Bundle', '2026-03-15T00:00:00.000Z')));
+    assert.equal(result.requests.indexRequests, 1);
+    assert.equal(result.requests.purchaseRequests, 3);
   } finally {
     globalThis.location = prevLocation;
     globalThis.document = prevDocument;
@@ -571,3 +575,139 @@ test('StoryBundle Quick update skips unambiguous already-imported bundles and re
     globalThis.DOMParser = prevDOMParser;
   }
 });
+
+test('StoryBundle parses single-book Newsletter Bonus pages while keeping untitled multi-book bonus pages honestly unresolved', () => {
+  const SB = globalThis.GalacticStoryBundle;
+  const makeBonusDoc = (title, h5Text, books) => ({
+    querySelectorAll: (sel) => sel === '.section_container' ? [{
+      querySelector: (s) => s === 'h4' ? { textContent: title } : s === 'h5' ? { textContent: h5Text } : null,
+      querySelectorAll: (s) => s === 'li' ? books.map(b => {
+        const li = { classList: { contains: () => false } };
+        li.querySelector = (q) => q === '.title input.download_button'
+          ? { value: 'DOWNLOAD' }
+          : q === 'img[src]'
+            ? { getAttribute: () => `https://storybundle.com/system/book_covers/${b.id}/featured/${b.cover}` }
+            : null;
+        li.querySelectorAll = (q) => q === 'a[href]' ? [{
+          closest: () => li,
+          getAttribute: () => `/books/${b.id}/download/tokenaaaaaaaa`,
+          querySelector: () => ({ textContent: '' })
+        }] : [];
+        return li;
+      }) : []
+    }] : []
+  });
+
+  // Single-book Newsletter Bonus: resolves cleanly with exact h5 title and /featured/ cover
+  const singleDoc = makeBonusDoc(
+    'The Galactic Fantasy Bundle Newsletter Bonus',
+    "Thanks again for subscribing to our newsletter! Here's a free copy of Home World - Vol. 0 for you to enjoy.",
+    [{ id: '4037', cover: 'Home_World_Cover_Final.jpg' }]
+  );
+  const single = SB.readBundle(singleDoc, { title: 'The Galactic Fantasy Bundle Newsletter Bonus', acquiredAt: '2024-02-29T00:00:00.000Z' });
+  assert.equal(single.unresolved, 0);
+  assert.equal(single.items.length, 1);
+  assert.equal(single.items[0].providerItemId, '4037');
+  assert.equal(single.items[0].title, 'Home World - Vol. 0');
+  assert.equal(single.items[0].metadata.imageUrl, 'https://storybundle.com/system/book_covers/4037/featured/Home_World_Cover_Final.jpg');
+
+  // Two-book Newsletter Bonus with no text titles in DOM: must NOT invent titles from filenames
+  const multiDoc = makeBonusDoc(
+    'The Leading Ladies Fantasy Bundle 2 Newsletter Bonus',
+    "Thanks again for subscribing to our newsletter! Here's a free copy of The Stolen Apocalypse for you to enjoy.",
+    [{ id: '4693', cover: 'Book_One_Cover.jpg' }, { id: '4692', cover: 'Book_Two_Cover.jpg' }]
+  );
+  assert.throws(() => SB.readBundle(multiDoc, { title: 'The Leading Ladies Fantasy Bundle 2 Newsletter Bonus', acquiredAt: '2025-11-13T00:00:00.000Z' }), /No readable purchased books/i);
+});
+
+test('StoryBundle per-purchase checkpoint: clean pre-06f532c bootstrap, partial-scan recovery, and never skipping partially imported purchases', () => withWorker(async ({ dispatch }) => {
+  globalThis.chrome.permissions = { contains: async () => true };
+  const sender = { id: chrome.runtime.id, url: 'https://storybundle.com/users/42', tab: { id: 88 } };
+  const book = (id, title, bundleTitle, acquiredAt) => ({
+    provider: 'storybundle',
+    providerItemId: String(id),
+    title,
+    mediaType: 'book',
+    ownership: 'owned',
+    acquiredAt,
+    metadata: { source: 'storybundle-library', storyBundleOrigins: [{ title: bundleTitle, acquiredAt }] }
+  });
+
+  // Scenario A: Clean library imported BEFORE checkpoint existed (fullSyncAt set, NO syncState.completedPurchaseKeys)
+  const preStart = await dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'storybundle', mode: 'full', beginScan: true, confirmed: true, profileLabel: 'CleanLegacy' }, sender);
+  assert.equal(preStart.ok, true);
+  const preCommit = await dispatch({
+    type: 'COMMIT_PROVIDER_SCAN',
+    provider: 'storybundle',
+    mode: 'full',
+    scanToken: preStart.scanToken,
+    items: [book(101, 'Legacy Book 1', 'Legacy Bundle A', '2025-01-10T00:00:00.000Z')],
+    scanDiagnostics: { incomplete: false }
+  }, sender);
+  assert.equal(preCommit.ok, true);
+
+  // Immediately run Quick Update without another Full Rescan: must bootstrap completedPurchaseKeys from storyBundleOrigins!
+  const quickLegacy = await dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'storybundle', mode: 'incremental', beginScan: true, confirmed: true, profileLabel: 'CleanLegacy' }, sender);
+  assert.equal(quickLegacy.ok, true);
+  assert.equal(quickLegacy.forceFull, false);
+  assert.equal(quickLegacy.hasFullBaseline, true);
+  assert.deepEqual(quickLegacy.syncState.completedPurchaseKeys, ['Legacy Bundle A\u00002025-01-10T00:00:00.000Z']);
+
+  // Commit 0-new Quick Update carrying skipped completedPurchaseKeys forward -> persisted in syncState for future runs!
+  const quickLegacyCommit = await dispatch({
+    type: 'COMMIT_PROVIDER_SCAN',
+    provider: 'storybundle',
+    mode: 'incremental',
+    scanToken: quickLegacy.scanToken,
+    items: [],
+    syncState: { completedPurchaseKeys: ['Legacy Bundle A\u00002025-01-10T00:00:00.000Z'], unresolvedPurchaseKeys: [] },
+    scanDiagnostics: { incomplete: false }
+  }, sender);
+  assert.equal(quickLegacyCommit.ok, true);
+
+  // Scenario B: Partial/unresolved purchase with 1 saved book MUST NEVER be added to completedPurchaseKeys,
+  // while completed purchases in the same incomplete scan ARE skipped on the next Quick Update!
+  const partialStart = await dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'storybundle', mode: 'full', beginScan: true, confirmed: true, switchProfile: true, profileLabel: 'PartialAccount' }, sender);
+  assert.equal(partialStart.ok, true);
+  const partialCommit = await dispatch({
+    type: 'COMMIT_PROVIDER_SCAN',
+    provider: 'storybundle',
+    mode: 'full',
+    scanToken: partialStart.scanToken,
+    items: [
+      book(201, 'Complete Bundle Book', 'Complete Bundle', '2025-05-01T00:00:00.000Z'),
+      book(202, 'Partial Bundle Book 1', 'Partial Bundle', '2025-06-01T00:00:00.000Z')
+    ],
+    syncState: {
+      completedPurchaseKeys: ['Complete Bundle\u00002025-05-01T00:00:00.000Z'],
+      unresolvedPurchaseKeys: ['Partial Bundle\u00002025-06-01T00:00:00.000Z']
+    },
+    scanDiagnostics: { incomplete: true }
+  }, sender);
+  assert.equal(partialCommit.ok, true);
+
+  const retryQuick = await dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'storybundle', mode: 'incremental', beginScan: true, confirmed: true, profileLabel: 'PartialAccount' }, sender);
+  assert.equal(retryQuick.ok, true);
+  assert.equal(retryQuick.forceFull, false, 'Acquisition checkpoint must allow incremental retry of unresolved purchases without re-fetching completed ones');
+  assert.equal(retryQuick.hasFullBaseline, false, 'Incomplete scan must not falsely claim fullSyncAt');
+  assert.equal(retryQuick.hasAcquisitionBaseline, true);
+  assert.deepEqual(retryQuick.syncState.completedPurchaseKeys, ['Complete Bundle\u00002025-05-01T00:00:00.000Z']);
+  assert.deepEqual(retryQuick.syncState.unresolvedPurchaseKeys, ['Partial Bundle\u00002025-06-01T00:00:00.000Z']);
+
+  // Verify capability URLs are rejected/stripped from syncState
+  const leakCommit = await dispatch({
+    type: 'COMMIT_PROVIDER_SCAN',
+    provider: 'storybundle',
+    mode: 'incremental',
+    scanToken: retryQuick.scanToken,
+    items: [],
+    syncState: {
+      completedPurchaseKeys: ['Complete Bundle\u00002025-05-01T00:00:00.000Z', 'https://storybundle.com/downloads/secret123456\u00002025-05-01T00:00:00.000Z'],
+      unresolvedPurchaseKeys: ['Partial Bundle\u00002025-06-01T00:00:00.000Z']
+    },
+    scanDiagnostics: { incomplete: true }
+  }, sender);
+  assert.equal(leakCommit.ok, true);
+  const afterLeak = await dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'storybundle', mode: 'incremental', beginScan: true, confirmed: true, profileLabel: 'PartialAccount' }, sender);
+  assert.doesNotMatch(JSON.stringify(afterLeak.syncState), /downloads\/|https?:\/\//i);
+}));

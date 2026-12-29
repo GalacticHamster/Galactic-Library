@@ -105,6 +105,24 @@ export function validateProviderStates(value = {}) {
         if(state.syncState.acquisitionCheckedAt!==undefined)result.syncState.acquisitionCheckedAt=date(state.syncState.acquisitionCheckedAt,'GOG acquisition check');
         if(state.syncState.listingIncomplete!==undefined){if(typeof state.syncState.listingIncomplete!=='boolean')throw Error('Invalid GOG recovery status.');if(state.syncState.listingIncomplete)result.syncState.listingIncomplete=true;}
       }
+      if(provider==='storybundle'){
+        const validKey=k=>{
+          if(typeof k!=='string'||!k||k.length>560||/https?:\/\/|\/downloads\//iu.test(k))return false;
+          const parts=k.split('\u0000');
+          if(parts.length!==2||!parts[0].trim()||parts[0].length>500)return false;
+          return parts[1]===''||Number.isFinite(Date.parse(parts[1]));
+        };
+        if(state.syncState.completedPurchaseKeys!==undefined){
+          if(!Array.isArray(state.syncState.completedPurchaseKeys)||state.syncState.completedPurchaseKeys.length>50000||state.syncState.completedPurchaseKeys.some(k=>!validKey(k)))throw Error('Invalid StoryBundle completed purchase checkpoint.');
+          result.syncState.completedPurchaseKeys=[...new Set(state.syncState.completedPurchaseKeys)];
+        }
+        if(state.syncState.unresolvedPurchaseKeys!==undefined){
+          if(!Array.isArray(state.syncState.unresolvedPurchaseKeys)||state.syncState.unresolvedPurchaseKeys.length>50000||state.syncState.unresolvedPurchaseKeys.some(k=>!validKey(k)))throw Error('Invalid StoryBundle unresolved purchase checkpoint.');
+          const unresolved=[...new Set(state.syncState.unresolvedPurchaseKeys)];
+          if(unresolved.length)result.syncState.unresolvedPurchaseKeys=unresolved;
+        }
+        if(state.syncState.acquisitionCheckedAt!==undefined)result.syncState.acquisitionCheckedAt=date(state.syncState.acquisitionCheckedAt,'StoryBundle acquisition check');
+      }
       if(provider==='humble'){
         const ids=strings(state.syncState.knownPurchaseIds,50000,256,'Purchase IDs');
         if(Array.isArray(state.syncState.knownPurchaseIds))result.syncState.knownPurchaseIds=ids;

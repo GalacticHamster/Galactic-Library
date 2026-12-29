@@ -106,7 +106,7 @@ export function validateMetadata(provider, value, {allowEnrichment = true} = {})
     }
     if(provider==='storybundle'&&key==='imageUrl'){
       const cover=value[key];
-      if(typeof cover==='string'&&/^https:\/\/storybundle\.com\/system\/book_covers\/\d+\/profile\/[\w.%+()-]+\.(?:jpg|jpeg|png|webp)$/iu.test(cover))result[key]=url(cover);
+      if(typeof cover==='string'&&/^https:\/\/storybundle\.com\/system\/book_covers\/\d+\/(?:profile|featured)\/[\w.%+()-]+\.(?:jpg|jpeg|png|webp)$/iu.test(cover))result[key]=url(cover);
       continue;
     }
     if(provider==='audible'&&key==='audiblePurchaseEvidence'){result[key]=audiblePurchaseEvidence(value[key]);continue;}

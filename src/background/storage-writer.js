@@ -827,7 +827,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const changing = Boolean(active) && existing?.profileId !== active;
     if (changing && switchProfile !== true) throw Error('A different account/profile is active. Explicitly confirm switching to the target account.');
     const profile = importProfile(database, provider, profileLabel, existing?.profileId ?? requestedProfileId);
-    const plan = providerScanMode(provider, profile.state, mode), forceFull = plan.forceFull || (['fanatical', 'humble', 'gog', 'kindle'].includes(provider) ? providerScanMode(provider, profile.state, 'incremental').forceFull : !profile.state.fullSyncAt);
+    const plan = providerScanMode(provider, profile.state, mode), forceFull = plan.forceFull || (['fanatical', 'humble', 'gog', 'kindle', 'storybundle'].includes(provider) ? providerScanMode(provider, profile.state, 'incremental').forceFull : !profile.state.fullSyncAt);
     if (!active) { profile.lastSelectedAt = new Date().toISOString(); profileState(database, profile, profile.state); }
     const activeAtStartId = database.providers[provider].activeProfileId;
     const stored = await storageArea.get({ [SCANS]: {} }), scans = stored[SCANS] ?? {}, scanToken = crypto.randomUUID();
@@ -2050,13 +2050,41 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
     const state = { ...(prior.acquisitionCheckedAt || partial ? { acquisitionCheckedAt: prior.acquisitionCheckedAt ?? new Date().toISOString() } : {}), ...(pending ? { listingIncomplete: true } : {}) };
     return { ...(partial || pending ? safe : details), syncState: state, ...(pending ? { scanDiagnostics: { ...safe.scanDiagnostics, incomplete: true } } : {}) };
   }
+  function storyBundleAcquisitionDetails(profile, details) {
+    const incoming = details.syncState;
+    const prior = profile.state.syncState ?? {};
+    const hasCheckpoint = Array.isArray(incoming?.completedPurchaseKeys) || Array.isArray(incoming?.unresolvedPurchaseKeys);
+    if (!hasCheckpoint && !Array.isArray(prior.completedPurchaseKeys) && !Array.isArray(prior.unresolvedPurchaseKeys)) {
+      if (details.scanDiagnostics?.incomplete) { const { fullSyncAt, ...safe } = details; return safe; }
+      return details;
+    }
+    const isFull = details.syncMode === 'full';
+    const completed = new Set(isFull ? [] : (prior.completedPurchaseKeys ?? []));
+    const unresolved = new Set(isFull ? [] : (prior.unresolvedPurchaseKeys ?? []));
+    for (const key of incoming?.completedPurchaseKeys ?? []) { completed.add(key); unresolved.delete(key); }
+    for (const key of incoming?.unresolvedPurchaseKeys ?? []) { unresolved.add(key); completed.delete(key); }
+    const incomplete = Boolean(details.scanDiagnostics?.incomplete || unresolved.size > 0);
+    const nextSyncState = {
+      completedPurchaseKeys: [...completed],
+      ...(unresolved.size ? { unresolvedPurchaseKeys: [...unresolved] } : {}),
+      acquisitionCheckedAt: new Date().toISOString()
+    };
+    if (incomplete) {
+      const { fullSyncAt, ...safe } = details;
+      return { ...safe, syncState: nextSyncState, scanDiagnostics: { ...safe.scanDiagnostics, incomplete: true } };
+    }
+    return { ...details, syncState: nextSyncState };
+  }
   async function replaceProviderItems(provider, values, syncDetails = {}, snapshot) {
     return replaceIntoDatabase(provider, values, syncDetails, snapshot);
   }
   async function replaceIntoDatabase(provider, values, syncDetails = {}, snapshot, authoritativeDatabase = null, beforeSave = null, completion = null) {
     if (!PROVIDERS.includes(provider)) throw new Error('Invalid provider.');
     if (!Array.isArray(values) || values.length > 50000) throw new Error('Import needs a bounded item list.');
-    if (['storybundle', 'neon-ichiban', 'izneo'].includes(provider)) {
+    if (provider === 'storybundle') {
+      return mergeIntoDatabase(provider, values, syncDetails, authoritativeDatabase, null, beforeSave, completion);
+    }
+    if (['neon-ichiban', 'izneo'].includes(provider)) {
       const { fullSyncAt, ...safe } = syncDetails;
       return mergeIntoDatabase(provider, values, safe.scanDiagnostics?.incomplete ? safe : syncDetails, authoritativeDatabase, null, beforeSave, completion);
     }
@@ -2296,6 +2324,7 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         syncDetails = { ...syncDetails, syncState: { listingIncomplete: true, pendingWindows: [...new Set([...(profile.state.syncState?.pendingWindows ?? []), ...(syncDetails.syncState?.pendingWindows ?? [])])] } };
       }
     }
+    if (provider === 'storybundle') syncDetails = storyBundleAcquisitionDetails(profile, syncDetails);
     if (provider === 'libro-fm') {
       const existingLibro = Object.values(database.providerItems).filter(i => i.profileId === profile.profileId && i.provider === 'libro-fm');
       values = reconcileLibroFmRecords(existingLibro, values);

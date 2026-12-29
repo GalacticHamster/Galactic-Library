@@ -22,26 +22,51 @@
       if (!target.path.test(location.pathname)) throw Error(`Open the signed-in ${store} library first.`);
       const start = await GalacticSync.send({ type: 'GET_PROVIDER_SYNC_STATE', provider });
       if (!start?.ok) throw Error(start?.error ?? `Could not check the saved ${store} account.`);
-      const effectiveMode = requestedMode === 'full' || start.forceFull === true || !start.hasFullBaseline ? 'full' : 'incremental';
+      const hasBaseline = provider === 'storybundle'
+        ? (start.hasFullBaseline === true || start.hasAcquisitionBaseline === true)
+        : start.hasFullBaseline === true;
+      const effectiveMode = requestedMode === 'full' || start.forceFull === true || !hasBaseline ? 'full' : 'incremental';
       const knownProviderItemIds = effectiveMode === 'incremental' ? (start.syncState?.knownProviderItemIds ?? []) : [];
-      const knownBundleKeys = effectiveMode === 'incremental' ? (start.syncState?.knownBundleKeys ?? []) : [];
+      const completedPurchaseKeys = effectiveMode === 'incremental' ? (start.syncState?.completedPurchaseKeys ?? start.syncState?.knownBundleKeys ?? []) : [];
       const scan = await acquire(
-        (checked, total) => { status.textContent = `${effectiveMode === 'incremental' ? 'Quick update: checking' : 'Checking'} ${store} ${unit}: ${checked} of ${total}.`; },
-        { mode: effectiveMode, knownProviderItemIds, knownBundleKeys }
+        (checked, total, detail) => {
+          if (provider === 'storybundle' && detail) {
+            status.textContent = effectiveMode === 'incremental'
+              ? `Quick update: examined ${detail.examined} purchases (${detail.skipped} previously completed skipped); fetching ${detail.fetched} of ${detail.totalToFetch} purchase pages (${detail.newBooks} books read).`
+              : `Full rescan: examined ${detail.examined} purchases; fetching ${detail.fetched} of ${detail.totalToFetch} purchase pages (${detail.newBooks} books read).`;
+            return;
+          }
+          status.textContent = `${effectiveMode === 'incremental' ? 'Quick update: checking' : 'Checking'} ${store} ${unit}: ${checked} of ${total}.`;
+        },
+        { mode: effectiveMode, knownProviderItemIds, completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys }
       );
       if (effectiveMode === 'full' && !scan.items.length) throw Error('No readable purchased books were found. Earlier records were kept.');
       const incomplete = Boolean(scan.incomplete || scan.unresolved > 0 || (effectiveMode === 'full' && scan.checked < scan.total));
-      const result = await GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider, mode: effectiveMode, items: scan.items, scanDiagnostics: { incomplete } });
+      const syncState = provider === 'storybundle' && (Array.isArray(scan.completedPurchaseKeys) || Array.isArray(scan.unresolvedPurchaseKeys))
+        ? { completedPurchaseKeys: scan.completedPurchaseKeys ?? [], unresolvedPurchaseKeys: scan.unresolvedPurchaseKeys ?? [] }
+        : undefined;
+      const result = await GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider, mode: effectiveMode, items: scan.items, ...(syncState ? { syncState } : {}), scanDiagnostics: { incomplete } });
       if (!result?.ok) throw Error(result?.error ?? `Could not save ${store} books.`);
-      if (effectiveMode === 'incremental') {
+      if (provider === 'storybundle') {
+        const examined = scan.examined ?? scan.listedTotal ?? (scan.checked + (scan.skipped ?? 0));
+        const skipped = scan.skipped ?? 0;
+        const unresolvedCount = Array.isArray(scan.unresolvedPurchaseKeys) ? scan.unresolvedPurchaseKeys.length : 0;
+        status.textContent = effectiveMode === 'incremental'
+          ? `Quick update: examined ${examined} purchases, skipped ${skipped} previously completed, fetched ${scan.checked} purchase page${scan.checked === 1 ? '' : 's'}, discovered ${scan.items.length} book${scan.items.length === 1 ? '' : 's'}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`
+          : `Full rescan: examined ${examined} purchases, fetched ${scan.checked} purchase page${scan.checked === 1 ? '' : 's'}, read ${scan.items.length} book${scan.items.length === 1 ? '' : 's'}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+        if (incomplete) status.textContent += unresolvedCount
+          ? ` ${unresolvedCount} purchase${unresolvedCount === 1 ? '' : 's'} could not be fully read and will be retried on the next update.`
+          : ' Some records could not be checked.';
+      } else if (effectiveMode === 'incremental') {
         const skippedNote = scan.skipped ? ` (${scan.skipped} already saved)` : '';
         status.textContent = scan.items.length
           ? `Quick update checked ${scan.checked} ${unit}${skippedNote} and saved ${scan.items.length} new ${store} book${scan.items.length === 1 ? '' : 's'}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`
           : `Quick update checked ${scan.checked} ${unit}${skippedNote}. No new ${store} books found; ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+        if (incomplete) status.textContent += ' Some records could not be checked.';
       } else {
         status.textContent = `Checked ${scan.checked} of ${scan.total} listed ${unit}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+        if (incomplete) status.textContent += ' Some records could not be checked.';
       }
-      if (incomplete) status.textContent += ' Some records could not be checked.';
     } catch (error) {
       await GalacticSync.failed(provider, error);
       status.textContent = error.message;

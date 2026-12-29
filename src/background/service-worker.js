@@ -280,6 +280,26 @@ function humbleSyncState(value) {
   return { knownPurchaseIds, ...(failedPurchaseIds.length ? { failedPurchaseIds } : {}) };
 }
 
+function storyBundleSyncState(value) {
+  const cleanList = list => [...new Set((Array.isArray(list) ? list : [])
+    .filter(entry => typeof entry === 'string' && entry.length > 0 && entry.length <= 560 && !/https?:\/\/|\/downloads\//iu.test(entry))
+    .map(entry => {
+      const parts = entry.split('\u0000');
+      if (parts.length !== 2) return '';
+      const title = parts[0].replace(/\s+/gu, ' ').trim();
+      const acquiredAt = parts[1] ? (Number.isFinite(Date.parse(parts[1])) ? new Date(parts[1]).toISOString() : null) : '';
+      return title && title.length <= 500 && acquiredAt !== null ? `${title}\u0000${acquiredAt}` : '';
+    })
+    .filter(Boolean))].slice(0, 50000);
+  const completedPurchaseKeys = cleanList(value?.completedPurchaseKeys);
+  const unresolvedPurchaseKeys = cleanList(value?.unresolvedPurchaseKeys);
+  const unresolvedSet = new Set(unresolvedPurchaseKeys);
+  return {
+    completedPurchaseKeys: completedPurchaseKeys.filter(key => !unresolvedSet.has(key)),
+    ...(unresolvedPurchaseKeys.length ? { unresolvedPurchaseKeys } : {})
+  };
+}
+
 function fanaticalSyncState(value) {
   const knownOrderFingerprints = [...new Set((Array.isArray(value?.knownOrderFingerprints) ? value.knownOrderFingerprints : [])
     .map((fingerprint) => String(fingerprint ?? '').toLocaleLowerCase())
@@ -682,18 +702,31 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         knownItemTitles = Object.fromEntries([...titles].filter(([id]) => !conflicts.has(id)).slice(0, 50000));
       }
-      const knownBundleKeys = request.provider === 'storybundle'
-        ? [...new Set(Object.values(database.providerItems)
-          .filter(item => item.provider === 'storybundle' && item.profileId === activeId)
-          .flatMap(item => (Array.isArray(item.metadata?.storyBundleOrigins) ? item.metadata.storyBundleOrigins : [])
-            .filter(origin => typeof origin?.title === 'string' && origin.title.trim())
-            .map(origin => `${origin.title.trim()}\u0000${origin.acquiredAt ?? ''}`)))].slice(0, 50000)
-        : null;
+      let completedPurchaseKeys = null, unresolvedPurchaseKeys = null;
+      if (request.provider === 'storybundle') {
+        if (Array.isArray(state.syncState?.completedPurchaseKeys)) {
+          completedPurchaseKeys = storyBundleSyncState(state.syncState).completedPurchaseKeys;
+          unresolvedPurchaseKeys = storyBundleSyncState(state.syncState).unresolvedPurchaseKeys ?? [];
+        } else if (Boolean(state.fullSyncAt)) {
+          // Clean pre-checkpoint library: fullSyncAt proves every saved purchase
+          // completed with 0 unresolved items, so storyBundleOrigins is safe
+          // provenance without requiring a redundant Full Rescan.
+          completedPurchaseKeys = [...new Set(Object.values(database.providerItems)
+            .filter(item => item.provider === 'storybundle' && item.profileId === activeId)
+            .flatMap(item => (Array.isArray(item.metadata?.storyBundleOrigins) ? item.metadata.storyBundleOrigins : [])
+              .filter(origin => typeof origin?.title === 'string' && origin.title.trim())
+              .map(origin => `${origin.title.replace(/\s+/gu, ' ').trim()}\u0000${origin.acquiredAt ?? ''}`)))].slice(0, 50000);
+          unresolvedPurchaseKeys = [];
+        } else {
+          completedPurchaseKeys = [];
+          unresolvedPurchaseKeys = [];
+        }
+      }
       reply({
         ok: true,
         scanToken, forceFull: forceFull === true, scanReason, profileLabel, profileId: activeId,
         hasFullBaseline: Boolean(state.fullSyncAt) && !forceFull,
-        ...(['fanatical', 'humble', 'gog', 'kindle'].includes(request.provider) ? { hasAcquisitionBaseline: !forceFull && !providerScanMode(request.provider, state, 'incremental').forceFull } : {}),
+        ...(['fanatical', 'humble', 'gog', 'kindle', 'storybundle'].includes(request.provider) ? { hasAcquisitionBaseline: !forceFull && !providerScanMode(request.provider, state, 'incremental').forceFull } : {}),
         lastSuccessfulSyncAt: String(state.quickSyncAt ?? state.fullSyncAt ?? ''),
         syncState: forceFull && request.provider !== 'kobo' ? {} : request.provider === 'humble'
           ? {
@@ -704,7 +737,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(knownBundleKeys ? { knownBundleKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
@@ -802,6 +835,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         ...(incrementalProvider ? { quickSyncAt: now } : { fullSyncAt: now })
       };
   if (request.provider === 'steam' && request.syncState !== undefined) syncDetails.syncState = request.syncState;
+  if (request.provider === 'storybundle' && request.syncState !== undefined) syncDetails.syncState = storyBundleSyncState(request.syncState);
   if (request.provider === 'audible' && request.audibleHistory !== undefined) syncDetails.audibleHistory = request.audibleHistory;
   if (request.provider === 'audible') syncDetails.marketplace = resolveAudibleMarketplace(sender?.url)?.code ?? (typeof request.marketplace === 'string' ? request.marketplace : 'us');
   if (request.scanDiagnostics !== undefined) {
