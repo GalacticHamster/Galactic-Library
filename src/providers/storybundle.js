@@ -38,6 +38,41 @@
     const candidate = match ? match[1].replace(/\s+/gu, ' ').trim() : '';
     return candidate && candidate.length <= 500 ? candidate : '';
   }
+  function readBookDetail(doc, expectedId) {
+    if (!/^\d{1,15}$/u.test(String(expectedId ?? ''))) return null;
+    const h2 = doc?.querySelector?.('.book_section_wrapper h2');
+    if (!h2) return null;
+    // Extract direct title text before the author <em>by <span>...</span></em> element.
+    const directText = [...(h2.childNodes ?? [])]
+      .filter(node => node?.nodeType === 3)
+      .map(node => node.textContent ?? '')
+      .join(' ')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    const authorText = text(h2.querySelector?.('em span') ?? h2.querySelector?.('em a'));
+    const fullH2 = text(h2);
+    const metaTitle = (doc?.querySelector?.('meta[property="og:title"]')?.getAttribute?.('content') ?? doc?.title ?? '')
+      .replace(/\s*-\s*StoryBundle$/iu, '')
+      .replace(/\s+/gu, ' ')
+      .trim();
+    const title = directText || (authorText && fullH2.endsWith(`by ${authorText}`) ? fullH2.slice(0, -(`by ${authorText}`).length).trim() : '') || metaTitle;
+    if (!title || title.length > 500) return null;
+    // Independently corroborate that this public page actually describes expectedId
+    // via its book_covers/<expectedId>/ asset path or matching og:title.
+    const coverImg = [...(doc?.querySelectorAll?.('img[src]') ?? [])]
+      .map(img => local(img.getAttribute('src')))
+      .find(u => u && coverPath.test(u.pathname) && u.pathname.startsWith(`/system/book_covers/${expectedId}/`) && (!u.search || /^\?\d+$/u.test(u.search)));
+    const corroboratedByTitle = Boolean(metaTitle && metaTitle.toLowerCase() === title.toLowerCase());
+    if (!coverImg && !corroboratedByTitle) return null;
+    const cover = coverImg ? coverImg.origin + coverImg.pathname : null;
+    const authors = authorText && authorText.length <= 200 ? [authorText] : [];
+    return {
+      title,
+      authors,
+      cover,
+      detailUrl: `${origin}/books/${expectedId}`
+    };
+  }
   function readBundle(doc, purchase) {
     const section = [...doc.querySelectorAll('.section_container')].find(node => text(node.querySelector('h4')) === purchase.title);
     if (!section) throw Error('StoryBundle returned a different or unreadable purchase page.');
@@ -49,25 +84,30 @@
     }
     const singleBonusTitle = bonusSingleBookTitle(section, candidateRows.map(entry => entry.row));
     const items = [];
+    const pendingBookIds = [];
     let unresolved = 0;
     for (const { row, anchor } of candidateRows) {
       const url = local(anchor?.getAttribute('href'));
       const id = bookPath.exec(url?.pathname ?? '')?.[1];
-      const title = text(anchor?.querySelector('.title label') ?? anchor?.querySelector('.title')) || singleBonusTitle;
-      if (!id || !title || title.length > 500) { unresolved++; continue; }
       const artwork = local(row.querySelector('img[src]')?.getAttribute('src'));
       const cover = artwork && coverPath.test(artwork.pathname) && (!artwork.search || /^\?\d+$/u.test(artwork.search)) ? artwork.origin + artwork.pathname : null;
+      const title = text(anchor?.querySelector('.title label') ?? anchor?.querySelector('.title')) || singleBonusTitle;
+      if (!id) { unresolved++; continue; }
+      if (!title || title.length > 500) {
+        pendingBookIds.push({ id, cover });
+        continue;
+      }
       items.push({
         provider: 'storybundle', providerItemId: id, title, mediaType: 'book', ownership: 'owned', acquiredAt: purchase.acquiredAt,
         metadata: { source: 'storybundle-library', storyBundleOrigins: [{ title: purchase.title, acquiredAt: purchase.acquiredAt }], ...(cover ? { imageUrl: cover } : {}) }
       });
     }
-    if (!items.length) throw Error('No readable purchased books were found in this StoryBundle.');
-    return { items, unresolved };
+    if (!items.length && !pendingBookIds.length) throw Error('No readable purchased books were found in this StoryBundle.');
+    return { items, pendingBookIds, unresolved };
   }
-  async function loadPage(url) {
+  async function loadPage(url, { credentials = 'same-origin' } = {}) {
     await global.GalacticSync.checkSiteAccess('storybundle');
-    const response = await fetch(url, { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) });
+    const response = await fetch(url, { credentials, redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(15000) });
     if (!response.ok || !/^text\/html\b/iu.test(response.headers.get('content-type') ?? '') || response.headers.has('content-disposition')) {
       const error = Error('StoryBundle could not read a purchase page.');
       error.status = response.status; throw error;
@@ -115,7 +155,7 @@
     const planned = pending.slice(0, limit);
     const completedKeys = [];
     const unresolvedKeys = [];
-    let checked = 0, unresolved = 0;
+    let checked = 0, unresolved = 0, bookDetailRequests = 0;
     const deadline = Date.now() + 180_000;
     progress?.(0, planned.length, { examined: index.length, skipped, fetched: 0, totalToFetch: planned.length, newBooks: 0, unresolved: 0 });
     for (const purchase of planned) {
@@ -124,18 +164,50 @@
       const key = bundleKey(purchase.title, purchase.acquiredAt);
       let purchaseConflict = false;
       try {
-        const { items, unresolved: rejected } = readBundle(await loadPage(purchase.page), purchase);
+        const parsed = readBundle(await loadPage(purchase.page), purchase);
+        let rejected = parsed.unresolved;
+        const resolvedItems = [...parsed.items];
+        for (const entry of parsed.pendingBookIds) {
+          if (Date.now() >= deadline) { rejected++; continue; }
+          if (bookDetailRequests > 0 || resolvedItems.length > 0) await new Promise(resolve => setTimeout(resolve, 250));
+          try {
+            bookDetailRequests++;
+            const detail = readBookDetail(await loadPage(`${origin}/books/${entry.id}`, { credentials: 'omit' }), entry.id);
+            if (!detail) { rejected++; continue; }
+            const cover = detail.cover ?? entry.cover;
+            resolvedItems.push({
+              provider: 'storybundle',
+              providerItemId: entry.id,
+              title: detail.title,
+              mediaType: 'book',
+              ownership: 'owned',
+              acquiredAt: purchase.acquiredAt,
+              metadata: {
+                source: 'storybundle-library',
+                storyBundleOrigins: [{ title: purchase.title, acquiredAt: purchase.acquiredAt }],
+                detailUrl: detail.detailUrl,
+                ...(detail.authors.length ? { authors: detail.authors } : {}),
+                ...(cover ? { imageUrl: cover } : {})
+              }
+            });
+          } catch (detailError) {
+            if ([401, 403, 429].includes(detailError.status) || /site access/iu.test(detailError.message)) throw detailError;
+            rejected++;
+          }
+        }
         unresolved += rejected;
-        for (const item of items) {
+        for (const item of resolvedItems) {
           const id = item.providerItemId, prior = records.get(id);
           if (prior && prior.title !== item.title) { conflicts.add(id); purchaseConflict = true; continue; }
           if (prior) {
             prior.metadata.storyBundleOrigins.push(...item.metadata.storyBundleOrigins);
             prior.acquiredAt = [prior.acquiredAt, item.acquiredAt].filter(Boolean).sort()[0] ?? null;
             prior.metadata.imageUrl ??= item.metadata.imageUrl;
+            prior.metadata.detailUrl ??= item.metadata.detailUrl;
+            if (!prior.metadata.authors?.length && item.metadata.authors?.length) prior.metadata.authors = item.metadata.authors;
           } else records.set(id, item);
         }
-        if (rejected === 0 && !purchaseConflict && keyCounts.get(key) === 1) completedKeys.push(key);
+        if (resolvedItems.length > 0 && rejected === 0 && !purchaseConflict && keyCounts.get(key) === 1) completedKeys.push(key);
         else unresolvedKeys.push(key);
       } catch (error) {
         if ([401, 403, 429].includes(error.status) || /site access/iu.test(error.message)) throw error;
@@ -162,9 +234,9 @@
       listedTotal: index.length,
       completedPurchaseKeys: [...new Set([...skippedCompletedKeys, ...completedKeys])],
       unresolvedPurchaseKeys: [...new Set(unresolvedKeys)],
-      requests: { indexRequests: 1, purchaseRequests: checked },
+      requests: { indexDomReads: 1, indexRequests: 1, indexStabilityRequests: 1, purchaseRequests: checked, bookDetailRequests },
       incomplete: checked < pending.length || totalUnresolved > 0
     };
   }
-  global.GalacticStoryBundle = { bundleKey, readIndex, readBundle, acquire };
+  global.GalacticStoryBundle = { bundleKey, readIndex, readBookDetail, readBundle, acquire };
 }(globalThis));

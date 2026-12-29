@@ -9,7 +9,13 @@ as an automatic retry after authentication, network, pagination or parsing error
 The worker admits scans through `beginProviderScan`. The acquisition-only
 `providerScanMode` helper reads the selected profile's validated state. A saved
 `fullSyncAt` marks completed full coverage; item count does not. A completed empty
-library is a baseline. Humble and Fanatical additionally require their saved
+library is a baseline. For providers that scan discrete acquisition units
+(such as Humble, Fanatical, and StoryBundle), an incomplete acquisition must not
+permanently prevent incremental updates for independently verified completed
+units: those providers may record an acquisition checkpoint (`acquisitionCheckedAt`
+plus validated per-unit completion keys) without falsely advancing `fullSyncAt`,
+so Quick update skips independently completed units while retrying unresolved,
+partial, and newly discovered units. Humble and Fanatical additionally require their saved
 purchase-ID / order-fingerprint arrays (empty arrays are valid). Missing/non-array checkpoints
 select a full scan. State validation keeps that absence distinct from a real
 empty array instead of certifying a completed empty purchase scan. Supplied
@@ -50,7 +56,7 @@ source-account checks, snapshot validation and atomic saves are unchanged.
 | Kobo / `kobo-content.js` | Newest My Books until a known page | Profile full marker + catalog IDs; initial Quick already full | Archive/Audiobooks when exposed; signed-in library; ownership preference stays separate |
 | Manning / `manning-content.js` | No separate Quick button; Import Manning ebooks | First import establishes baseline; additive import safeguards apply | Signed-in Manning dashboard; no pagination assumptions |
 | Libro.fm / `libro-fm-content.js` | Reads all readable library pages (pagination coverage currently unverified) | Optional host permission; `forceFull` runs full readable-page check and enriches earlier CSV imports when edition identity agrees | Signed-in `libro.fm/user/library` or manual CSV export; earlier records preserved |
-| StoryBundle / `purchased-books-content.js` | Skips unambiguous purchases verified completed (`completedPurchaseKeys`, 0 unresolved items); retries unresolved/partial purchases and checks new purchases plus account-index stability | Profile full marker or `acquisitionCheckedAt` + `completedPurchaseKeys` (no capability URLs stored); clean pre-checkpoint libraries with `fullSyncAt` bootstrap from `storyBundleOrigins`; incomplete pre-checkpoint libraries heal on one pass | Every listed purchase page on `/users/<id>` (up to 60), including regular bundles and single-book Newsletter Bonus pages; signed-in account with optional host permission |
+| StoryBundle / `purchased-books-content.js` | Skips unambiguous purchases verified completed (`completedPurchaseKeys`, 0 unresolved items); retries unresolved/partial purchases and checks new purchases plus end-of-scan `/users/<id>` index stability | Profile full marker or `acquisitionCheckedAt` + `completedPurchaseKeys` (no capability URLs stored); clean pre-checkpoint libraries with `fullSyncAt` bootstrap from `storyBundleOrigins`; incomplete pre-checkpoint libraries heal on one pass | Every listed purchase page on `/users/<id>` (up to 60), including regular bundles, single-book Newsletter Bonus pages, and same-origin `/books/<id>` lookup for multi-book bonus entries; signed-in account with optional host permission |
 | Neon Ichiban / `purchased-books-content.js` | Inspects all owned My Collection pages (alphabetical order) and saves newly added UUIDs without rewriting unchanged records | Profile full marker + catalog IDs; first run or incomplete prior scan forces Full | Complete owned My Collection listing (`cms_public.books.full_title` asc); signed-in account with optional host permission |
 | Izneo / `purchased-books-content.js` | Reads newest-first `library-v2` (`order: "order-date"`), skips `/api/web/album/{id}` detail fetches for known IDs, stops paginating early once an all-known page accounts for `totalAlbums` | Profile full marker + catalog IDs; first run or incomplete prior scan forces Full | Every listed album with per-album entitlement verification (`userOwnsAlbum` / `inUserSubscription`); signed-in account with optional host permission |
 | Fanatical / `fanatical-content.js` | Read new completed orders; skip saved order fingerprints | Profile full marker + `knownOrderFingerprints`; initial Quick already full; **missing checkpoint now explicitly selects full** | Existing full order projection; signed-in Orders session and scripting permission |

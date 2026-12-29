@@ -611,13 +611,134 @@ test('StoryBundle parses single-book Newsletter Bonus pages while keeping untitl
   assert.equal(single.items[0].title, 'Home World - Vol. 0');
   assert.equal(single.items[0].metadata.imageUrl, 'https://storybundle.com/system/book_covers/4037/featured/Home_World_Cover_Final.jpg');
 
-  // Two-book Newsletter Bonus with no text titles in DOM: must NOT invent titles from filenames
+  // Two-book Newsletter Bonus with no text titles in DOM: queues native book IDs for same-origin /books/<id> corroboration rather than inventing titles from filenames
   const multiDoc = makeBonusDoc(
     'The Leading Ladies Fantasy Bundle 2 Newsletter Bonus',
     "Thanks again for subscribing to our newsletter! Here's a free copy of The Stolen Apocalypse for you to enjoy.",
     [{ id: '4693', cover: 'Book_One_Cover.jpg' }, { id: '4692', cover: 'Book_Two_Cover.jpg' }]
   );
-  assert.throws(() => SB.readBundle(multiDoc, { title: 'The Leading Ladies Fantasy Bundle 2 Newsletter Bonus', acquiredAt: '2025-11-13T00:00:00.000Z' }), /No readable purchased books/i);
+  const multiParsed = SB.readBundle(multiDoc, { title: 'The Leading Ladies Fantasy Bundle 2 Newsletter Bonus', acquiredAt: '2025-11-13T00:00:00.000Z' });
+  assert.equal(multiParsed.items.length, 0);
+  assert.deepEqual(multiParsed.pendingBookIds.map(e => e.id), ['4693', '4692']);
+
+  // readBookDetail corroborates public /books/<id> pages and rejects uncorroborated pages
+  const makePublicBookDoc = (id, title, author, includeCover = true) => ({
+    title: `${title} - StoryBundle`,
+    querySelector: (sel) => {
+      if (sel === '.book_section_wrapper h2') {
+        return {
+          childNodes: [{ nodeType: 3, textContent: `\n ${title}\n ` }],
+          textContent: `${title} by ${author}`,
+          querySelector: (q) => q === 'em span' || q === 'em a' ? { textContent: author } : null
+        };
+      }
+      if (sel === 'meta[property="og:title"]') return { getAttribute: () => `${title} - StoryBundle` };
+      return null;
+    },
+    querySelectorAll: (sel) => sel === 'img[src]' && includeCover
+      ? [{ getAttribute: () => `https://storybundle.com/system/book_covers/${id}/profile/Cover_Final.jpg?1762826718` }]
+      : []
+  });
+  const detail = SB.readBookDetail(makePublicBookDoc('4693', 'The Sisters Avramapul', 'Victoria Goddard'), '4693');
+  assert.deepEqual(detail, {
+    title: 'The Sisters Avramapul',
+    authors: ['Victoria Goddard'],
+    cover: 'https://storybundle.com/system/book_covers/4693/profile/Cover_Final.jpg',
+    detailUrl: 'https://storybundle.com/books/4693'
+  });
+  // Soft-404 / mismatched book page without cover corroboration and mismatched og:title must be rejected
+  assert.equal(SB.readBookDetail({
+    title: 'StoryBundle - Pay What You Want',
+    querySelector: (sel) => sel === '.book_section_wrapper h2' ? { childNodes: [{ nodeType: 3, textContent: 'Wrong Title' }], textContent: 'Wrong Title', querySelector: () => null } : null,
+    querySelectorAll: () => []
+  }, '4693'), null);
+});
+
+test('StoryBundle multi-book bonus acquires individually verified books via /books/<id> while keeping partially unresolved purchases retryable', async () => {
+  const SB = globalThis.GalacticStoryBundle;
+  const prevLocation = globalThis.location;
+  const prevDocument = globalThis.document;
+  const prevFetch = globalThis.fetch;
+  const prevSync = globalThis.GalacticSync;
+  const prevDOMParser = globalThis.DOMParser;
+
+  const indexDoc = {
+    querySelectorAll: (sel) => {
+      if (sel === 'a[href]') return [{ textContent: 'Log Out', getAttribute: () => '/logout' }];
+      if (sel === 'table tbody tr') return [{
+        querySelector: (s) => s === 'td label' ? { textContent: 'Two-Book Newsletter Bonus' } : s === 'td em' ? { textContent: 'Purchased on November 13, 2025' } : null,
+        querySelectorAll: (s) => s === 'a[href]' ? [{ getAttribute: () => '/downloads/tokenbonus1234' }] : []
+      }];
+      return [];
+    }
+  };
+  const bonusDoc = {
+    querySelectorAll: (sel) => sel === '.section_container' ? [{
+      querySelector: (s) => s === 'h4' ? { textContent: 'Two-Book Newsletter Bonus' } : s === 'h5' ? { textContent: "Thanks again for subscribing to our newsletter! Here's a free copy of Book Two for you to enjoy." } : null,
+      querySelectorAll: (s) => s === 'li' ? ['4693', '4692'].map(id => {
+        const li = { classList: { contains: () => false } };
+        li.querySelector = (q) => q === '.title input.download_button' ? { value: 'DOWNLOAD' } : null;
+        li.querySelectorAll = () => [{ closest: () => li, getAttribute: () => `/books/${id}/download/tokensecret99`, querySelector: () => ({ textContent: '' }) }];
+        return li;
+      }) : []
+    }] : []
+  };
+  const book4693Doc = {
+    title: 'The Sisters Avramapul - StoryBundle',
+    querySelector: (sel) => {
+      if (sel === '.book_section_wrapper h2') {
+        return {
+          childNodes: [{ nodeType: 3, textContent: 'The Sisters Avramapul' }],
+          textContent: 'The Sisters Avramapul by Victoria Goddard',
+          querySelector: () => ({ textContent: 'Victoria Goddard' })
+        };
+      }
+      if (sel === 'meta[property="og:title"]') return { getAttribute: () => 'The Sisters Avramapul - StoryBundle' };
+      return null;
+    },
+    querySelectorAll: (sel) => sel === 'img[src]' ? [{ getAttribute: () => 'https://storybundle.com/system/book_covers/4693/profile/Cover.jpg' }] : []
+  };
+
+  const fetchCalls = [];
+  globalThis.location = { href: 'https://storybundle.com/users/42', pathname: '/users/42' };
+  globalThis.document = indexDoc;
+  globalThis.GalacticSync = { checkSiteAccess: async () => {} };
+  globalThis.DOMParser = class {
+    parseFromString(html) { return { '/users/42': indexDoc, '/downloads/tokenbonus1234': bonusDoc, '/books/4693': book4693Doc }[html]; }
+  };
+  globalThis.fetch = async (url, init) => {
+    const pathname = new URL(String(url)).pathname;
+    fetchCalls.push({ pathname, credentials: init?.credentials });
+    if (pathname === '/books/4692') return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
+    return new Response(pathname, { status: 200, headers: { 'content-type': 'text/html' } });
+  };
+
+  try {
+    const result = await SB.acquire(null, { mode: 'full' });
+    // Book 4693 MUST be imported even though sibling 4692 returned 404!
+    assert.equal(result.items.length, 1);
+    assert.equal(result.items[0].providerItemId, '4693');
+    assert.equal(result.items[0].title, 'The Sisters Avramapul');
+    assert.deepEqual(result.items[0].metadata.authors, ['Victoria Goddard']);
+    assert.equal(result.items[0].metadata.detailUrl, 'https://storybundle.com/books/4693');
+    // Purchase MUST stay unresolved so Quick Update retries book 4692!
+    assert.equal(result.unresolved, 1);
+    assert.equal(result.incomplete, true);
+    assert.deepEqual(result.completedPurchaseKeys, []);
+    assert.deepEqual(result.unresolvedPurchaseKeys, ['Two-Book Newsletter Bonus\u00002025-11-13T00:00:00.000Z']);
+    // Public /books/<id> lookups MUST omit credentials; end-of-scan /users/42 check MUST run at end.
+    assert.equal(fetchCalls.find(c => c.pathname === '/books/4693')?.credentials, 'omit');
+    assert.equal(fetchCalls.at(-1).pathname, '/users/42');
+    assert.equal(result.requests.indexDomReads, 1);
+    assert.equal(result.requests.indexStabilityRequests, 1);
+    assert.equal(result.requests.bookDetailRequests, 2);
+  } finally {
+    globalThis.location = prevLocation;
+    globalThis.document = prevDocument;
+    globalThis.fetch = prevFetch;
+    globalThis.GalacticSync = prevSync;
+    globalThis.DOMParser = prevDOMParser;
+  }
 });
 
 test('StoryBundle per-purchase checkpoint: clean pre-06f532c bootstrap, partial-scan recovery, and never skipping partially imported purchases', () => withWorker(async ({ dispatch }) => {
