@@ -44,6 +44,7 @@ import {VALIDATION_CERTIFICATE_KEY,createPersistentCertificateArea} from '../lib
 import {INSTALL_SECRET_META_KEY} from '../lib/account-binding.js';
 import {defaultYieldScheduler} from '../lib/cooperative-work.js';
 import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
+import {createOptionalHostCoordinator} from '../lib/optional-provider-hosts.js';
 
 let workerLifecycle, purchaseSync;
 const queryDiagnostics = createQueryDiagnostics({ onActivity: (stage, details) => workerLifecycle?.observe(details.operation ?? stage) });
@@ -146,6 +147,28 @@ function timedContentsResponse(timing, sendResponse, value) {
   sendResponse(value);
 }
 
+const optionalHosts = createOptionalHostCoordinator(chrome);
+const reconcileOptionalHosts = () => optionalHosts.reconcile().catch(() => { });
+chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
+  if (!['GET_OPTIONAL_PROVIDER_HOSTS', 'SYNC_OPTIONAL_PROVIDER_HOST'].includes(request?.type)) return undefined;
+  if (!isOwnExtensionPage(sender?.url)) {
+    sendResponse({ ok: false, error: 'Optional host settings are available only from Galactic Library pages.' });
+    return undefined;
+  }
+  if (request.type === 'GET_OPTIONAL_PROVIDER_HOSTS') {
+    const provider = typeof request.provider === 'string' && request.provider.trim() ? request.provider.trim() : null;
+    optionalHosts.status(provider)
+      .then((targets) => sendResponse({ ok: true, targets }))
+      .catch((error) => sendResponse({ ok: false, error: error.message }));
+    return true;
+  }
+  const targetId = typeof request.targetId === 'string' ? request.targetId : '';
+  optionalHosts.syncTarget(targetId, { injectOpenTabs: request.injectOpenTabs === true })
+    .then((result) => sendResponse(result))
+    .catch((error) => sendResponse({ ok: false, error: error.message }));
+  return true;
+});
+
 const reconcileReminders = (notify = false) => reconcileReminderNotifications(reminderSource(storageWriter), chrome, notify).catch(() => { });
 let reminderAlarmRegistered = false, reminderClickRegistered = false;
 function registerReminderEvents() {
@@ -153,8 +176,8 @@ function registerReminderEvents() {
   if (chrome.notifications?.onClicked && !reminderClickRegistered) { chrome.notifications.onClicked.addListener(id => { if (id === 'galactic-library-reminder') chrome.runtime.openOptionsPage().catch(() => { }); }); reminderClickRegistered = true; }
 }
 registerReminderEvents();
-chrome.permissions?.onAdded?.addListener(() => { registerReminderEvents(); reconcileReminders(); });
-chrome.permissions?.onRemoved?.addListener(() => reconcileReminders());
+chrome.permissions?.onAdded?.addListener(() => { registerReminderEvents(); reconcileReminders(); reconcileOptionalHosts(); });
+chrome.permissions?.onRemoved?.addListener(() => { reconcileReminders(); reconcileOptionalHosts(); });
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && changes.galacticPurchaseSync) resumeRestoredPurchaseSync().catch(() => { });
   if (area === 'local' && Object.hasOwn(changes, 'galacticLibraryProviderDiagnostics')) notifyVideoDiagnostics();
@@ -164,10 +187,11 @@ chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && changes.galacticLibraryDatabase) { storageWriter.invalidateQuerySnapshot(changes.galacticLibraryDatabase.newValue); observePurchaseSync(changes.galacticLibraryDatabase.newValue?.providerItems ? changes.galacticLibraryDatabase.newValue : undefined).catch(() => { }); }
   if (area === 'local' && changes.galacticLibraryReminderNotifications && changes.galacticLibraryReminderNotifications.oldValue?.enabled !== changes.galacticLibraryReminderNotifications.newValue?.enabled) reconcileReminders();
 });
-chrome.runtime.onStartup?.addListener(() => reconcileReminders());
-if (chrome.permissions) reconcileReminders();
+chrome.runtime.onStartup?.addListener(() => { reconcileReminders(); reconcileOptionalHosts(); });
+if (chrome.permissions) { reconcileReminders(); reconcileOptionalHosts(); }
 chrome.runtime.onInstalled.addListener((details) => {
   workerLifecycle.platformEvent('onInstalled', details?.reason);
+  reconcileOptionalHosts();
   if (details?.reason === 'update') { storageWriter.reportOlderVersion(details.previousVersion); migrateConsoleBindings(); }
   if (details?.reason === 'install') chrome.runtime.openOptionsPage().catch(() => { });
 });

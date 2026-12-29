@@ -274,5 +274,17 @@
   ],
   "optional_permissions": [
     "notifications"
+  ],
+  "optional_host_permissions": [
+    "https://www.audible.fr/*",
+    "https://www.audible.co.uk/*",
+    "https://www.audible.de/*",
+    "https://www.audible.ca/*",
+    "https://www.audible.com.au/*",
+    "https://www.audible.co.jp/*",
+    "https://www.audible.it/*",
+    "https://www.audible.es/*",
+    "https://www.audible.in/*",
+    "https://www.audible.com.br/*"
   ]
 }

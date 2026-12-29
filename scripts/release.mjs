@@ -22,6 +22,13 @@ export function validateRuntime(files){
   for(const required of ['manifest.json','options.html','popup.html','LICENSE','NOTICE'])if(!files.has(required))throw new Error(`Missing required runtime file: ${required}`);
   const manifest=JSON.parse(files.get('manifest.json'));
   if(manifest.browser_specific_settings?.gecko&&manifest.optional_permissions?.includes('alarms'))throw new Error('Firefox alarms must be declared in permissions, not optional_permissions.');
+  if(manifest.optional_host_permissions!==undefined){
+    if(!Array.isArray(manifest.optional_host_permissions)||new Set(manifest.optional_host_permissions).size!==manifest.optional_host_permissions.length)throw new Error('Invalid optional_host_permissions declaration.');
+    for(const pattern of manifest.optional_host_permissions){
+      if(typeof pattern!=='string'||!/^https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)+\/\*$/u.test(pattern))throw new Error(`Invalid optional host permission pattern: ${pattern}`);
+      if((manifest.host_permissions??[]).includes(pattern))throw new Error(`Optional host permission duplicates mandatory host_permissions: ${pattern}`);
+    }
+  }
   if(manifest.manifest_version!==3||!/^(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){0,3}$/u.test(manifest.version)||manifest.version.split('.').some(part=>Number(part)>65535))throw new Error('Invalid extension manifest/version.');
   for(const path of [manifest.background?.service_worker,...(manifest.background?.scripts??[]),manifest.background?.page,manifest.options_page,manifest.action?.default_popup,...Object.values(manifest.icons??{}),...Object.values(manifest.action?.default_icon??{})])if(path)dependency(files,'manifest.json',path,true);
   for(const group of [manifest.icons,manifest.action?.default_icon]){

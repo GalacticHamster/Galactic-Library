@@ -268,5 +268,7 @@
   "src/ui/library-rows.js",
   "src/ui/library-summary.js",
   "src/ui/library-storage-panel.js",
-  "src/ui/library-recovery.js"
+  "src/ui/library-recovery.js",
+  "src/lib/optional-provider-hosts.js",
+  "src/lib/provider-i18n.js"
 ]
