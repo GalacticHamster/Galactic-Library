@@ -7,5 +7,15 @@ export async function openProviderPage(url,browser=chrome){
   if(!result?.ok)throw Error(result?.error??'Could not open Xbox Library.');
   return result;
  }
+ if(target.origin==='https://storybundle.com'&&/^\/login\/?$/u.test(target.pathname)){
+  const result=await browser.runtime.sendMessage({type:'OPEN_PROVIDER_NAVIGATION',provider:'storybundle',url:target.href});
+  if(!result?.ok)throw Error(result?.error??'Could not open StoryBundle.');
+  return result;
+ }
+ if(target.origin==='https://www.izneo.com'&&/^\/(?:fr|en|de|nl|it)\/(?:bibliotheque|library|bibliothek|bibliotheek|libreria)(?:\/|$)/u.test(target.pathname)){
+  const result=await browser.runtime.sendMessage({type:'OPEN_PROVIDER_NAVIGATION',provider:'izneo',url:target.href});
+  if(!result?.ok)throw Error(result?.error??'Could not open Izneo.');
+  return result;
+ }
  return browser.tabs.create({url});
 }

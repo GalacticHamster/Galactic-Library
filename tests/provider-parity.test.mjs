@@ -4,7 +4,7 @@ import { readFile, readdir, access } from 'node:fs/promises';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PROVIDERS } from '../src/lib/constants.js';
-import { PROVIDER_SITES, providerSite } from '../src/ui/provider-accounts.js';
+import { PROVIDER_SITES, providerSite, updateEligibility } from '../src/ui/provider-accounts.js';
 import { providerLabel } from '../src/ui/formatters.js';
 import { PROVIDER_SYNC_URLS, safeProviderUrl } from '../src/ui/sync-health.js';
 import { PROVIDER_SOURCES, validateMetadata } from '../src/lib/metadata-validation.js';
@@ -131,4 +131,44 @@ test('retired Humble /api/v1 endpoints are unreachable from production code path
   assert.doesNotMatch(humbleHelp, /Quick update checks new purchases/iu);
   assert.match(providerSite('humble').scope, /paused|retired/iu);
   assert.match(providerSite('humble').scope, /Humble Library/u);
+});
+
+test('Quick Import capability, floating-panel actions, service worker, and content-script attach calls stay in parity across all providers', async () => {
+  const panel = await read('src/providers/floating-panel.js');
+  const worker = await read('src/background/service-worker.js');
+  const singleMatch = /const singleActions=(\{[^\n]+\});/u.exec(panel);
+  assert.ok(singleMatch, 'floating-panel singleActions map not found');
+  const singleActions = Function(`return (${singleMatch[1]});`)();
+
+  const incMatch = /const incrementalProvider = request\.mode === 'incremental' && \[([^\]]+)\]\.includes\(request\.provider\);/u.exec(worker);
+  assert.ok(incMatch, 'service-worker incrementalProvider list not found');
+  const incrementalList = Function(`return ([${incMatch[1]}]);`)();
+  const incrementalSet = new Set(incrementalList);
+
+  const expectedSingle = new Set(['epic', 'manning']);
+  for (const id of PROVIDERS) {
+    const site = providerSite(id);
+    const eligibility = updateEligibility({ provider: id, active: true }, { fullSyncAt: '2026-10-01T00:00:00.000Z' });
+    const isSingle = expectedSingle.has(id);
+    assert.equal(Object.hasOwn(singleActions, id), isSingle, `floating-panel singleActions mismatch for ${id}`);
+    assert.equal(site.quickLabel === null, isSingle, `PROVIDER_SITES quickLabel mismatch for ${id}`);
+    assert.equal(eligibility.quick, !isSingle, `updateEligibility.quick mismatch for ${id}`);
+    assert.equal(incrementalSet.has(id), !isSingle, `service-worker incrementalProvider mismatch for ${id}`);
+  }
+
+  // Every provider content script calling attach(shadow, ...) must pass a provider argument
+  // (excluding Audible's diagnostic-only purchase-history subpage panel).
+  const contentFiles = (await readdir(join(ROOT, 'src/providers'))).filter(name => name.endsWith('-content.js'));
+  for (const file of contentFiles) {
+    const text = await read(`src/providers/${file}`);
+    const calls = [...text.matchAll(/GalacticFloatingPanel\??\.attach\(([^)]*)\)/gu)].map(m => m[1].trim());
+    if (!calls.length) continue;
+    if (file === 'audible-content.js') {
+      assert.ok(calls.some(args => args.includes("'audible'")), `${file} main attach call missing provider id`);
+    } else {
+      for (const args of calls) {
+        assert.ok(args.includes(','), `${file} called GalacticFloatingPanel.attach(${args}) without provider id`);
+      }
+    }
+  }
 });

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Galactic Hamster
 import { createXboxNavigationHandler, currentXboxSender } from './xbox-navigation.js';
+import { createProviderNavigationHandler } from './provider-navigation.js';
 import { requireMetadataConsent } from '../lib/metadata-consent.js';
 import { createEpicAuthDiagnostics } from './epic-auth-diagnostics.js';
 import { purchaseAccounts } from './purchase-handoff.js';
@@ -103,6 +104,7 @@ async function observePurchaseSync(database, initialize = false) {
 const { getDatabase, getGoogleBooksApiKey, mergeProviderItems, replaceProviderItems, saveKindleComicContents } = storageWriter;
 chrome.runtime.onMessage.addListener(createStorageMessageHandler(storageWriter, chrome.runtime));
 chrome.runtime.onMessage.addListener(createXboxNavigationHandler(chrome));
+chrome.runtime.onMessage.addListener(createProviderNavigationHandler(chrome));
 chrome.runtime.onMessage.addListener(createProviderImporterHandler({ browser: chrome, allowed: () => storageWriter.getAllowedExternalClientIds(), isProviderPage: isProviderImportPage }));
 const contentsPerformance = globalThis.GalacticContentsPerformance;
 const contentsUiTimings = contentsPerformance.collector();
@@ -680,6 +682,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         knownItemTitles = Object.fromEntries([...titles].filter(([id]) => !conflicts.has(id)).slice(0, 50000));
       }
+      const knownBundleKeys = request.provider === 'storybundle'
+        ? [...new Set(Object.values(database.providerItems)
+          .filter(item => item.provider === 'storybundle' && item.profileId === activeId)
+          .flatMap(item => (Array.isArray(item.metadata?.storyBundleOrigins) ? item.metadata.storyBundleOrigins : [])
+            .filter(origin => typeof origin?.title === 'string' && origin.title.trim())
+            .map(origin => `${origin.title.trim()}\u0000${origin.acquiredAt ?? ''}`)))].slice(0, 50000)
+        : null;
       reply({
         ok: true,
         scanToken, forceFull: forceFull === true, scanReason, profileLabel, profileId: activeId,
@@ -695,7 +704,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(knownBundleKeys ? { knownBundleKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
@@ -717,25 +726,25 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   if (request.provider === 'manning' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full')) {
     sendResponse({ ok: false, error: 'Start a confirmed ebook import from the Manning dashboard.' }); return undefined;
   }
-  if (request.provider === 'storybundle' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
-    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+  if (request.provider === 'storybundle' && (request.type !== 'COMMIT_PROVIDER_SCAN' || !['full', 'incremental'].includes(request.mode)
+    || !Array.isArray(request.items) || (request.mode === 'full' && !request.items.length) || request.items.some(item =>
       item?.provider !== 'storybundle' || item.mediaType !== 'book' || item.ownership !== 'owned' ||
       !/^\d{1,15}$/u.test(item.providerItemId ?? '') || !Array.isArray(item.metadata?.storyBundleOrigins) || !item.metadata.storyBundleOrigins.length))) {
     sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in StoryBundle account and check its purchase pages.' }); return undefined;
   }
-  if (request.provider === 'neon-ichiban' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
-    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+  if (request.provider === 'neon-ichiban' && (request.type !== 'COMMIT_PROVIDER_SCAN' || !['full', 'incremental'].includes(request.mode)
+    || !Array.isArray(request.items) || (request.mode === 'full' && !request.items.length) || request.items.some(item =>
       item?.provider !== 'neon-ichiban' || item.mediaType !== 'book' || item.ownership !== 'owned' ||
       !/^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/u.test(item.providerItemId ?? '')))) {
     sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in Neon Ichiban My Collection page.' }); return undefined;
   }
-  if (request.provider === 'izneo' && (request.type !== 'COMMIT_PROVIDER_SCAN' || request.mode !== 'full'
-    || !request.items?.length || !Array.isArray(request.items) || request.items.some(item =>
+  if (request.provider === 'izneo' && (request.type !== 'COMMIT_PROVIDER_SCAN' || !['full', 'incremental'].includes(request.mode)
+    || !Array.isArray(request.items) || (request.mode === 'full' && !request.items.length) || request.items.some(item =>
       item?.provider !== 'izneo' || item.mediaType !== 'book' || !['owned', 'subscription', 'unknown'].includes(item.ownership) ||
       !/^\d{1,12}$/u.test(item.providerItemId ?? '') || item.metadata?.source !== 'izneo-library'))) {
     sendResponse({ ok: false, error: 'Start a confirmed import from the signed-in Izneo library page.' }); return undefined;
   }
-  const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'libro-fm', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
+  const incrementalProvider = request.mode === 'incremental' && ['humble', 'fanatical', 'steam', 'gog', 'kindle', 'amazon-games', 'audible', 'libro-fm', 'storybundle', 'neon-ichiban', 'izneo', 'kobo', 'amazon-video', 'fandango-at-home', 'playstation', 'xbox', 'nintendo'].includes(request.provider);
   if (!Array.isArray(request.items) || request.items.length > 50000) {
     sendResponse({ ok: false, error: 'The provider did not provide a valid game list.' });
     return undefined;

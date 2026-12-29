@@ -199,7 +199,7 @@
     return response.json();
   }
 
-  async function acquire(progress, { maxPages = MAX_PAGES } = {}) {
+  async function acquire(progress, { maxPages = MAX_PAGES, mode = 'full', knownProviderItemIds = [] } = {}) {
     const lang = localePrefix(global.location?.pathname);
     if (!lang || global.location?.origin !== ORIGIN) {
       throw Error('Open your signed-in Izneo library first.');
@@ -208,11 +208,15 @@
     const first = await readLibraryPage(lang, 0);
     if (!first.total) throw Error('No Izneo albums were found in this library. Earlier records were kept.');
 
+    const incremental = mode === 'incremental' && Array.isArray(knownProviderItemIds) && knownProviderItemIds.length > 0;
+    const knownSet = incremental ? new Set(knownProviderItemIds.map(id => String(id))) : new Set();
     const totalPages = Math.ceil(first.total / PAGE_SIZE);
     const plannedPages = Math.min(totalPages, maxPages);
     const rowsById = new Map();
+    const newRowsById = new Map();
     let unresolved = 0;
     let pagesFailed = false;
+    let stoppedEarly = false;
 
     for (let pageIndex = 0; pageIndex < plannedPages; pageIndex++) {
       if (pageIndex > 0) await new Promise(resolve => setTimeout(resolve, PAGE_DELAY_MS));
@@ -226,13 +230,24 @@
       }
       if (page.total !== first.total) { pagesFailed = true; break; }
       unresolved += page.unresolved;
+      let pageNewCount = 0;
       for (const row of page.rows) {
         if (!rowsById.has(row.id)) rowsById.set(row.id, row);
+        if (incremental && !knownSet.has(row.id) && !newRowsById.has(row.id)) {
+          newRowsById.set(row.id, row);
+          pageNewCount++;
+        }
       }
       if (!page.rows.length) { pagesFailed = true; break; }
+      // Because library-v2 sorts newest-first (order: 'order-date'), an all-known
+      // page stops pagination once total album count is accounted for.
+      if (incremental && page.unresolved === 0 && pageNewCount === 0 && knownSet.size + newRowsById.size >= first.total) {
+        stoppedEarly = true;
+        break;
+      }
     }
 
-    const discovered = [...rowsById.values()];
+    const discovered = incremental ? [...newRowsById.values()] : [...rowsById.values()];
     const items = [];
     let checked = 0;
     let cursor = 0;
@@ -256,15 +271,27 @@
       }
     }
 
-    await Promise.all(Array.from({ length: Math.min(DETAIL_CONCURRENCY, discovered.length) }, () => worker()));
+    if (discovered.length) {
+      await Promise.all(Array.from({ length: Math.min(DETAIL_CONCURRENCY, discovered.length) }, () => worker()));
+    }
 
     const finalAccountId = await readAccountId(lang);
     if (!localePrefix(global.location?.pathname) || finalAccountId !== startAccountId) {
       throw Error('Your signed-in Izneo account or page changed during the import. Earlier records were kept.');
     }
 
-    const incomplete = pagesFailed || plannedPages < totalPages || unresolved > 0 || items.length !== first.total;
-    return { items, checked, total: first.total, unresolved, incomplete };
+    const incomplete = incremental
+      ? (pagesFailed || (!stoppedEarly && plannedPages < totalPages) || unresolved > 0 || items.length !== discovered.length)
+      : (pagesFailed || plannedPages < totalPages || unresolved > 0 || items.length !== first.total);
+    return {
+      items,
+      checked,
+      skipped: incremental ? Math.max(0, first.total - discovered.length) : 0,
+      total: incremental ? discovered.length : first.total,
+      listedTotal: first.total,
+      unresolved,
+      incomplete
+    };
   }
 
   global.GalacticIzneo = {

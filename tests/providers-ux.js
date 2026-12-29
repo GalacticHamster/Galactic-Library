@@ -49,11 +49,11 @@ providersUxTests.push(
 );
 
 providersUxTests.push(['Provider presentation names supported operations without changing eligibility',()=>{
- assert.equal(PROVIDER_SITES.length,18);
+ assert.equal(PROVIDER_SITES.length,19);
  for(const site of PROVIDER_SITES){
    assert(!site.name.includes(' \u2014 '));
    assert.equal(providerActionLabel(site.provider,'full'),site.fullLabel);
-   assert.equal(Boolean(site.quickLabel),!['epic','manning','storybundle','neon-ichiban'].includes(site.provider));
+   assert.equal(Boolean(site.quickLabel),!['epic','manning'].includes(site.provider));
  }
  assert.equal(providerActionLabel('epic','full'),'Sync Epic library');
  assert.equal(providerActionLabel('manning','full'),'Import Manning ebooks');

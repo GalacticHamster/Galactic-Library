@@ -209,7 +209,7 @@ try {
   assert.ok(contentsCheck.cardAccounts.length === 1 && contentsCheck.cardAccounts[0].startsWith('Manning —'), `Expected Manning label, got ${JSON.stringify(contentsCheck.cardAccounts)}`);
   checks.push(`#contents-provider lists all ${providerCount} providers, retains shared manning filter, and renders Manning label`);
 
-  // Check Providers workspace cards, verified 64x64 local logos & Humble paused-direct-import scope copy.
+  // Check Providers workspace cards, verified 64x64 local logos, Quick Import parity & Humble paused-direct-import scope copy.
   await evaluate(`document.querySelector('#workspace-navigation [data-workspace="providers"]').click(); return true;`);
   const providersCheck = await waitFor(`
     const cards = [...document.querySelectorAll('.provider-card')];
@@ -217,20 +217,34 @@ try {
     const imgs = cards.flatMap(c => [...c.querySelectorAll('.provider-logo img')]);
     if (imgs.length < ${providerCount} || imgs.some(img => !img.complete)) return null;
     const humbleCard = document.querySelector('.provider-card[data-provider="humble"]');
+    const actionsByProvider = Object.fromEntries(cards.map(c => [
+      c.dataset.provider,
+      [...c.querySelectorAll('.saved-account .actions button')].map(b => b.textContent)
+    ]));
     return {
       ids: cards.map(c => c.dataset.provider),
       logosLoaded: cards.every(c => {
         const cardImgs = [...c.querySelectorAll('.provider-logo img')];
         return cardImgs.length > 0 && cardImgs.every(img => img.complete && img.naturalWidth === 64 && img.naturalHeight === 64);
       }),
-      humbleText: humbleCard?.textContent ?? ''
+      humbleText: humbleCard?.textContent ?? '',
+      actionsByProvider
     };
   `, `Providers workspace did not render all ${providerCount} cards with 64x64 logos`);
   assert.equal(providersCheck.ids.length, providerCount);
   assert.ok(providersCheck.logosLoaded, 'One or more provider cards lacked a loaded 64x64 logo');
   assert.match(providersCheck.humbleText, /paused/i);
   assert.match(providersCheck.humbleText, /Humble Library/i);
-  checks.push(`Providers workspace renders all ${providerCount} cards with loaded 64x64 local logos and Humble paused-API companion guidance`);
+  for (const provider of ['storybundle', 'neon-ichiban', 'izneo', 'libro-fm']) {
+    const labels = providersCheck.actionsByProvider[provider] ?? [];
+    assert.ok(labels.includes('Quick update'), `${provider} card missing Quick update button: ${JSON.stringify(labels)}`);
+    assert.ok(labels.includes('Full rescan'), `${provider} card missing Full rescan button: ${JSON.stringify(labels)}`);
+  }
+  for (const provider of ['epic', 'manning']) {
+    const labels = providersCheck.actionsByProvider[provider] ?? [];
+    assert.ok(!labels.includes('Quick update'), `${provider} single-action card should not show Quick update`);
+  }
+  checks.push(`Providers workspace renders all ${providerCount} cards with loaded 64x64 local logos, Quick update parity for Milestone B/C providers, and Humble paused-API companion guidance`);
 
   for (const check of checks) console.log(`PASS installed ${browserName} parity: ${check}`);
   console.log(`${checks.length} installed ${browserName} provider parity checks passed.`);

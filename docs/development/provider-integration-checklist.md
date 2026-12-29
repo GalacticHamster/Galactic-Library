@@ -21,15 +21,29 @@ Use this checklist whenever adding, modifying, or retiring a provider in Galacti
 - Add icon assets in `icons/provider-icons/` and map the artwork key in `src/ui/provider-logo.js`.
 - Add `names`, `introductions`, and `importHelp` entries in `src/providers/floating-panel.js`.
 
-## 3. Acquisition, Ownership & Companion Parity
+## 3. Acquisition, Quick Import & Ownership
 
-- Explicitly classify whether the provider supports Quick update, Full rescan, or a single action; document intentional omissions in `docs/development/quick-update-contract.md` and `docs/architecture/provider-sync-parity.md`.
+- Explicitly classify whether the provider supports Quick update, Full rescan, or a single action (`epic` and `manning` only unless an architectural limitation prevents separate Quick update); document intentional omissions in `docs/development/quick-update-contract.md` and `docs/architecture/provider-sync-parity.md`.
+- Verify Quick Import parity across all four layers: `PROVIDER_SITES` (`quickLabel`/`fullLabel`), `updateEligibility`, `src/providers/floating-panel.js` (`singleActions` + `importHelp`), and `src/background/service-worker.js` (`incrementalProvider` + `COMMIT_PROVIDER_SCAN` mode guards).
+- Ensure the provider's content script passes its canonical provider ID to `GalacticFloatingPanel.attach(shadow, provider)`, handles `start.forceFull || !start.hasFullBaseline`, and never substitutes an unverified early-stop shortcut that misrepresents scan completeness.
 - Keep unconfirmed ownership distinct from confirmed purchases. Do not default ambiguous cards to `owned`.
 - Update companion `loadCentralReminders`, query allowlists, and `providerName` maps in Humble Library and Fanatical Library when a new GL provider should be visible across companions.
 - When retiring a direct acquisition endpoint, confirm no production content script or worker handler can invoke it, update overlay/card copy to guide users to the supported workflow, keep pure parsing/redaction/migration helpers needed for historical compatibility, and add a regression test asserting unreachability.
 
-## 4. Verification
+## 4. Provider Destination Navigation & Post-Authentication Behavior
 
-- Run `node --test tests/provider-parity.test.mjs` to confirm registry, metadata, UI, icon, diagnostic, and Humble containment invariants.
-- Run `node tests/provider-parity-browser.mjs` (Chrome) and `node tests/provider-parity-browser.mjs --firefox` (Firefox) to verify actual dropdown filtering, labels, and Providers cards in installed extensions.
+- Verify the `PROVIDER_SITES` launch URL in both **already-authenticated** and **unauthenticated** browser states.
+- Confirm that opening the provider link while already signed in lands directly on (or cleanly navigates to) the user's library/importer page — never stranding authenticated users on a marketing or featured-storefront page.
+- Confirm that signing in from an unauthenticated launch returns the user to the provider's library page. Prefer the provider's native return-URL parameter when supported.
+- Where the provider lacks a generic authenticated library URL or strips the return path on login (e.g., StoryBundle, Izneo, Xbox), implement a bounded, tab-scoped, expiring, one-shot continuation in the background (`src/background/provider-navigation.js` / `src/ui/provider-launch.js`):
+  - Never hardcode personal account IDs or persist private capability URLs, cookies, or credentials.
+  - Consume the intent before navigating to eliminate redirect loops.
+  - Respect optional host permission grant/denial/revocation, localized library routes, and SPA (`history.pushState`) post-login transitions.
+  - Leave ordinary tabs opened outside Galactic Library completely untouched.
+
+## 5. Verification
+
+- Run `node --test tests/provider-parity.test.mjs tests/milestone-c-closeout.test.mjs` to confirm registry, Quick Import parity, navigation continuation, metadata, UI, icon, diagnostic, and Humble containment invariants.
+- Run `node tests/provider-parity-browser.mjs` (Chrome) and `node tests/provider-parity-browser.mjs --firefox` (Firefox) to verify actual dropdown filtering, labels, icons, and Providers Quick/Full action buttons in installed extensions.
+- Test authenticated and unauthenticated launch flows (including optional-permission grant, denial, and revocation) before closing a provider milestone.
 - Run `npm test`, `npm run check:repository`, and the Chrome/Firefox release-package and upgrade checks.

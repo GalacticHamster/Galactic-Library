@@ -83,6 +83,9 @@ authenticated tests as fixture or public-site successes.
 - **StoryBundle & Neon Ichiban (2026-12-29, unpacked GL following `62281ca`):**
   - Maintainer manually tested the permanent unpacked Galactic Library extension and successfully imported personal libraries from both **StoryBundle** and **Neon Ichiban**.
   - Scope of evidence: confirms basic real-account library acquisition works for both providers in the unpacked extension. This does **not** independently establish whole-account completeness across all historical edge cases (e.g., multi-page/large accounts, resold or revoked items, or every optional metadata field).
+- **Izneo (2026-12-29, unpacked GL following `fb0de4d`):**
+  - Maintainer manually tested the permanent unpacked Galactic Library extension and successfully imported their personal **Izneo** library (completing real-account manual validation for all three Milestone C providers).
+  - Scope of evidence: distinct from the earlier read-only production dry-run (`audit-artifacts/` inspection of 53 albums prior to `fb0de4d`). This confirms end-to-end real-account acquisition and persistence in the unpacked extension, while surfacing three Milestone C closeout fixes (Quick Import support for StoryBundle/Neon Ichiban/Izneo, StoryBundle direct library navigation, and Izneo post-login continuation). It does **not** independently verify every international locale or subscription-only edge case.
 
 
 Firefox exposes the closed-root accessor to extensions; it differs from

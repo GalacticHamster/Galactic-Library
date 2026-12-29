@@ -14,26 +14,39 @@
   host.id = id;
   const shadow = host.attachShadow({ mode: 'closed' });
   GalacticFloatingPanel.render(shadow, provider, { onImport: run });
-  const button = shadow.querySelector('[data-import-action]'), status = shadow.querySelector('[data-import-status]');
-  async function run() {
-    button.disabled = true;
+  const buttons = [...shadow.querySelectorAll('button[data-mode], [data-import-action]')], status = shadow.querySelector('[data-import-status]');
+  async function run(requestedMode = 'full') {
+    for (const button of buttons) button.disabled = true;
     status.dataset.busy = 'true';
     try {
       if (!target.path.test(location.pathname)) throw Error(`Open the signed-in ${store} library first.`);
       const start = await GalacticSync.send({ type: 'GET_PROVIDER_SYNC_STATE', provider });
       if (!start?.ok) throw Error(start?.error ?? `Could not check the saved ${store} account.`);
-      const scan = await acquire((checked, total) => { status.textContent = `Checking ${store} ${unit}: ${checked} of ${total}.`; });
-      if (!scan.items.length) throw Error('No readable purchased books were found. Earlier records were kept.');
-      const incomplete = scan.incomplete || scan.unresolved > 0 || scan.checked < scan.total;
-      const result = await GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider, mode: 'full', items: scan.items, scanDiagnostics: { incomplete } });
+      const effectiveMode = requestedMode === 'full' || start.forceFull === true || !start.hasFullBaseline ? 'full' : 'incremental';
+      const knownProviderItemIds = effectiveMode === 'incremental' ? (start.syncState?.knownProviderItemIds ?? []) : [];
+      const knownBundleKeys = effectiveMode === 'incremental' ? (start.syncState?.knownBundleKeys ?? []) : [];
+      const scan = await acquire(
+        (checked, total) => { status.textContent = `${effectiveMode === 'incremental' ? 'Quick update: checking' : 'Checking'} ${store} ${unit}: ${checked} of ${total}.`; },
+        { mode: effectiveMode, knownProviderItemIds, knownBundleKeys }
+      );
+      if (effectiveMode === 'full' && !scan.items.length) throw Error('No readable purchased books were found. Earlier records were kept.');
+      const incomplete = Boolean(scan.incomplete || scan.unresolved > 0 || (effectiveMode === 'full' && scan.checked < scan.total));
+      const result = await GalacticSync.send({ type: 'IMPORT_PROVIDER_ITEMS', provider, mode: effectiveMode, items: scan.items, scanDiagnostics: { incomplete } });
       if (!result?.ok) throw Error(result?.error ?? `Could not save ${store} books.`);
-      status.textContent = `Checked ${scan.checked} of ${scan.total} listed ${unit}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+      if (effectiveMode === 'incremental') {
+        const skippedNote = scan.skipped ? ` (${scan.skipped} already saved)` : '';
+        status.textContent = scan.items.length
+          ? `Quick update checked ${scan.checked} ${unit}${skippedNote} and saved ${scan.items.length} new ${store} book${scan.items.length === 1 ? '' : 's'}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`
+          : `Quick update checked ${scan.checked} ${unit}${skippedNote}. No new ${store} books found; ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+      } else {
+        status.textContent = `Checked ${scan.checked} of ${scan.total} listed ${unit}. ${result.bookCount} ${store} books are stored locally. Earlier records were kept.`;
+      }
       if (incomplete) status.textContent += ' Some records could not be checked.';
     } catch (error) {
       await GalacticSync.failed(provider, error);
       status.textContent = error.message;
     } finally {
-      button.disabled = false;
+      for (const button of buttons) button.disabled = false;
       delete status.dataset.busy;
     }
   }

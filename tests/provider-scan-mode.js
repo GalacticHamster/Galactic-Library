@@ -7,6 +7,8 @@ import {createEmptyDatabase} from '../src/lib/models.js';
 import {withWorker} from './storage.js';
 import {providerSyncLibrary as library,providerSyncValue as value,providerSyncSnapshot as snapshot,consoleProvider,fingerprint,fixtureSecretState} from './provider-sync-fixture.js';
 const fullOnly=p=>['epic','manning'].includes(p);
+const additiveOnly=p=>['libro-fm','storybundle','neon-ichiban','izneo'].includes(p);
+const unverifiedBaseline=p=>p==='libro-fm';
 const known=p=>p==='humble'?{knownPurchaseIds:['purchase-1']}:p==='fanatical'?{knownOrderFingerprints:['b'.repeat(64)]}:{};
 function memory(db=createEmptyDatabase()){
  const stored={galacticLibraryDatabase:structuredClone(db),...structuredClone(fixtureSecretState)};
@@ -17,8 +19,14 @@ const commit=(w,p,s,items,mode)=>w.commitProviderScan(p,items,{syncMode:mode,...
 export const providerScanModeTests=PROVIDERS.filter(p=>p!=='manning').flatMap(p=>[
  ['quick orchestration '+p+': first import uses the normal complete commit, then updates the established baseline',async()=>{
   const {writer}=memory(),s=await begin(writer,p);assert(s.forceFull);const items=[value(p)];let db=await commit(writer,p,s,items,'full');
-  assert(db.providerProfiles[s.profileId].state.fullSyncAt);assert.equal(Object.values(db.providerItems).length,1);
-  const next=await begin(writer,p);assert.equal(next.forceFull,false);await commit(writer,p,next,items,fullOnly(p)?'full':'incremental');
+  assert.equal(Object.values(db.providerItems).length,1);
+  if(unverifiedBaseline(p)){
+   assert(!db.providerProfiles[s.profileId].state.fullSyncAt);
+   const next=await begin(writer,p);assert.equal(next.forceFull,true);await commit(writer,p,next,items,'full');
+  }else{
+   assert(db.providerProfiles[s.profileId].state.fullSyncAt);
+   const next=await begin(writer,p);assert.equal(next.forceFull,false);await commit(writer,p,next,items,fullOnly(p)?'full':'incremental');
+  }
  }],
  ['quick orchestration '+p+': valid and empty completed baselines remain distinct from never imported',async()=>{
   const state={fullSyncAt:'2026-10-01',syncState:known(p)};
@@ -55,7 +63,11 @@ export const providerScanModeTests=PROVIDERS.filter(p=>p!=='manning').flatMap(p=
  }],
  ['quick orchestration '+p+': rejected complete fallback preserves previous records and correction state',async()=>{
   const db=library(p);delete db.providers[p].fullSyncAt;delete db.providerProfiles[db.providers[p].activeProfileId].state.fullSyncAt;const {writer}=memory(db);const row=Object.values(db.providerItems)[0];await writer.saveOwnershipCorrections([{recordRef:row.recordRef,provider:p,profileId:row.profileId,expectedReviewRef:null}],{ownership:'returned'});const s=await begin(writer,p);assert(s.forceFull);const before=await writer.getDatabase();
-  await assert.rejects(writer.commitProviderScan(p,[value(p)],{syncMode:'full'},null,s.scanToken,1,false,consoleProvider(p)?fingerprint:null),/snapshot|complete|coverage|scope/i);
+  if(additiveOnly(p)){
+   await assert.rejects(writer.commitProviderScan(p,[value(p)],{syncMode:'incremental'},null,s.scanToken,1,false,null),/requires a complete full scan/i);
+  }else{
+   await assert.rejects(writer.commitProviderScan(p,[value(p)],{syncMode:'full'},null,s.scanToken,1,false,consoleProvider(p)?fingerprint:null),/snapshot|complete|coverage|scope/i);
+  }
   const after=await writer.getDatabase();for(const key of ['providerItems','providerHistory','contentReviews','ownershipReviews'])assert.deepEqual(after[key],before[key]);
  }]
 ]);

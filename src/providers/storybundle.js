@@ -62,17 +62,36 @@
     if (html.length > 1_500_000) throw Error('A StoryBundle purchase page exceeded the size limit.');
     return new DOMParser().parseFromString(html, 'text/html');
   }
-  async function acquire(progress, { limit = 60 } = {}) {
+  function bundleKey(title, acquiredAt) {
+    return `${String(title ?? '').trim()}\u0000${acquiredAt ?? ''}`;
+  }
+  async function acquire(progress, { limit = 60, mode = 'full', knownBundleKeys = [] } = {}) {
     const account = local(global.location.href);
     if (!account || !accountPath.test(account.pathname)) throw Error('Open your signed-in StoryBundle account first.');
     const index = readIndex(global.document, account), records = new Map(), conflicts = new Set();
     const work = [...index].sort((a,b)=>(b.acquiredAt ?? '').localeCompare(a.acquiredAt ?? ''));
+    const incremental = mode === 'incremental' && Array.isArray(knownBundleKeys) && knownBundleKeys.length > 0;
+    const knownSet = incremental ? new Set(knownBundleKeys) : new Set();
+    const keyCounts = new Map();
+    for (const purchase of work) {
+      const key = bundleKey(purchase.title, purchase.acquiredAt);
+      keyCounts.set(key, (keyCounts.get(key) ?? 0) + 1);
+    }
+    // Skip only unambiguous (unique title + purchase date) bundles already saved
+    // in this account's library; never store or compare capability URLs.
+    const pending = incremental
+      ? work.filter(purchase => {
+        const key = bundleKey(purchase.title, purchase.acquiredAt);
+        return !(knownSet.has(key) && keyCounts.get(key) === 1);
+      })
+      : work;
+    const skipped = work.length - pending.length;
     let checked = 0, unresolved = 0;
     const deadline = Date.now() + 180_000;
-    for (const purchase of work.slice(0, limit)) {
+    for (const purchase of pending.slice(0, limit)) {
       if (Date.now() >= deadline) break;
       if (checked) await new Promise(resolve => setTimeout(resolve, 900));
-      progress?.(checked, Math.min(limit, index.length));
+      progress?.(checked, Math.min(limit, pending.length));
       try {
         const { items, unresolved: rejected } = readBundle(await loadPage(purchase.page), purchase);
         unresolved += rejected;
@@ -94,8 +113,16 @@
     const final = readIndex(await loadPage(account.href), account);
     const startPages = new Set(index.map(purchase => purchase.page));
     if (global.location.pathname !== account.pathname || final.length !== index.length || final.some(purchase => !startPages.has(purchase.page))) throw Error('Your StoryBundle account or purchase list changed during the import. Run it again.');
-    return { items: [...records].filter(([id]) => !conflicts.has(id)).map(([, item]) => item),
-      checked, unresolved: unresolved + conflicts.size, total: index.length };
+    const totalUnresolved = unresolved + conflicts.size;
+    return {
+      items: [...records].filter(([id]) => !conflicts.has(id)).map(([, item]) => item),
+      checked,
+      skipped,
+      unresolved: totalUnresolved,
+      total: pending.length,
+      listedTotal: index.length,
+      incomplete: checked < pending.length || totalUnresolved > 0
+    };
   }
-  global.GalacticStoryBundle = { readIndex, readBundle, acquire };
+  global.GalacticStoryBundle = { bundleKey, readIndex, readBundle, acquire };
 }(globalThis));

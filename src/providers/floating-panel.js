@@ -147,17 +147,17 @@
     kobo:'Quick update reads newest-first My Books pages until it reaches a page already saved in GL. Full rescan also checks Archive and Audiobooks when Kobo exposes them. Without an initial full import, or while library recovery is pending, Quick update checks the wider library. Readable books from unfinished scans are saved without removing earlier records. Your manual corrections remain separate from Kobo’s source evidence.',
     fanatical:'Quick update reads details for new completed orders and skips orders already checked. Full rescan checks all completed orders again and refreshes the saved account library.',
     manning:'Reads ebook titles with EPUB or PDF downloads on the dashboard and keeps earlier imported ebooks.',
-    storybundle:'Reads the listed purchase pages and saves individual books. Earlier imports are kept.',
-    'neon-ichiban':'Reads items with owned editions in My Collection. Earlier imports are kept.',
-    izneo:'Reads your Izneo library and verifies per-album ownership versus subscription access. Earlier imports are kept.',
-    'libro-fm':'Checks readable pages of your signed-in Libro.fm library and enriches earlier CSV imports when edition identity agrees. Earlier imports are kept.',
+    storybundle:'Quick update checks listed purchases not yet saved in GL and skips already-imported bundles. Full rescan checks all listed purchase pages again, including bonus books added later. Without a completed initial import, Quick update automatically checks all listed purchases. Earlier imports are kept.',
+    'neon-ichiban':'Quick update and Full rescan both inspect all owned My Collection pages because Neon Ichiban lists collections alphabetically. Quick update saves newly added items without rewriting unchanged records; Full rescan refreshes every owned collection item. Earlier imports are kept.',
+    izneo:'Quick update reads newest-first Izneo library pages and checks ownership details for albums not yet saved in GL. Full rescan checks every listed album again and refreshes ownership versus subscription status. Without a completed initial import, Quick update automatically checks all listed albums. Earlier imports are kept.',
+    'libro-fm':'Quick update and Full rescan both check readable pages of your signed-in Libro.fm library and enrich earlier CSV imports when edition identity agrees. Because complete Libro.fm pagination coverage is not yet independently verified, both actions perform a full readable-page check and keep earlier records.',
     humble:'Humble retired its legacy /api/v1 purchase API, so Galactic Library no longer requests Humble orders directly. Existing Humble records, history and corrections are preserved. Use Humble Library to import and automatically share new purchases with Galactic Library.',
     xbox:'Quick update and Full rescan both inspect the entire supported web list; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     playstation:'Quick update and Full rescan both inspect the entire supported listing; Quick update does not traverse less data. Quick update saves additions and changes; Full rescan records a complete supported-list check. Both keep earlier saved items that are absent from this limited view.',
     nintendo:'Both actions require the complete loaded Nintendo list. Quick update validates every loaded card and avoids rewriting unchanged records. Full rescan refreshes all loaded cards. Neither scans hidden cards or lifetime purchase history; earlier saved cards are retained. No purchase dates are inferred.'
   };
 
-  const singleActions={epic:'Sync Epic library',manning:'Import Manning ebooks',storybundle:'Import StoryBundle books','neon-ichiban':'Import Neon Ichiban books',izneo:'Import Izneo books'};
+  const singleActions={epic:'Sync Epic library',manning:'Import Manning ebooks'};
   function render(shadow,provider,{diagnostics='',specialized='',footer='',styles='',onImport}={}){
     if(!Object.hasOwn(names,provider)||!Object.hasOwn(introductions,provider)||!Object.hasOwn(importHelp,provider))throw Error('Unknown provider overlay.');
     shadow.host.style.cssText='position:fixed;right:18px;bottom:18px;z-index:2147483647;color:var(--gh-text);';

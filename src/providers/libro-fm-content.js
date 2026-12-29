@@ -29,7 +29,7 @@
     try {
       const state = await globalThis.GalacticSync.send({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'libro-fm' });
       if (!state?.ok) throw new Error(state?.error ?? 'Could not read the local Libro.fm sync state.');
-      const fullRescan = mode === 'full' || !state.hasFullBaseline;
+      const fullRescan = mode === 'full' || state.forceFull === true || !state.hasFullBaseline;
       status.textContent = fullRescan ? 'Scanning your Libro.fm library...' : 'Checking for new Libro.fm audiobooks...';
       const { items, pagesRead } = await globalThis.GalacticLibroFm.fetchLibroFmLibrary(({ pagesRead: p, audiobooks }) => {
         status.textContent = `Reading Libro.fm library: ${p} page${p === 1 ? '' : 's'} checked; ${audiobooks} audiobooks found.`;
@@ -40,6 +40,7 @@
       if (!response?.ok) throw new Error(response?.error ?? 'Libro.fm import did not complete.');
       status.textContent = `Checked ${pagesRead} page${pagesRead === 1 ? '' : 's'}. ${response.audiobookCount} Libro.fm audiobook${response.audiobookCount === 1 ? '' : 's'} stored locally. Complete library coverage is unverified. Earlier records were kept.`;
     } catch (error) {
+      await globalThis.GalacticSync.failed('libro-fm', error);
       status.textContent = error.message;
     } finally {
       delete status.dataset.busy;
@@ -47,6 +48,6 @@
     }
   }
 
-  globalThis.GalacticFloatingPanel?.attach(shadow);
+  globalThis.GalacticFloatingPanel?.attach(shadow, 'libro-fm');
   document.documentElement.append(host);
 }());

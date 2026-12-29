@@ -50,7 +50,7 @@
     }
     return parsePage(await response.json());
   }
-  async function acquire(progress, { limit = 100 } = {}) {
+  async function acquire(progress, { limit = 100, mode = 'full', knownProviderItemIds = [] } = {}) {
     const first = await readPage(1), records = new Map(), repeats = new Set();
     if (!first.total) throw Error('No owned Neon Ichiban books were found. Earlier records were kept.');
     let checked = 0, unresolved = 0, failed = false;
@@ -79,8 +79,18 @@
     const final = await readPage(1);
     const identity = page => JSON.stringify(page.items.map(item => item.providerItemId).sort());
     if (global.location.pathname !== '/mycollection' || final.total !== first.total || identity(first) !== identity(final)) throw Error('The Neon Ichiban collection changed during this check. Earlier records were kept.');
-    const items = [...records].filter(([id]) => !repeats.has(id)).map(([, item]) => item);
-    return { items, checked, total: first.pages, incomplete: failed || unresolved > 0 || checked !== first.pages || items.length !== first.total };
+    const allItems = [...records].filter(([id]) => !repeats.has(id)).map(([, item]) => item);
+    const incremental = mode === 'incremental' && Array.isArray(knownProviderItemIds) && knownProviderItemIds.length > 0;
+    const knownSet = incremental ? new Set(knownProviderItemIds.map(id => String(id).toLowerCase())) : new Set();
+    const items = incremental ? allItems.filter(item => !knownSet.has(item.providerItemId)) : allItems;
+    return {
+      items,
+      checked,
+      skipped: incremental ? allItems.length - items.length : 0,
+      unresolved,
+      total: first.pages,
+      incomplete: failed || unresolved > 0 || checked !== first.pages || allItems.length !== first.total
+    };
   }
   global.GalacticNeonIchiban = { parseBook, parsePage, acquire };
 }(globalThis));

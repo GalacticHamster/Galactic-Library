@@ -6,6 +6,7 @@
   "src/providers/kobo-diagnostics.js",
   "src/background/epic-auth-diagnostics.js",
   "src/background/xbox-navigation.js",
+  "src/background/provider-navigation.js",
   "src/ui/provider-launch.js",
   "src/providers/xbox-library.js",
   "src/providers/xbox-capture.js",
