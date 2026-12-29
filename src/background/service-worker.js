@@ -45,7 +45,7 @@ import {VALIDATION_CERTIFICATE_KEY,createPersistentCertificateArea} from '../lib
 import {INSTALL_SECRET_META_KEY} from '../lib/account-binding.js';
 import {defaultYieldScheduler} from '../lib/cooperative-work.js';
 import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
-import {createOptionalHostCoordinator, requireProviderSiteAccess} from '../lib/optional-provider-hosts.js';
+import {createOptionalHostCoordinator, needsOptionalProviderSiteAccess, requireProviderSiteAccess} from '../lib/optional-provider-hosts.js';
 import {isAudibleOrigin,resolveAudibleMarketplace} from '../lib/provider-i18n.js';
 import {parseLibroFmCsv} from '../lib/libro-fm-csv.js';
 
@@ -305,9 +305,11 @@ function gogSyncState(value) {
     .map(id => String(id ?? '').trim())
     .filter(id => /^\d{1,32}$/u.test(id)))].sort((a, b) => Number(a) - Number(b)).slice(0, 50000);
   const knownPackIds = cleanIds(value?.knownPackIds);
+  const unlistedOwnedIds = cleanIds(value?.unlistedOwnedIds);
   const unresolvedOwnedIds = cleanIds(value?.unresolvedOwnedIds);
   return {
     ...(knownPackIds.length ? { knownPackIds } : {}),
+    ...(unlistedOwnedIds.length ? { unlistedOwnedIds } : {}),
     ...(unresolvedOwnedIds.length ? { unresolvedOwnedIds } : {})
   };
 }
@@ -679,11 +681,14 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     }
     const timing = providerTiming(request), end = timing?.begin(request.type === 'GET_PROVIDER_PROFILE' ? 'provider_profile' : 'provider_start');
     const reply = value => { end?.(); providerResponse(timing, sendResponse, value); };
-    const read = requireProviderSiteAccess(request.provider, sender.url, chrome).then(() => request.beginScan === true
+    const startRead = () => request.beginScan === true
       ? ((request.confirmed === true || request.rememberedProfile === true) && Number.isInteger(sender.tab?.id)
         ? storageWriter.execute('beginProviderScan', [request.provider, request.profileLabel, request.mode, request.switchProfile, sender.tab.id, request.profileId, request.confirmed !== true && request.rememberedProfile === true, request.sourceAccountFingerprint, request.confirmed === true && request.confirmAccountReplace === true], timing)
         : Promise.reject(new Error('Confirm that the signed-in account matches the profile label.')))
-      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : storageWriter.providerLibrary(request.provider)).then(database => ({ database })));
+      : (request.type === 'GET_PROVIDER_PROFILE' || request.provider === 'kobo' ? storageWriter.getProviderDatabase(request.provider, { beginSpan: stage => timing?.begin(stage) }) : storageWriter.providerLibrary(request.provider)).then(database => ({ database }));
+    const read = needsOptionalProviderSiteAccess(request.provider, sender.url)
+      ? requireProviderSiteAccess(request.provider, sender.url, chrome).then(startRead)
+      : startRead();
     read.then(({ database, scanToken, forceFull, scanReason, profileLabel, profileId }) => {
       const activeId = profileId ?? database.providers?.[request.provider]?.activeProfileId;
       const state = database.providerProfiles?.[activeId]?.state ?? {};
@@ -749,7 +754,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unlistedOwnedIds: state.syncState?.unlistedOwnedIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));
@@ -758,7 +763,9 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 
   if (request?.type === 'REPORT_PROVIDER_SCAN_FAILURE') {
     if (!isKnownProvider(request.provider) || !isProviderImportPage(request.provider, sender.url) || !sender.tab?.id) { sendResponse({ ok: false, error: 'Scan failures are accepted only from the matching provider tab.' }); return undefined; }
-    storageWriter.failProviderScan(request.provider, request.scanToken, sender.tab.id, request.failure).then(recorded => sendResponse({ ok: true, recorded })).catch(error => sendResponse({ ok: false, error: error.message })); return true;
+    const reportFail = () => storageWriter.failProviderScan(request.provider, request.scanToken, sender.tab.id, request.failure);
+    (needsOptionalProviderSiteAccess(request.provider, sender.url) ? requireProviderSiteAccess(request.provider, sender.url, chrome).then(reportFail) : reportFail())
+      .then(recorded => sendResponse({ ok: true, recorded })).catch(error => sendResponse({ ok: false, error: error.message })); return true;
   }
   if (!['IMPORT_PROVIDER_ITEMS', 'COMMIT_PROVIDER_SCAN'].includes(request?.type)) return undefined;
   if (!isKnownProvider(request.provider) || !isProviderImportPage(request.provider, sender.url)) {
@@ -858,9 +865,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   }
   const timing = providerTiming(request), end = timing?.begin('provider_finish');
   const reply = value => { end?.(); providerResponse(timing, sendResponse, value); };
-  requireProviderSiteAccess(request.provider, sender.url, chrome).then(() => request.type === 'COMMIT_PROVIDER_SCAN'
+  const runImport = () => request.type === 'COMMIT_PROVIDER_SCAN'
     ? storageWriter.execute('commitProviderScan', [request.provider, request.items, syncDetails, request.snapshot, request.scanToken, sender.tab?.id, ['kobo', 'nintendo'].includes(request.provider), request.sourceAccountFingerprint], timing)
-    : storageWriter.importUnscopedProviderItems(request.provider, request.items, syncDetails, request.snapshot))
+    : storageWriter.importUnscopedProviderItems(request.provider, request.items, syncDetails, request.snapshot);
+  (needsOptionalProviderSiteAccess(request.provider, sender.url)
+    ? requireProviderSiteAccess(request.provider, sender.url, chrome).then(runImport)
+    : runImport())
     .then(async (result) => {
       const database = result.database ?? result;
       if (request.provider === 'epic') await epicAuthDiagnostics.committed(request, sender, syncDetails.syncMode).catch(() => { });

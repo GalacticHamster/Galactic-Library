@@ -193,7 +193,7 @@
 
   async function fetchGogGames(reportProgress = () => {}, knownItemIds = null, recover = false, options = {}) {
     gogRetries=0;
-    const { includeOwnedIndex = false, knownPackIds: priorKnownPackIds = [], unresolvedOwnedIds: priorUnresolvedOwnedIds = [] } = options && typeof options === 'object' ? options : {};
+    const { includeOwnedIndex = false, knownPackIds: priorKnownPackIds = [], unlistedOwnedIds: priorUnlistedOwnedIds = [], unresolvedOwnedIds: priorUnresolvedOwnedIds = [] } = options && typeof options === 'object' ? options : {};
     const itemsById = new Map(),allItems = new Map();
     let incomplete=false,failedItems=0;
     const incremental = Array.isArray(knownItemIds);
@@ -255,10 +255,13 @@
 
     // Authoritative /user/data/games cross-check: recovers owned DLCs and any
     // unlisted owned games omitted from getFilteredProducts without duplicating
-    // bundle/redemption pack wrappers (e.g. Amazon Prime / Luna packs).
+    // bundle/redemption pack wrappers. Affirmatively typed public packs are
+    // tracked in knownPackIds separately from catalog-omitted unlistedOwnedIds
+    // and transient-failure unresolvedOwnedIds.
     let ownedIndexCount = 0;
     let ownedIndexRequests = 0;
     const resolvedPackIds = new Set();
+    const unlistedOwnedIds = new Set();
     const unresolvedOwnedIds = new Set();
     if (includeOwnedIndex) {
       reportProgress({ pagesRead, pagesExpected, games: itemsById.size, hidden: false, phase: 'owned-index' });
@@ -267,6 +270,7 @@
       if (!ownedIndex.ok) {
         incomplete = true;
         for (const id of priorKnownPackIds) if (/^\d{1,32}$/u.test(String(id ?? ''))) resolvedPackIds.add(String(id));
+        for (const id of priorUnlistedOwnedIds) if (/^\d{1,32}$/u.test(String(id ?? ''))) unlistedOwnedIds.add(String(id));
         for (const id of priorUnresolvedOwnedIds) if (/^\d{1,32}$/u.test(String(id ?? ''))) unresolvedOwnedIds.add(String(id));
       } else {
         const ownedIds = ownedIndex.ids;
@@ -274,11 +278,15 @@
         const ownedSet = new Set(ownedIds);
         const knownSet = new Set((incremental ? knownItemIds : []).map(id => String(id ?? '').trim()).filter(Boolean));
         const priorPackSet = new Set((incremental && !recover ? priorKnownPackIds : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)));
+        const priorUnlistedSet = new Set((incremental && !recover ? priorUnlistedOwnedIds : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)));
         const priorUnresolvedSet = new Set((Array.isArray(priorUnresolvedOwnedIds) ? priorUnresolvedOwnedIds : []).map(id => String(id ?? '').trim()).filter(id => /^\d{1,32}$/u.test(id)));
         for (const id of priorPackSet) {
           if (ownedSet.has(id) && !allItems.has(id) && !priorUnresolvedSet.has(id)) resolvedPackIds.add(id);
         }
-        const candidates = ownedIds.filter(id => !allItems.has(id) && (priorUnresolvedSet.has(id) || (!knownSet.has(id) && !priorPackSet.has(id))));
+        for (const id of priorUnlistedSet) {
+          if (ownedSet.has(id) && !allItems.has(id) && !priorUnresolvedSet.has(id) && !resolvedPackIds.has(id)) unlistedOwnedIds.add(id);
+        }
+        const candidates = ownedIds.filter(id => !allItems.has(id) && (priorUnresolvedSet.has(id) || (!knownSet.has(id) && !priorPackSet.has(id) && !priorUnlistedSet.has(id))));
         const dlcCandidates = [];
         for (let offset = 0; offset < candidates.length; offset += PRODUCTS_API_BATCH_SIZE) {
           const batch = candidates.slice(offset, offset + PRODUCTS_API_BATCH_SIZE);
@@ -299,8 +307,11 @@
           for (const id of batch) {
             const entry = byId.get(id);
             if (!entry) {
-              // Omitted from HTTP 200 api.gog.com/products: unlisted/secret pack wrapper.
-              resolvedPackIds.add(id);
+              // Omitted from HTTP 200 api.gog.com/products: no public catalog
+              // metadata (for example secret redemption packs or delisted
+              // catalog entries). Keep distinct from affirmatively typed packs
+              // and re-evaluate fresh on Full Rescan.
+              unlistedOwnedIds.add(id);
               continue;
             }
             const gameType = String(entry.game_type ?? '').toLowerCase();
@@ -338,9 +349,8 @@
               allItems.set(id, item);
               itemsById.set(id, item);
             } else {
-              // Pack / bundle wrapper (e.g. Amazon Prime / Luna redemption packs)
-              // or non-game catalog wrapper whose constituent base games appear
-              // in getFilteredProducts. Track ID to skip on future Quick Updates.
+              // Affirmatively typed pack / bundle wrapper (e.g. game_type === 'pack')
+              // whose constituent base games appear in getFilteredProducts.
               resolvedPackIds.add(id);
             }
           }
@@ -388,8 +398,10 @@
     const items = [...(incomplete?allItems:itemsById).values()];
     const snapshot=incomplete?{version:1,provider:'gog',complete:false,itemCount:items.length,scopes:[{id:'library',readCount:items.length,expectedCount:null,end:'partial-acquisition',pagesRead:Math.max(1,pagesRead),complete:false,limitReached:false}],recovery:{failedItems}}:incremental?undefined:global.GalacticProviderSnapshot.completeProviderSnapshot('gog',items,scopes);
     const knownPackList = [...resolvedPackIds].filter(id => !allItems.has(id) && !unresolvedOwnedIds.has(id)).sort((a, b) => Number(a) - Number(b));
+    const knownPackSetOut = new Set(knownPackList);
+    const unlistedList = [...unlistedOwnedIds].filter(id => !allItems.has(id) && !unresolvedOwnedIds.has(id) && !knownPackSetOut.has(id)).sort((a, b) => Number(a) - Number(b));
     const unresolvedList = [...unresolvedOwnedIds].sort((a, b) => Number(a) - Number(b));
-    const syncState = includeOwnedIndex ? { ...(knownPackList.length ? { knownPackIds: knownPackList } : {}), ...(unresolvedList.length ? { unresolvedOwnedIds: unresolvedList } : {}) } : undefined;
+    const syncState = includeOwnedIndex ? { ...(knownPackList.length ? { knownPackIds: knownPackList } : {}), ...(unlistedList.length ? { unlistedOwnedIds: unlistedList } : {}), ...(unresolvedList.length ? { unresolvedOwnedIds: unresolvedList } : {}) } : undefined;
     return {items,snapshot,incomplete,failedItems,retries:gogRetries,...(includeOwnedIndex?{syncState,ownedIndexCount,ownedIndexRequests}:{})};
   }
 

@@ -205,8 +205,8 @@ export const providerPipelinePerformanceTests=[
    assert.equal(result.gamesAdded,0);assert.equal(result.addOnsAdded,1);assert.equal(result.unchanged,1);
  }],
  ['Steam retries: repeated candidates are not additions; successfully saved IDs stop being retried',async()=>{
-   const f=steamFixture([{response:{store_items:[{appid:1,name:'Synthetic Game',type:0},{appid:2,name:'Synthetic DLC',type:4,parent_appid:1},{appid:3,name:'Synthetic Tool',type:6}]}},
-     {response:{store_items:[{appid:3,name:'Synthetic Tool',type:6}]}}]);
+   const f=steamFixture([{response:{store_items:[{appid:1,name:'Synthetic Game',type:0},{appid:2,name:'Synthetic DLC',type:4,parent_appid:1},{appid:3,name:'Synthetic Tool',type:10}]}},
+     {response:{store_items:[{appid:3,name:'Synthetic Tool',type:10}]}}]);
    const first=await f.S.fetchOwnedSteamGames(()=>{},[]);assert.equal(first.newAppCount,3);assert.equal(first.items.length,2);assert.equal(first.unsupportedAppCount,1);
    const second=await f.S.fetchOwnedSteamGames(()=>{},first.items.map(item=>item.providerItemId));
    assert.equal(second.newAppCount,1);assert.equal(second.items.length,0);assert.equal(second.unsupportedAppCount,1);assert.equal(f.queries(),2);

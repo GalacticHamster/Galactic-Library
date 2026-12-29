@@ -29,6 +29,7 @@
       }, fullRescan ? null : state.syncState?.knownProviderItemIds ?? [], state.syncState?.listingIncomplete === true, {
         includeOwnedIndex: true,
         knownPackIds: fullRescan ? [] : state.syncState?.knownPackIds ?? [],
+        unlistedOwnedIds: fullRescan ? [] : state.syncState?.unlistedOwnedIds ?? [],
         unresolvedOwnedIds: fullRescan ? [] : state.syncState?.unresolvedOwnedIds ?? []
       });
       status.textContent = items.length ? `Saving ${items.length} GOG item${items.length === 1 ? '' : 's'} locally...` : 'No new GOG titles; recording the completed check...';

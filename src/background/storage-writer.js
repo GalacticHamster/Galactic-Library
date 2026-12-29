@@ -934,10 +934,16 @@ export function createStorageWriter(storageArea, ready = Promise.resolve(), { ca
         ? cleanIds(incomingState.knownPackIds)
         : cleanIds([...(priorState.knownPackIds ?? []), ...(incomingState?.knownPackIds ?? [])]);
       const knownPackIds = rawPacks.filter(id => !importedIds.has(id) && !unresolvedSet.has(id));
+      const packSet = new Set(knownPackIds);
+      const rawUnlisted = syncDetails.syncMode === 'full' && !partial && incomingState !== undefined
+        ? cleanIds(incomingState.unlistedOwnedIds)
+        : cleanIds([...(priorState.unlistedOwnedIds ?? []), ...(incomingState?.unlistedOwnedIds ?? [])]);
+      const unlistedOwnedIds = rawUnlisted.filter(id => !importedIds.has(id) && !unresolvedSet.has(id) && !packSet.has(id));
       const nextGogState = {
         ...(partial || priorState.acquisitionCheckedAt ? { acquisitionCheckedAt: priorState.acquisitionCheckedAt ?? new Date().toISOString() } : {}),
         ...(partial || unresolved.length ? { listingIncomplete: true } : {}),
         ...(knownPackIds.length ? { knownPackIds } : {}),
+        ...(unlistedOwnedIds.length ? { unlistedOwnedIds } : {}),
         ...(unresolved.length ? { unresolvedOwnedIds: unresolved } : {})
       };
       if (Object.keys(nextGogState).length) syncDetails = { ...syncDetails, syncState: nextGogState };

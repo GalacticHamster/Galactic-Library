@@ -29,7 +29,7 @@ export const providerFullStartTests=[
    const validations=stages(h).filter(e=>e.id>eventCount&&e.stage==='validation').length;
    assert.equal(validations,p==='kobo'&&mode==='incremental'?0:1);
    assert(!h.stored.galacticLibraryProviderScans[p]);
-   const saved=await h.writer.getDatabase();assert.equal(saved.providers[p].syncHealth.status,'succeeded');
+   const saved=await h.writer.getDatabase();assert.equal(saved.providers[p].syncHealth.status,p==='libro-fm'&&mode==='full'?'partial':'succeeded');
    const item=Object.values(saved.providerItems)[0];assert.equal(item.ownership,Object.values(db.providerItems)[0].ownership);
    assert.equal(item.observedAt!==oldObservation,!(p==='kobo'&&mode==='incremental'));
  }])),
@@ -71,7 +71,7 @@ export const providerFullStartTests=[
    const after=await h.writer.getDatabase(),prior=Object.values(after.providerItems).find(i=>i.providerItemId===raw.providerItemId);
    s=await begin(h,p);await finish(h,p,s,[added]);assert.equal(h.counts.databaseWrites,2);
    const missing=await h.writer.getDatabase();
-   if(consoleProvider(p)||['epic','manning'].includes(p)){assert(missing.providerItems[prior.id]);assert.equal(missing.providerItems[prior.id].observedAt,prior.observedAt);}
+   if(consoleProvider(p)||['epic','manning','libro-fm','storybundle','neon-ichiban','izneo'].includes(p)){assert(missing.providerItems[prior.id]);assert.equal(missing.providerItems[prior.id].observedAt,prior.observedAt);}
    else{
      // F-P2-03: one complete miss marks the record but keeps it active; a second distinct miss retires it.
      assert(missing.providerItems[prior.id]);assert.equal(missing.providerItems[prior.id].observedAt,prior.observedAt);assert(missing.providers[p].missingCandidates?.[prior.recordRef]);

@@ -56,11 +56,16 @@ export const securityTests = [
     await withWorker(async({memory,pageA})=>{await assert.rejects(pageA.getDatabase(),/storage protection failed/u);assert.equal(memory.getCount,0);},{accessError:new Error('storage protection failed')});
     await assert.rejects(restrictStorageAccess({local:{},session:{}}),/cannot protect library storage/u);
   }],
-  ['legacy providers keep full and quick import messages working with protected storage; console providers require account-bound commits', () => withWorker(async({dispatch,pageA})=>{
-    const sites={steam:'https://store.steampowered.com/',gog:'https://www.gog.com/account',epic:'https://store.epicgames.com/', 'amazon-games':'https://gaming.amazon.com/my-collection',audible:'https://www.audible.com/library',kindle:'https://www.amazon.com/hz/mycd/', 'amazon-video':'https://www.amazon.com/gp/video/library', 'fandango-at-home':'https://athome.fandango.com/content/browse/mylibrary',kobo:'https://www.kobo.com/library',fanatical:'https://www.fanatical.com/en/orders',humble:'https://www.humblebundle.com/home/purchases'};
+  ['legacy providers keep full and quick import messages working with protected storage; account-bound and optional-host providers enforce their boundaries', () => withWorker(async({dispatch,pageA})=>{
+    const legacySites={steam:'https://store.steampowered.com/',gog:'https://www.gog.com/account',epic:'https://store.epicgames.com/', 'amazon-games':'https://gaming.amazon.com/my-collection',audible:'https://www.audible.com/library',kindle:'https://www.amazon.com/hz/mycd/', 'amazon-video':'https://www.amazon.com/gp/video/library', 'fandango-at-home':'https://athome.fandango.com/content/browse/mylibrary',kobo:'https://www.kobo.com/library',fanatical:'https://www.fanatical.com/en/orders',humble:'https://www.humblebundle.com/home/purchases'};
+    const accountBoundSites={nintendo:'https://accounts.nintendo.com/portal/vgcs',playstation:'https://library.playstation.com/recently-purchased',xbox:'https://play.xbox.com/library',manning:'https://www.manning.com/dashboard',storybundle:'https://storybundle.com/users/12345', 'neon-ichiban':'https://neonichiban.com/mycollection',izneo:'https://www.izneo.com/fr/bibliotheque'};
+    const optionalSites={'libro-fm':'https://libro.fm/user/library',storybundle:accountBoundSites.storybundle,'neon-ichiban':accountBoundSites['neon-ichiban'],izneo:accountBoundSites.izneo};
+    const covered=new Set([...Object.keys(legacySites),...Object.keys(accountBoundSites),...Object.keys(optionalSites)]);
+    assert.deepEqual([...covered].sort(),[...PROVIDERS].sort(),'Every registered provider must have explicit security boundary coverage');
+
     const id='abcdefghijklmnopabcdefghijklmnop';
-    for(const provider of PROVIDERS.filter(p=>!['nintendo','playstation','xbox','manning'].includes(p))){
-      const sender={id,url:sites[provider],tab:{id:1}};
+    for(const provider of Object.keys(legacySites)){
+      const sender={id,url:legacySites[provider],tab:{id:1}};
       const item={providerItemId:'test-1',title:`Fixture ${provider}`,mediaType:provider==='kindle'?'book':provider==='fandango-at-home'?'movie':'game',ownership:'owned'};
       let response=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider,items:[item],snapshot:snapshotFixture(provider,[item])},sender);
       assert.equal(response.ok,true,`${provider}: ${response.error}`);
@@ -71,8 +76,41 @@ export const securityTests = [
       const wrong=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider,mode:'incremental',items:[item]}, {...sender,id:'other-extension'}); assert.equal(wrong.ok,false,provider);
     }
     assert.equal(Object.keys((await pageA.getDatabase()).providers).length,11);
-    const denied=await dispatch({type:'MATCH_ITEMS',items:[{title:'Fixture steam'}]},{id,url:sites.steam});assert.equal(denied.ok,false);
-    const sender={id,url:sites['fandango-at-home'],tab:{id:3}};
+
+    // Account-bound providers reject unscoped legacy IMPORT_PROVIDER_ITEMS even from valid origins.
+    for(const [provider,url] of Object.entries(accountBoundSites)){
+      const rejected=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider,items:[{providerItemId:'1',title:`Blocked ${provider}`,mediaType:'book',ownership:'owned'}]},{id,url,tab:{id:2}});
+      assert.equal(rejected.ok,false,`${provider} must reject unscoped IMPORT_PROVIDER_ITEMS`);
+    }
+
+    // Optional-host providers fail closed when host permission is absent/revoked, and reject wrong origins/paths and foreign extension IDs.
+    let grantedOrigins=new Set();
+    chrome.permissions={contains:async({origins=[]})=>origins.every(origin=>grantedOrigins.has(origin))};
+    for(const [provider,url] of Object.entries(optionalSites)){
+      const blockedState=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider},{id,url,tab:{id:2}});
+      assert.equal(blockedState.ok,false,`${provider} sync state must fail closed without optional permission`);
+      const blockedFailure=await dispatch({type:'REPORT_PROVIDER_SCAN_FAILURE',provider,scanToken:'00000000-0000-0000-0000-000000000000',failure:{code:'network'}},{id,url,tab:{id:2}});
+      assert.equal(blockedFailure.ok,false,`${provider} failure report must fail closed without optional permission`);
+      const wrongOrigin=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider},{id,url:'https://evil.example/user/library',tab:{id:2}});
+      assert.equal(wrongOrigin.ok,false,`${provider} must reject foreign origin`);
+      const wrongExt=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider},{id:'other-extension',url,tab:{id:2}});
+      assert.equal(wrongExt.ok,false,`${provider} must reject foreign extension ID`);
+    }
+    // Libro.fm with granted optional host permission succeeds on its exact library path and rejects non-library paths.
+    grantedOrigins=new Set(['https://libro.fm/*']);
+    const libroSender={id,url:optionalSites['libro-fm'],tab:{id:2}};
+    const libroWrongPath=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'libro-fm',items:[{providerItemId:'9780000000001',title:'Book',mediaType:'audiobook',ownership:'owned'}]},{id,url:'https://libro.fm/account',tab:{id:2}});
+    assert.equal(libroWrongPath.ok,false,'libro-fm must reject non-library path');
+    const libroOk=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'libro-fm',items:[{providerItemId:'9780000000001',title:'Fixture libro-fm',mediaType:'audiobook',ownership:'owned'}]},libroSender);
+    assert.equal(libroOk.ok,true,`libro-fm with granted permission: ${libroOk.error}`);
+    const libroState=await dispatch({type:'GET_PROVIDER_SYNC_STATE',provider:'libro-fm'},libroSender);
+    assert.equal(libroState.ok,true,'libro-fm sync state with granted permission');
+    grantedOrigins=new Set();
+    const libroRevoked=await dispatch({type:'IMPORT_PROVIDER_ITEMS',provider:'libro-fm',items:[{providerItemId:'9780000000002',title:'Blocked after revoke',mediaType:'audiobook',ownership:'owned'}]},libroSender);
+    assert.equal(libroRevoked.ok,false,'libro-fm must fail closed after permission revocation');
+
+    const denied=await dispatch({type:'MATCH_ITEMS',items:[{title:'Fixture steam'}]},{id,url:legacySites.steam});assert.equal(denied.ok,false);
+    const sender={id,url:legacySites['fandango-at-home'],tab:{id:3}};
     assert.equal((await dispatch({type:'FANDANGO_IMPORT_STATE',action:'set',state:{phase:'start',mode:'full'}},sender)).ok,true);
     assert.deepEqual((await dispatch({type:'FANDANGO_IMPORT_STATE',action:'get'},sender)).state,{phase:'start',mode:'full'});
     assert.equal((await dispatch({type:'FANDANGO_IMPORT_STATE',action:'get'},{...sender,tab:{id:4}})).state,null);

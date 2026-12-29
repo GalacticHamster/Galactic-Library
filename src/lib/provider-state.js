@@ -115,6 +115,11 @@ export function validateProviderStates(value = {}) {
           if(!Array.isArray(state.syncState.knownPackIds)||packs.length!==state.syncState.knownPackIds.length||packs.some(id=>!/^\d+$/u.test(id)))throw Error('Invalid GOG pack checkpoint.');
           if(packs.length)result.syncState.knownPackIds=packs.sort((a,b)=>Number(a)-Number(b));
         }
+        if(state.syncState.unlistedOwnedIds!==undefined){
+          const unlisted=strings(state.syncState.unlistedOwnedIds,50000,32,'GOG unlisted owned IDs');
+          if(!Array.isArray(state.syncState.unlistedOwnedIds)||unlisted.length!==state.syncState.unlistedOwnedIds.length||unlisted.some(id=>!/^\d+$/u.test(id)))throw Error('Invalid GOG unlisted owned checkpoint.');
+          if(unlisted.length)result.syncState.unlistedOwnedIds=unlisted.sort((a,b)=>Number(a)-Number(b));
+        }
         if(state.syncState.unresolvedOwnedIds!==undefined){
           const unresolved=strings(state.syncState.unresolvedOwnedIds,50000,32,'GOG unresolved owned IDs');
           if(!Array.isArray(state.syncState.unresolvedOwnedIds)||unresolved.length!==state.syncState.unresolvedOwnedIds.length||unresolved.some(id=>!/^\d+$/u.test(id)))throw Error('Invalid GOG unresolved owned checkpoint.');

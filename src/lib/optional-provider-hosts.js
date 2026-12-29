@@ -414,8 +414,14 @@ export async function isGrantedOptionalProviderOrigin(provider, url, browser = g
   return status.granted;
 }
 
+const OPTIONAL_ONLY_PROVIDERS = new Set(['libro-fm', 'storybundle', 'neon-ichiban', 'izneo']);
+
+export function needsOptionalProviderSiteAccess(provider, url) {
+  return OPTIONAL_ONLY_PROVIDERS.has(provider) || getOptionalTargetByOrigin(url)?.provider === provider;
+}
+
 export async function requireProviderSiteAccess(provider, url, browser = globalThis.chrome) {
-  if (provider !== 'libro-fm' && getOptionalTargetByOrigin(url)?.provider !== provider) return;
+  if (!needsOptionalProviderSiteAccess(provider, url)) return;
   if (!await isGrantedOptionalProviderOrigin(provider, url, browser)) {
     throw Error('Site access is disabled. Enable it again in Galactic Library → Providers before checking this library.');
   }

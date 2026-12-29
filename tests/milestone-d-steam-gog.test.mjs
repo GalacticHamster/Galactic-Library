@@ -286,7 +286,8 @@ test('GOG Milestone D: cross-checks /user/data/games, recovers owned DLCs and un
   const hidden = full.items.find(i => i.providerItemId === '101');
   assert.equal(hidden.metadata.isHidden, true);
   assert.equal(hidden.metadata.slug, 'hidden_classic');
-  assert.deepEqual(full.syncState.knownPackIds, ['300', '301']);
+  assert.deepEqual(full.syncState.knownPackIds, ['300']);
+  assert.deepEqual(full.syncState.unlistedOwnedIds, ['301']);
   assert.equal(full.snapshot.complete, true);
   assert(full.snapshot.scopes.some(s => s.id === 'owned-index' && s.readCount === 6 && s.expectedCount === 6));
 
@@ -297,20 +298,23 @@ test('GOG Milestone D: cross-checks /user/data/games, recovers owned DLCs and un
   assert.equal(c1.addOnCount, 1);
   assert.equal(c1.linkedAddOnCount, 1);
 
-  // Backup/restore round-trip preserves DLCs, hidden flags, and knownPackIds
+  // Backup/restore round-trip preserves DLCs, hidden flags, knownPackIds, and unlistedOwnedIds
   let db = await w.pageA.getDatabase();
   const restored = parseBackup(createBackup(db));
   assert.deepEqual(restored, db);
-  assert.deepEqual(restored.providers.gog.syncState.knownPackIds, ['300', '301']);
+  assert.deepEqual(restored.providers.gog.syncState.knownPackIds, ['300']);
+  assert.deepEqual(restored.providers.gog.syncState.unlistedOwnedIds, ['301']);
 
   // Unchanged Quick Update: only 3 requests (visible page 1 + hidden page 1 + /user/data/games), ZERO api.gog.com requests, ZERO catalog writes!
   const reqBefore = requests.length;
   const s2 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'gog', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, gogSender);
   const writesBefore = w.memory.commits.length;
-  assert.deepEqual(s2.syncState.knownPackIds, ['300', '301']);
+  assert.deepEqual(s2.syncState.knownPackIds, ['300']);
+  assert.deepEqual(s2.syncState.unlistedOwnedIds, ['301']);
   const quickUnchanged = copy(await ctx.GalacticGog.fetchGogGames(() => {}, s2.syncState.knownProviderItemIds, s2.syncState.listingIncomplete, {
     includeOwnedIndex: true,
     knownPackIds: s2.syncState.knownPackIds,
+    unlistedOwnedIds: s2.syncState.unlistedOwnedIds,
     unresolvedOwnedIds: s2.syncState.unresolvedOwnedIds
   }));
   const quickReqs = requests.slice(reqBefore);
@@ -327,6 +331,7 @@ test('GOG Milestone D: cross-checks /user/data/games, recovers owned DLCs and un
   const quickNew = copy(await ctx.GalacticGog.fetchGogGames(() => {}, s3.syncState.knownProviderItemIds, s3.syncState.listingIncomplete, {
     includeOwnedIndex: true,
     knownPackIds: s3.syncState.knownPackIds,
+    unlistedOwnedIds: s3.syncState.unlistedOwnedIds,
     unresolvedOwnedIds: s3.syncState.unresolvedOwnedIds
   }));
   const newApiReqs = requests.slice(reqBeforeNew).filter(r => r.url.includes('api.gog.com'));
@@ -338,6 +343,18 @@ test('GOG Milestone D: cross-checks /user/data/games, recovers owned DLCs and un
   assert.equal(c3.gameCount, 3);
   assert.equal(c3.addOnCount, 2);
   assert.equal(c3.linkedAddOnCount, 2);
+
+  // Full Rescan re-evaluates previously unlisted IDs: if 301 later exposes public game metadata, Full Rescan imports it and removes it from unlistedOwnedIds.
+  publicProducts[301] = { id: 301, title: 'Restored Classic Game', slug: 'restored_classic', game_type: 'game', content_system_compatibility: { windows: true } };
+  const s4 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'gog', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'full' }, gogSender);
+  const fullRevisit = copy(await ctx.GalacticGog.fetchGogGames(() => {}, null, false, { includeOwnedIndex: true }));
+  assert(fullRevisit.items.some(i => i.providerItemId === '301' && i.mediaType === 'game'));
+  assert.equal(fullRevisit.syncState.unlistedOwnedIds, undefined);
+  assert.deepEqual(fullRevisit.syncState.knownPackIds, ['300']);
+  const c4 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'gog', mode: 'full', scanToken: s4.scanToken, items: fullRevisit.items, snapshot: fullRevisit.snapshot, syncState: fullRevisit.syncState, scanDiagnostics: { incomplete: false } }, gogSender);
+  assert(c4.ok, c4.error);
+  assert.equal(c4.gameCount, 4);
+  assert.equal((await w.pageA.getDatabase()).providers.gog.syncState.unlistedOwnedIds, undefined);
 }, { storageEvents: true, concurrentQueries: true }));
 
 test('GOG Milestone D: partial api.gog.com failure preserves games, checkpoints unresolvedOwnedIds, retries cleanly, and isolates profiles & manual corrections', () => withWorker(async w => {
