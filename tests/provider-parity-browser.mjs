@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep, dirname } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { chromePipe, freePort, firefoxMarionette } from './native-protocol.mjs';
+import { PROVIDERS } from '../src/lib/constants.js';
 import { createRelease, runtimeZip } from '../scripts/release.mjs';
 
 const firefox = process.argv.includes('--firefox');
@@ -112,18 +113,22 @@ try {
     throw Error(message);
   }
 
+  const providerCount = PROVIDERS.length;
   const checks = [];
   await openOptions('#library');
-  await waitFor('return document.querySelector("#provider-filter")?.options?.length === 16;', 'Provider filter did not populate all 15 providers on empty library');
+  await waitFor(`return document.querySelector("#provider-filter")?.options?.length === ${providerCount + 1};`, `Provider filter did not populate all ${providerCount} providers on empty library`);
 
   const emptyOptions = await evaluate(`
     return [...document.querySelector('#provider-filter').options].map(o => [o.value, o.textContent]);
   `);
   assert.equal(emptyOptions[0][0], 'all');
   assert.deepEqual(emptyOptions.find(([v]) => v === 'manning'), ['manning', 'Manning']);
+  assert.deepEqual(emptyOptions.find(([v]) => v === 'libro-fm'), ['libro-fm', 'Libro.fm']);
+  assert.deepEqual(emptyOptions.find(([v]) => v === 'storybundle'), ['storybundle', 'StoryBundle']);
+  assert.deepEqual(emptyOptions.find(([v]) => v === 'neon-ichiban'), ['neon-ichiban', 'Neon Ichiban']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'fandango-at-home'), ['fandango-at-home', 'Fandango at Home']);
   assert.deepEqual(emptyOptions.find(([v]) => v === 'playstation'), ['playstation', 'PlayStation']);
-  checks.push('empty library #provider-filter shows all 15 canonical providers including Manning');
+  checks.push(`empty library #provider-filter shows all ${providerCount} canonical providers including StoryBundle, Neon Ichiban and Libro.fm`);
 
   // Populate one distinct record per provider (including Manning & other book providers).
   const seeded = await evaluate(`
@@ -132,9 +137,12 @@ try {
     const client = createStorageClient(r => chrome.runtime.sendMessage(r));
     const mediaByProvider = {
       audible: 'audiobook',
+      'libro-fm': 'audiobook',
       kindle: 'book',
       kobo: 'book',
       manning: 'book',
+      storybundle: 'book',
+      'neon-ichiban': 'book',
       humble: 'book',
       fanatical: 'book',
       'amazon-video': 'movie',
@@ -153,10 +161,10 @@ try {
     }
     return PROVIDERS.length;
   `);
-  assert.equal(seeded, 15);
+  assert.equal(seeded, providerCount);
 
   await openOptions('#library');
-  await waitFor('return document.querySelectorAll("#library-items > li").length === 15;', 'Library did not render all 15 seeded providers');
+  await waitFor(`return document.querySelectorAll("#library-items > li").length === ${providerCount};`, `Library did not render all ${providerCount} seeded providers`);
 
   // Exercise the actual #provider-filter dropdown for every single provider.
   const filterResults = await evaluate(`
@@ -174,20 +182,20 @@ try {
     select.dispatchEvent(new Event('change'));
     return out;
   `);
-  assert.equal(filterResults.length, 15);
+  assert.equal(filterResults.length, providerCount);
   for (const row of filterResults) {
     assert.equal(row.selectedOption, row.label, `Dropdown label mismatch for ${row.id}`);
     assert.equal(row.count, 1, `Expected 1 result for ${row.id}, got ${row.count}`);
     assert.ok(row.text.includes(`ParityFixture ${row.id} Item`), `Filtered result missing title for ${row.id}`);
   }
-  checks.push('#provider-filter accurately filters and labels all 15 providers');
+  checks.push(`#provider-filter accurately filters and labels all ${providerCount} providers`);
 
   // Switch to Contents with provider=manning still selected; verify retention and label capitalization.
   await evaluate(`document.querySelector('#workspace-navigation [data-workspace="contents"]').click(); return true;`);
   const contentsCheck = await waitFor(`
     const select = document.querySelector('#contents-provider');
     const cards = [...document.querySelectorAll('#contents-collection-list > li')];
-    if (!select || select.options.length !== 16 || !cards.length) return null;
+    if (!select || select.options.length !== ${providerCount + 1} || !cards.length) return null;
     return {
       value: select.value,
       optionLabels: [...select.options].map(o => [o.value, o.textContent]),
@@ -197,25 +205,30 @@ try {
   assert.equal(contentsCheck.value, 'manning', 'Shared Library->Contents filter lost manning selection');
   assert.deepEqual(contentsCheck.optionLabels.find(([v]) => v === 'manning'), ['manning', 'Manning']);
   assert.ok(contentsCheck.cardAccounts.length === 1 && contentsCheck.cardAccounts[0].startsWith('Manning —'), `Expected Manning label, got ${JSON.stringify(contentsCheck.cardAccounts)}`);
-  checks.push('#contents-provider lists all 15 providers, retains shared manning filter, and renders Manning label');
+  checks.push(`#contents-provider lists all ${providerCount} providers, retains shared manning filter, and renders Manning label`);
 
-  // Check Providers workspace cards & Humble paused-direct-import scope copy.
+  // Check Providers workspace cards, verified 64x64 local logos & Humble paused-direct-import scope copy.
   await evaluate(`document.querySelector('#workspace-navigation [data-workspace="providers"]').click(); return true;`);
   const providersCheck = await waitFor(`
     const cards = [...document.querySelectorAll('.provider-card')];
-    if (cards.length !== 15) return null;
+    if (cards.length !== ${providerCount}) return null;
+    const imgs = cards.flatMap(c => [...c.querySelectorAll('.provider-logo img')]);
+    if (imgs.length < ${providerCount} || imgs.some(img => !img.complete)) return null;
     const humbleCard = document.querySelector('.provider-card[data-provider="humble"]');
     return {
       ids: cards.map(c => c.dataset.provider),
-      logosLoaded: cards.every(c => c.querySelectorAll('.provider-logo img').length > 0),
+      logosLoaded: cards.every(c => {
+        const cardImgs = [...c.querySelectorAll('.provider-logo img')];
+        return cardImgs.length > 0 && cardImgs.every(img => img.complete && img.naturalWidth === 64 && img.naturalHeight === 64);
+      }),
       humbleText: humbleCard?.textContent ?? ''
     };
-  `, 'Providers workspace did not render all 15 cards');
-  assert.equal(providersCheck.ids.length, 15);
-  assert.ok(providersCheck.logosLoaded, 'One or more provider cards lacked a logo');
+  `, `Providers workspace did not render all ${providerCount} cards with 64x64 logos`);
+  assert.equal(providersCheck.ids.length, providerCount);
+  assert.ok(providersCheck.logosLoaded, 'One or more provider cards lacked a loaded 64x64 logo');
   assert.match(providersCheck.humbleText, /paused/i);
   assert.match(providersCheck.humbleText, /Humble Library/i);
-  checks.push('Providers workspace renders all 15 cards with logos and Humble paused-API companion guidance');
+  checks.push(`Providers workspace renders all ${providerCount} cards with loaded 64x64 local logos and Humble paused-API companion guidance`);
 
   for (const check of checks) console.log(`PASS installed ${browserName} parity: ${check}`);
   console.log(`${checks.length} installed ${browserName} provider parity checks passed.`);

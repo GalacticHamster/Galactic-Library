@@ -10,9 +10,11 @@ export const releaseTests=[['release ZIP contains only the explicit runtime, val
   const first=await createRelease(),second=await createRelease();assert.deepEqual(first.zip,second.zip);assert.deepEqual(first.report,second.report);
   assert.equal(first.files.size,first.report.files.length);assert(first.files.has('src/ui/library-icon.png'));
   const logos=[...first.files].filter(([path])=>path.startsWith('icons/provider-icons/'));
-  assert.equal(logos.length,17,'Every provider and both Epic variants must be bundled');
+  assert.equal(logos.length,19,'Every provider and both Epic variants must be bundled');
   assert(first.files.has('icons/provider-icons/manning-64.png'));
   assert(first.files.has('icons/provider-icons/libro-fm-64.png'));
+  assert(first.files.has('icons/provider-icons/storybundle-64.png'));
+  assert(first.files.has('icons/provider-icons/neon-ichiban-64.png'));
   for(const [path,bytes]of logos){assert.match(path,/-64\.png$/u);assert.equal(bytes.subarray(0,8).toString('hex'),'89504e470d0a1a0a');assert.equal(bytes.readUInt32BE(16),64);assert.equal(bytes.readUInt32BE(20),64);}
   const backupRuntime=new Set(['src/ui/backup-restore.js','src/ui/backup-export.js','src/lib/legacy-backup.js']);
   assert([...backupRuntime].every(path=>first.files.has(path)));

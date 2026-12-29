@@ -78,6 +78,13 @@ repeats, incremental updates, reloads and consented companion synchronization
 separately; the public probe never claims those passed. Do not report unavailable
 authenticated tests as fixture or public-site successes.
 
+## Manual authenticated validation records (GL 1.5)
+
+- **StoryBundle & Neon Ichiban (2026-12-29, unpacked GL following `62281ca`):**
+  - Maintainer manually tested the permanent unpacked Galactic Library extension and successfully imported personal libraries from both **StoryBundle** and **Neon Ichiban**.
+  - Scope of evidence: confirms basic real-account library acquisition works for both providers in the unpacked extension. This does **not** independently establish whole-account completeness across all historical edge cases (e.g., multi-page/large accounts, resold or revoked items, or every optional metadata field).
+
+
 Firefox exposes the closed-root accessor to extensions; it differs from
 Chromium's `chrome.dom.openOrClosedShadowRoot` API. See the
 [Mozilla API documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dom/openOrClosedShadowRoot).

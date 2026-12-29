@@ -51,13 +51,12 @@ test('metadata validation sources, host allowlists, and companion response sourc
   assert.equal(validateMetadata('xbox', { detailUrl: 'https://play.xbox.com/library' }).detailUrl, 'https://play.xbox.com/library');
 });
 
-test('provider logo assets are present and new providers may use their text name', async () => {
+test('provider logo assets are present for all registered providers', async () => {
   const logoSrc = await read('src/ui/provider-logo.js');
   const mapMatch = /const providerArtwork=(\{[^\n]+\});/u.exec(logoSrc);
   assert.ok(mapMatch, 'providerArtwork map not found');
   const artwork = Function(`return (${mapMatch[1]});`)();
   for (const id of PROVIDERS) {
-    if (['storybundle','neon-ichiban'].includes(id) && !artwork[id]) continue;
     assert.ok(artwork[id], `providerArtwork missing ${id}`);
     if (id === 'epic') {
       await access(join(ROOT, `icons/provider-icons/${artwork[id]}-light-64.png`));
