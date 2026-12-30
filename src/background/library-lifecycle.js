@@ -311,13 +311,16 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
 
   /** A start time in the future, after a change of the computer's clock, must not block for ever. */
   const isRecent = scan => Math.abs(now() - Date.parse(scan?.startedAt)) < ACTIVE_WORK_MS;
+  function requireNoRecentScan(scans) {
+    if (Object.values(scans ?? {}).some(isRecent)) stop('active-work', 'A library scan is still running. Your library is moved when it has finished.');
+  }
   /** Finish or refuse work in progress with the existing code. A scan that stopped long ago is cancelled. */
   async function settle() {
-    const scans = Object.entries((await read(SCANS))[SCANS] ?? {});
-    if (scans.some(([, scan]) => isRecent(scan))) stop('active-work', 'A library scan is still running. Your library is moved when it has finished.');
+    const scans = (await read(SCANS))[SCANS];
+    requireNoRecentScan(scans);
     const job = (await read(GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY))[GOOGLE_BOOKS_ENRICHMENT_JOB_STORAGE_KEY];
     if (job?.runId && job.leaseUntil > now()) stop('active-work', 'Book details are still being updated. Your library is moved when this has finished.');
-    for (const [provider, scan] of scans) await tryTo(() => writer.execute('cancelProviderScan', [provider, scan?.attemptRef]));
+    for (const [provider, scan] of Object.entries(scans ?? {})) await tryTo(() => writer.execute('cancelProviderScan', [provider, scan?.attemptRef]));
   }
   const attempts = library => [...Object.values(library.providerProfiles).map(profile => profile.state), ...Object.values(library.providers)].filter(holder => holder?.syncHealth?.status === 'running');
   function cancelAttempts(library) {
@@ -335,7 +338,10 @@ export function createLibraryLifecycle({ area, indexedDB: factory = globalThis.i
    */
   async function settledLibrary({ step, beat }) {
     for (let round = 0; round < 4; round++) {
-      const early = await step(() => read(...LAYERS)), simple = emptyLayers(early), before = simple ? null : await step(async () => storedDigest((await read(DATABASE_STORAGE_KEY))[DATABASE_STORAGE_KEY], beat));
+      const early = await step(() => read(...LAYERS));
+      // A scan can start after settle() and before this snapshot is read.
+      requireNoRecentScan(early[SCANS]);
+      const simple = emptyLayers(early), before = simple ? null : await step(async () => storedDigest((await read(DATABASE_STORAGE_KEY))[DATABASE_STORAGE_KEY], beat));
       let library; try { library = await step(() => writer.execute('getDatabase')); await step(() => writer.execute('getDowngradeState')).then(found => { if (found.prepared) stop('prepared', 'Your library is prepared for an older version. Choose Keep using this version first.'); }); }
       catch (error) { if (error instanceof LifecycleError) throw error; stop('not-movable', `Your library cannot be moved yet and stays where it is. ${error.message}`, { cause: error }); }
       // Shown without details that could not be verified, or without an update that could not be saved. The existing

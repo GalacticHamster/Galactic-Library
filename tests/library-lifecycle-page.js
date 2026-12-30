@@ -111,6 +111,24 @@ const groups = {
     const stored = (await prepare()).current, library = json(await (await fresh(stored)).writer.execute('getDatabase')), check = async (process, message) => { same(await current(process), library, message); assert.equal(libraryKind((await real.get({ [KEY]: null }))[KEY]), 'library', message); };
     // Work that is still running is not interrupted.
     let process = await fresh({ ...stored, galacticLibraryProviderScans: { steam: { attemptRef: crypto.randomUUID(), startedAt: new Date().toISOString() } } }); await refuses(process.life.migrate(), 'active-work'); await check(process, 'a running scan'); assert.deepEqual(await databases(), []);
+    process = await fresh(stored);
+    const scanKey = 'galacticLibraryProviderScans', getBeforeScan = process.area.get;
+    let concurrentScan;
+    process.area.get = async keys => {
+      const result = await getBeforeScan(keys);
+      if (!concurrentScan && Object.keys(keys ?? {}).length === 1 && Object.hasOwn(keys, scanKey)) {
+        const steam = library.providerProfiles[library.providers.steam.activeProfileId];
+        // Let the first migration check see its old snapshot, then start a real scan.
+        concurrentScan = process.writer.beginProviderScan('steam', steam.nickname, 'full', false, 1, steam.profileId);
+        await concurrentScan;
+      }
+      return result;
+    };
+    await refuses(process.life.migrate(), 'active-work');
+    const startedScan = await concurrentScan;
+    assert.equal((await real.get({ [scanKey]: {} }))[scanKey].steam.scanToken, startedScan.scanToken);
+    assert.equal(libraryKind((await real.get({ [KEY]: null }))[KEY]), 'library');
+    assert.deepEqual(await databases(), []);
     // Not enough space according to the browser, then a browser that does not answer.
     process = await fresh(stored, { storageManager: { estimate: async () => ({ quota: 1000, usage: 900 }) } }); await refuses(process.life.migrate(), 'space'); await check(process, 'too little space'); assert.deepEqual(await databases(), []); assert.equal((await process.life.state()).migration.failures, 1);
     process = await fresh(stored, { storageManager: { estimate: async () => { throw Error('no'); }, persisted: async () => false, persist: async () => false } }); assert.equal((await process.life.migrate()).moved, true); assert.equal((await process.life.state()).protected, false, 'a refused protection is noted and stops nothing');
