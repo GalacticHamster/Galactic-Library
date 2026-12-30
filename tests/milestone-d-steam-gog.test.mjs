@@ -552,6 +552,7 @@ test('Steam Milestone D optional Community fallback: permission denied/granted/r
   const storeSteamId = '76561198000000001';
   let communityGranted = false;
   let communityFetchCount = 0;
+  let revokeDuringFetch = false;
   let communityHtml = buildSteamCommunityHtml({
     steamId: storeSteamId,
     games: [
@@ -577,6 +578,7 @@ test('Steam Milestone D optional Community fallback: permission denied/granted/r
     if (String(url) === 'https://steamcommunity.com/my/games/?tab=all') {
       assert.equal(init?.credentials, 'include');
       communityFetchCount++;
+      if (revokeDuringFetch) communityGranted = false;
       return { ok: true, status: 200, url: 'https://steamcommunity.com/my/games/?tab=all', text: async () => communityHtml };
     }
     return origFetch(url, init);
@@ -595,7 +597,7 @@ test('Steam Milestone D optional Community fallback: permission denied/granted/r
     await w.pageA.saveOwnershipReview(existingRec.recordRef, { ownership: 'returned', note: 'Keep Steam correction', evidenceDate: '2026-01-02' });
 
     const ownedApps = [100, 4540, 44320, 91310, 321040, 368420, 410700, 567090, 834450, 367540, 596350, 858460, 777001];
-    const makeSteam = () => steamHarness(url => {
+    const makeSteam = ({ resolvedTestClient = false } = {}) => steamHarness(url => {
       if (url.startsWith('/dynamicstore/userdata/')) return { body: { rgOwnedApps: ownedApps, rgOwnedPackages: [], rgMasterSubApps: [], rgAutoGrantApps: [] } };
       const input = parseSteamInput(url);
       return {
@@ -603,7 +605,9 @@ test('Steam Milestone D optional Community fallback: permission denied/granted/r
           response: {
             store_items: input.ids.map(({ appid }) => appid === 100
               ? { appid: 100, type: 0, name: 'Existing Game' }
-              : { item_type: 0, id: appid, success: 15 })
+              : appid === 367540 && resolvedTestClient
+                ? { appid, type: 0, name: 'New authoritative catalog title' }
+                : { item_type: 0, id: appid, success: 15 })
           }
         }
       };
@@ -675,24 +679,52 @@ test('Steam Milestone D optional Community fallback: permission denied/granted/r
     const r3 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, s3.syncState.knownProviderItemIds, {
       includeCommunityFallback: true,
       knownCommunityCheckedAppIds: s3.syncState.knownCommunityCheckedAppIds,
+      knownCommunityAuxiliary: s3.syncState.knownCommunityAuxiliary,
       storeSteamId
     }));
     assert.equal(r3.communityFallbackStatus, 'cached');
     assert.equal(r3.communityFallbackRequests, 0);
     assert.equal(communityFetchCount, fetchesBeforeRepeat, 'Unchanged Quick Update must issue 0 Steam Community requests');
+    assert.equal(r3.unsupportedAppCount, 3, 'Cached Community classifications stay separate from unidentified applications');
+    assert.deepEqual(r3.unresolvedApps.map(issue => issue.appId), ['777001']);
+    const c3 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'incremental', scanToken: s3.scanToken, items: r3.items, syncState: { applications: r3.applications } }, steamSender);
+    assert(c3.ok, c3.error);
+    const quickState = (await w.pageA.getDatabase()).providers.steam.syncState.applications;
+    assert.equal(quickState.issues.filter(issue => issue.kind === 'unsupported').length, 3);
 
     // 5. Revoke permission: Full Rescan succeeds cleanly and retains all previously imported Steam games
     communityGranted = false;
     const s4 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'full' }, steamSender);
     const r4 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, null, {
       includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: s4.syncState.knownCommunityCheckedAppIds,
+      knownCommunityAuxiliary: s4.syncState.knownCommunityAuxiliary,
       storeSteamId
     }));
     assert.equal(r4.communityFallbackStatus, 'permission-not-granted');
+    assert.equal(r4.unsupportedAppCount, 3);
     assert.equal(communityFetchCount, fetchesBeforeRepeat);
     const c4 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'full', scanToken: s4.scanToken, items: r4.items, snapshot: r4.snapshot, syncState: { applications: r4.applications } }, steamSender);
     assert(c4.ok, c4.error);
     assert.equal(effectiveOwnershipRecord((await w.pageA.getDatabase()).providerItems[existingRec.id], await w.pageA.getDatabase()).ownership, 'returned');
+    const s5 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, steamSender);
+    const r5 = copy(await makeSteam({ resolvedTestClient: true }).S.fetchOwnedSteamGames(() => {}, s5.syncState.knownProviderItemIds, {
+      includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: s5.syncState.knownCommunityCheckedAppIds,
+      knownCommunityAuxiliary: s5.syncState.knownCommunityAuxiliary,
+      storeSteamId
+    }));
+    assert.equal(r5.unsupportedAppCount, 2);
+    assert.equal(r5.items.find(item => item.providerItemId === '367540')?.title, 'New authoritative catalog title');
+    assert(!r5.applications.communityCheckedAppIds.includes('367540'));
+
+    communityGranted = true;
+    revokeDuringFetch = true;
+    const revoked = await w.dispatch({ type: 'FETCH_STEAM_COMMUNITY_FALLBACK', expectedSteamId: storeSteamId, appIds: ['4540'] }, steamSender);
+    assert.equal(communityFetchCount, fetchesBeforeRepeat + 1);
+    assert.equal(revoked.status, 'permission-not-granted');
+    assert.deepEqual(revoked.matched, []);
+    assert.deepEqual(revoked.auxiliary, []);
   } finally {
     globalThis.fetch = origFetch;
   }

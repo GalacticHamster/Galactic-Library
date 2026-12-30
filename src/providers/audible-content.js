@@ -130,7 +130,7 @@
       finally{setBusy(false);}
     });
     download.addEventListener('click',()=>{if(!report)return;const url=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='GL-audible-ownership-check.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
-    globalThis.GalacticFloatingPanel?.attach(shadow);document.documentElement.append(host);return;
+    globalThis.GalacticFloatingPanel?.attach(shadow,'audible',{optionalSiteAccess:marketplace!=='us'});document.documentElement.append(host);return;
   }
 
   async function sync(mode) {
@@ -178,6 +178,6 @@
   }
 
 
-  globalThis.GalacticFloatingPanel?.attach(shadow, 'audible');
+  globalThis.GalacticFloatingPanel?.attach(shadow, 'audible', { optionalSiteAccess: marketplace !== 'us' });
   document.documentElement.append(host);
 }());

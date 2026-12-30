@@ -15,7 +15,7 @@ GL 1.5.0 is the **provider expansion and acquisition coverage release**, incorpo
 - **Milestone C — StoryBundle, Neon Ichiban, and Izneo:** Additive importers, Quick Import parity, local brand icons, and post-login navigation continuation (`src/background/provider-navigation.js`); StoryBundle resolves all 95 books across 31/31 purchases including multi-book Newsletter Bonus pages via public `/books/{id}` fallback and per-purchase completion checkpoints.
 - **Milestone D — Steam & GOG coverage improvements:**
   - **Steam:** Owned package resolution (`rgOwnedPackages`, allowing built-in package `0`), expanded media types (software `6`, video `7`, soundtracks `11`, parent-linked expansions `14`), non-fatal `/account/licenses/` date enrichment, and opt-in first-party Steam Community fallback (`https://steamcommunity.com/*`, verified SteamID64 continuity, zero repeat requests on unchanged Quick Update).
-  - **GOG:** `/user/data/games` cross-check and credential-free `api.gog.com` catalog lookup recovering owned DLCs (linked to parent games) and unlisted games without duplicating packs, distinguishing `knownPackIds` from `unlistedOwnedIds` with zero `api.gog.com` calls on unchanged Quick Update.
+  - **GOG:** `/user/data/games` cross-check and credential-free `api.gog.com` lookup recovering owned DLCs linked to parent games. Unlisted IDs are tracked separately from packs and titled holdings. An unchanged Quick Update makes zero `api.gog.com` calls.
 - **Milestone E — PlayStation legacy coverage assessment:** Live variant investigation accepted as no-go for legacy PS3/Vita/PSP on the tested browser path; active PS4/PS5 Purchased importer retained and verified.
 - **Consolidation & stability fixes:** Migration active-scan lease race fix (`d0547cb`), full installed Chrome/Firefox provider expansion parity (`5bd8a06`), and updated privacy/user documentation (`PRIVACY.md`, `README.md`, `gl-1.5-provider-acceptance.md`).
 - **Explicitly deferred out of GL 1.5.0:** S7/S8 media identity (assigned to GL 1.6.0), Milestone F Xbox consumer feasibility (non-blocking), companion maintenance `PS-1`/`PS-2`/`PS-3` + accessible badge palette (separate coordinated GL/HB/FAN maintenance workstream).
@@ -32,9 +32,7 @@ Run these remaining interactive checks before authorizing the GL 1.5.0 version b
    - Grant optional site access with an already-open provider tab and verify panel injection and persistence across browser restart.
    - Revoke optional site access and verify future scans stop while saved records remain intact.
    - Import a Libro.fm `export.csv` without granting any website permission.
-2. **Steam & GOG UI workflow acceptance (normal unpacked extension, after backing up your library):**
-   - **Steam:** Run Full Rescan and unchanged Quick Update without optional Steam Community access, then grant optional Steam Community access from **Providers → Steam** and run Quick Update + Full Rescan. Confirm delisted games are recovered, auxiliary test clients stay separate from catalog media, earlier dates and manual corrections remain intact, and unchanged Quick Update issues zero redundant Community fetches.
-   - **GOG:** Run Full Rescan and unchanged Quick Update. Confirm owned DLCs appear linked to their parent games, packs are not duplicated, unlisted/unresolved IDs remain separate from named holdings, and manual corrections survive.
+2. **Steam classification follow-up:** The maintainer accepted Steam and GOG Full and Quick workflows. Recover previously overwritten auxiliary evidence by running one Steam Full rescan with Steam Community enabled, then verify that an unchanged Quick Update preserves the recovered classifications.
 
 ---
 
@@ -76,9 +74,9 @@ Run these remaining interactive checks before authorizing the GL 1.5.0 version b
 Document these exact validation tiers in GL 1.5.0 release documentation:
 
 - **Live-account validated & manually accepted:** StoryBundle (95 books, 31/31 purchases), Neon Ichiban, Izneo (53 albums), Audible US, and previously shipped GL 1.4.0 providers.
-- **Live-account read-only validated (maintainer UI acceptance pending):** Steam (1,002 holdings without optional Community access; 1,010 holdings with optional Community access recovering 8 delisted base games; 82 hidden/delisted/promotional DLCs remain preserved as owned-ID evidence only) and GOG (263 holdings including 8 linked DLCs; 160 catalog-omitted IDs tracked in `unlistedOwnedIds`).
+- **Maintainer-accepted Full and Quick workflows:** Steam recorded 1,010 holdings after Steam Community recovered eight delisted games (seven added, one updated). GOG recorded 255 games and eight add-ons linked to four parent games, with zero new items on the unchanged Quick Update. GOG preserves catalog-omitted IDs as separate inventory evidence.
 - **Accepted no-go (legacy scope):** PlayStation legacy PS3/Vita/PSP on the tested browser operation; active PS4/PS5 Purchased importer remains supported and verified.
-- **Synthetic-validated only (live-account validation open):** Audible France (`audible.fr`) and Libro.fm website session scanning, plus Libro.fm `export.csv` (verified against documented CSV layout and synthetic fixtures).
+- **Synthetic-validated acquisition:** Audible France and Libro.fm website scanning. The maintainer's Audible France session redirects to Audible US, and no Libro.fm account was available. Libro.fm's offline `export.csv` importer was verified using the documented CSV layout and fixtures.
 - **Infrastructure-tested only (live-account validation open):** Other international Audible marketplaces (`.co.uk`, `.de`, `.ca`, `.com.au`, `.co.jp`, `.it`, `.es`, `.in`, `.com.br`).
 - **Deferred / non-blocking:** Xbox consumer acquisition feasibility (Milestone F); shipped `play.xbox.com` web Owned importer remains unchanged.
 
@@ -90,7 +88,7 @@ Document these exact validation tiers in GL 1.5.0 release documentation:
 >
 > **New providers and international Audible support**
 >
-> - **Audible International:** Connect your Audible library across 11 regional marketplaces (including Audible.fr, Audible.co.uk, Audible.de, and more), with each marketplace kept separate so your existing US library stays untouched. *(Note: international Audible marketplaces are newly added and have been tested against synthetic fixtures; please report any regional layout quirks.)*
+> - **Audible International:** Choose your marketplace and keep its imports separate from your Audible US library. Audible US was tested with a live account, Audible France with simulated library data, and the other international marketplaces with locale and site-access checks. Live international imports remain unverified.
 > - **Libro.fm:** Import your DRM-free audiobooks directly from your signed-in Libro.fm library, or import an official Libro.fm `export.csv` file locally without granting any website access.
 > - **StoryBundle:** Import your purchased ebook bundles and Newsletter Bonus books, with Quick Update automatically skipping purchases you have already imported.
 > - **Neon Ichiban & Izneo:** Import your digital comics, manga, and European *bandes dessinées* libraries with Quick Update support and clear separation of purchased titles from subscription access.
@@ -98,7 +96,7 @@ Document these exact validation tiers in GL 1.5.0 release documentation:
 > **Better Steam and GOG coverage**
 >
 > - **Steam:** Now discovers games owned through Steam packages, imports owned software, videos, soundtracks, and expansions, and enriches acquisition dates from your Steam licenses page. You can also turn on optional **Steam Community** access in **Providers → Steam** to recover delisted Steam games that are no longer listed on the Steam Store.
-> - **GOG:** Now finds owned DLCs and unlisted games from your GOG account and links DLCs to their base games without creating duplicate bundle entries.
+> - **GOG:** Now finds owned DLCs and links them to their base games without creating duplicate bundle entries. GL also tracks owned IDs that are missing from the GOG catalog. These IDs remain separate from named holdings.
 >
 > **Optional permissions — no surprise prompts on update**
 >

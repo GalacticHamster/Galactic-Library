@@ -53,7 +53,7 @@ or require a decision in Advanced. See
 
 ## Optional provider access
 
-In **Providers**, choose the Audible marketplace you use. Grant site access to import from a supported international Audible marketplace, Libro.fm, StoryBundle, Neon Ichiban or Izneo. The browser asks for the selected site when you open its importer for the first time. You can revoke access afterward and keep browsing your saved items. Libro.fm also accepts its official library CSV through **Import Libro.fm CSV**, without website access.
+In **Providers**, choose the Audible marketplace you use. Select **Enable site access** to use the importer for an international Audible marketplace, Libro.fm, StoryBundle, Neon Ichiban or Izneo. The browser may remember a previous approval. **Open provider website** only opens the site. Select **Revoke site access** to turn off imports and keep browsing your saved items. Use **Enable site access** again to resume importing. Libro.fm also accepts its official library CSV through **Import Libro.fm CSV**, without website access.
 
 Steam can optionally use your Steam Community library to identify certain delisted games. GL checks that the Steam Store and Steam Community sessions belong to the same account before using Community evidence. Steam Store imports remain available without this grant.
 

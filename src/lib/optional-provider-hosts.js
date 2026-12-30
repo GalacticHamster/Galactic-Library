@@ -223,24 +223,29 @@ export async function requestOptionalHostPermission(targetId, browser = globalTh
 export async function revokeOptionalHostPermission(targetId, browser = globalThis.chrome, { targets = OPTIONAL_PROVIDER_TARGETS } = {}) {
   const target = getOptionalTarget(targetId, targets);
   if (!target) return { removed: false, target: null, reason: 'unknown-target' };
+  if (typeof browser?.permissions?.remove !== 'function') {
+    return { removed: false, unregistered: false, target, reason: 'permissions-api-unavailable' };
+  }
+  let removed;
+  try {
+    removed = Boolean(await browser.permissions.remove({ origins: [...target.origins] }));
+  } catch (error) {
+    return { removed: false, unregistered: false, target, reason: 'permission-remove-failed', error: String(error?.message ?? error) };
+  }
+  const effective = await hasOptionalHostPermission(targetId, browser, { targets });
+  if (effective.reason !== 'not-granted') {
+    return { removed: false, unregistered: false, target, reason: effective.granted ? 'access-still-granted' : effective.reason };
+  }
   let unregistered = false;
-  if (typeof browser?.scripting?.unregisterContentScripts === 'function') {
+  if (target.js.length && typeof browser?.scripting?.unregisterContentScripts === 'function') {
     try {
       await browser.scripting.unregisterContentScripts({ ids: [target.id] });
       unregistered = true;
     } catch {
-      // Script may already be absent; continue revoking the host permission.
+      // The worker may already have removed the registration.
     }
   }
-  if (typeof browser?.permissions?.remove !== 'function') {
-    return { removed: false, unregistered, target, reason: 'permissions-api-unavailable' };
-  }
-  try {
-    const removed = Boolean(await browser.permissions.remove({ origins: [...target.origins] }));
-    return { removed, unregistered, target, reason: removed ? null : 'permission-not-removed' };
-  } catch (error) {
-    return { removed: false, unregistered, target, reason: 'permission-remove-failed', error: String(error?.message ?? error) };
-  }
+  return { removed, unregistered, target, reason: removed ? null : 'permission-not-removed' };
 }
 
 export async function reconcileOptionalContentScripts(browser = globalThis.chrome, { targets = OPTIONAL_PROVIDER_TARGETS } = {}) {

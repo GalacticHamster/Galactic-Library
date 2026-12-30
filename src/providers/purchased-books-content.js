@@ -75,6 +75,6 @@
       delete status.dataset.busy;
     }
   }
-  GalacticFloatingPanel.attach(shadow, provider);
+  GalacticFloatingPanel.attach(shadow, provider, { optionalSiteAccess: true });
   document.documentElement.append(host);
 }());

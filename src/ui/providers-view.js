@@ -26,6 +26,40 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
    if(!outcome?.ok||!outcome.granted)throw Error(outcome?.error??`Could not enable the ${site.name} importer.`);
  }
  function button(label,run){const b=node('button',label);b.type='button';b.disabled=busy;b.addEventListener('click',()=>{if(!busy)run();});return b;}
+ const permissionRefresh=[];
+ const refreshPermissions=()=>{for(const refresh of permissionRefresh)void refresh();};
+ globalThis.chrome?.permissions?.onAdded?.addListener(refreshPermissions);
+ globalThis.chrome?.permissions?.onRemoved?.addListener(refreshPermissions);
+ function siteAccessControls(controls,site,selectedTarget,{enable='Enable site access',revoke='Revoke site access'}={}){
+   let sequence=0;
+   const statusText=node('span');
+   const grantButton=button(enable,async()=>{
+     const target=selectedTarget();if(!target)return;
+     try{await enableSite(site,target);status.textContent='Site access enabled. You can open the provider website to import.';}
+     catch(error){status.textContent=error.message;}
+     finally{void refresh();}
+   });
+   const revokeButton=button(revoke,async()=>{
+     const target=selectedTarget();if(!target)return;
+     const result=await revokeOptionalHostPermission(target.id,globalThis.chrome);
+     status.textContent=result.removed?'Site access revoked. Saved items remain in your library.'
+       :result.reason==='access-still-granted'?'The browser still grants access to this site. Review Site access in your browser extension settings.'
+       :result.reason==='permission-not-removed'?'Site access is already off.':'Could not verify that site access was revoked. Check your browser extension settings.';
+     void refresh();
+   });
+   async function refresh(){
+     const version=++sequence,target=selectedTarget();
+     const result=target&&await hasOptionalHostPermission(target.id,globalThis.chrome);
+     if(version!==sequence)return;
+     grantButton.hidden=!target||result.granted;
+     revokeButton.hidden=!result?.granted;
+     statusText.textContent=result?.granted?'Site access enabled.':target?'Site access off.':'';
+   }
+   grantButton.hidden=true;revokeButton.hidden=true;
+   controls.append(grantButton,revokeButton,statusText);
+   permissionRefresh.push(refresh);void refresh();
+   return refresh;
+ }
  function dialog(title){
    const root=node('dialog');root.className='account-dialog';const heading=node('h3',title);root.setAttribute('aria-label',title);root.append(heading);
    const feedback=node('p');feedback.setAttribute('role','status');
@@ -71,7 +105,8 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
    const unambiguous=site.accounts.length===1&&current.state.connected&&current.state.lastSync;
    d.root.insertBefore(node('p',`On ${site.name}, sign in to ${nickname(p)}. ${unambiguous?'The panel remembers this saved account; choose another nickname before updating a different store account.':'Check the account nickname on the Galactic Library panel and confirm the signed-in account.'} Then choose ${label}. Opening the site does not start an import.`),d.feedback);
    if(site.provider==='fandango-at-home'&&mode==='quick')d.root.insertBefore(node('p','Fandango Quick update uses Recently Purchased View All grids when available. Otherwise it checks the full library using the reported totals. Full rescan always checks the complete supported listing.'),d.feedback);
-   const open=button('Open '+site.name+' website',async()=>{try{const target=getOptionalTarget('gl-opt-'+site.provider);if(target)await enableSite(site,target);await openProvider(site.url);d.feedback.textContent='Provider page opened. Check the selected account and start the update there.';}catch(error){d.feedback.textContent=error.message;}});d.controls.append(open);d.root.showModal();
+   if(getOptionalTarget('gl-opt-'+site.provider))d.root.insertBefore(node('p','If the importer does not appear, use Enable site access on this provider card.'),d.feedback);
+   const open=button('Open '+site.name+' website',async()=>{try{await openProvider(site.url);d.feedback.textContent='Provider page opened. Check the selected account and start the update there.';}catch(error){d.feedback.textContent=error.message;}});d.controls.append(open);d.root.showModal();
  }
  function resetAccount(site,p){
    const d=dialog('Reset import history · '+nickname(p));
@@ -100,6 +135,7 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
  }
  function update(next){
    database=next;if(busy)return;
+   permissionRefresh.length=0;
    cards.replaceChildren(...providerAccounts(database).map(site=>{
      const card=companionCards.get(site.provider)??node('details');card.className='tool-card provider-card';card.dataset.provider=site.provider;card.open=openCards.has(site.provider)||card.open;
      const selected=site.accounts.find(p=>p.active),summary=card.querySelector(':scope > summary')??node('summary');summary.replaceChildren();const title=node('strong',site.name);title.className='provider-card-title';const logo=providerLogo(site.provider);if(logo)title.prepend(logo);summary.append(title,node('span',site.accounts.length?`${site.accounts.length} saved account${site.accounts.length===1?'':'s'} · ${countLabel(site.accounts.reduce((n,p)=>n+p.recordCount,0),'item')}`:'Not imported'));card.prepend(summary);
@@ -118,60 +154,20 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
        const label=node('label','Marketplace ');const select=node('select');select.setAttribute('aria-label','Audible marketplace');
        for(const market of AUDIBLE_MARKETPLACES){const opt=node('option',`${market.host.replace(/^www\./u,'')} (${market.code.toUpperCase()})`);opt.value=market.code;select.append(opt);}
        label.append(select);
-       const revoke=button('Revoke site access',async()=>{
-         const targetId=`gl-opt-audible-${select.value}`;
-         const res=await revokeOptionalHostPermission(targetId,globalThis.chrome);
-         revoke.hidden=true;
-         status.textContent=res.removed?'Removed optional site access for this Audible marketplace. Previously imported audiobooks remain in your library.':'Optional site access was already inactive.';
+       row.append(label);
+       const refresh=siteAccessControls(row,site,()=>getOptionalTarget('gl-opt-audible-'+select.value));
+       select.addEventListener('change',()=>{
+         const market=AUDIBLE_MARKETPLACES.find(m=>m.code===select.value);
+         link.href=market.origin+'/library/titles';
+         void refresh();
        });
-       revoke.hidden=true;
-       const refreshAudibleControls=async()=>{
-         const market=AUDIBLE_MARKETPLACES.find(m=>m.code===select.value)??AUDIBLE_MARKETPLACES[0];
-         link.href=`${market.origin}/library/titles`;
-         if(!market.optional){revoke.hidden=true;return;}
-         const perm=await hasOptionalHostPermission(`gl-opt-audible-${market.code}`,globalThis.chrome);
-         revoke.hidden=!perm.granted;
-       };
-       select.addEventListener('change',()=>{refreshAudibleControls().catch(()=>{});});
-       link.addEventListener('click',async event=>{
-         const market=AUDIBLE_MARKETPLACES.find(m=>m.code===select.value)??AUDIBLE_MARKETPLACES[0];
-         if(!market.optional)return;
-         event.preventDefault();
-         const targetId=`gl-opt-audible-${market.code}`;
-         const perm=await requestOptionalHostPermission(targetId,globalThis.chrome);
-         if(!perm.granted){status.textContent=`Site access for ${market.host} was not granted. Your saved library was not changed.`;return;}
-         try{await globalThis.chrome?.runtime?.sendMessage?.({type:'SYNC_OPTIONAL_PROVIDER_HOST',targetId,injectOpenTabs:true});}catch{}
-         revoke.hidden=false;
-         await openProvider(`${market.origin}/library/titles`);
-         status.textContent=`Enabled ${market.host} and opened your Audible library.`;
-       });
-       row.append(label,revoke);accountHost.append(row);
-       refreshAudibleControls().catch(()=>{});
+       accountHost.append(row);
      }
      if(site.provider==='steam'){
-       const communityTarget=getOptionalTarget('gl-opt-steam-community');
-       if(communityTarget){
-         accountHost.append(node('p','Optional: allow Steam Community access to recover delisted Steam games missing from Steam Store. Ordinary Steam imports work without it.'));
-         const communityRow=node('p');communityRow.className='actions';
-         const enableCommunity=button('Enable Steam Community fallback',async()=>{
-           const perm=await requestOptionalHostPermission(communityTarget.id,globalThis.chrome);
-           if(!perm.granted){status.textContent='Optional Steam Community access was not granted. Ordinary Steam imports continue to work without it.';return;}
-           enableCommunity.hidden=true;revokeCommunity.hidden=false;
-           status.textContent='Enabled optional Steam Community access. The next Steam Quick update or Full rescan will check for delisted games.';
-         });
-         const revokeCommunity=button('Revoke Steam Community access',async()=>{
-           const res=await revokeOptionalHostPermission(communityTarget.id,globalThis.chrome);
-           revokeCommunity.hidden=true;enableCommunity.hidden=false;
-           status.textContent=res.removed?'Removed optional Steam Community access. Previously imported Steam games remain in your library.':'Optional Steam Community access was already inactive.';
-         });
-         enableCommunity.hidden=false;revokeCommunity.hidden=true;
-         hasOptionalHostPermission(communityTarget.id,globalThis.chrome).then(perm=>{
-           enableCommunity.hidden=perm.granted;
-           revokeCommunity.hidden=!perm.granted;
-         }).catch(()=>{});
-         communityRow.append(enableCommunity,revokeCommunity);
-         accountHost.append(communityRow);
-       }
+       accountHost.append(node('p','Optional: allow Steam Community access to recover delisted Steam games missing from Steam Store. Ordinary Steam imports work without it.'));
+       const row=node('p');row.className='actions';
+       siteAccessControls(row,site,()=>getOptionalTarget('gl-opt-steam-community'),{enable:'Enable Steam Community fallback',revoke:'Revoke Steam Community access'});
+       accountHost.append(row);
      }
      const target=getOptionalTarget('gl-opt-'+site.provider);
      if(target){
@@ -190,23 +186,13 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
        });
          controls.append(csvButton,csvInput);
        }
-       const revoke=button('Revoke site access',async()=>{
-         const res=await revokeOptionalHostPermission(target.id,globalThis.chrome);
-         revoke.hidden=true;
-         status.textContent=res.removed?`Removed site access for ${site.name}. Previous imports remain in your library.`:`Site access for ${site.name} was already inactive.`;
-       });
-       revoke.hidden=true;
-       hasOptionalHostPermission(target.id,globalThis.chrome).then(perm=>{revoke.hidden=!perm.granted;}).catch(()=>{});
+       siteAccessControls(controls,site,()=>target);
        link.addEventListener('click',async event=>{
          event.preventDefault();
-         try{
-           await enableSite(site,target);
-           revoke.hidden=false;
-           await openProvider(site.url);
-           status.textContent=`Enabled site access for ${site.name} and opened its website.`;
-         }catch(error){status.textContent=error.message;}
+         try{await openProvider(site.url);}
+         catch(error){status.textContent=error.message;}
        });
-       controls.append(revoke);accountHost.append(controls);
+       accountHost.append(controls);
      }
      accountHost.append(link);
      if(companion)accountHost.append(node('p','When Humble Library or Fanatical Library is available, it handles its own store imports. Supported saved purchases share automatically with Galactic Library by default; the sharing setting above lets you turn this off. Otherwise use the Galactic Library importer on the website.'));
@@ -215,7 +201,10 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
      for(const p of site.accounts){
        const account=node('article');account.className='saved-account';account.dataset.account=p.profileId;
        account.append(node('h4',nickname(p)+(p.active?' · Selected for updates':'')),node('p',`${countLabel(p.recordCount,'imported item')} · Last updated: ${date(p.lastSuccessfulUpdate)}${site.provider==='manning'?'':' · Last full scan: '+date(p.lastCompleteScan)}`),node('p',health(p)));
-       if(site.provider!=='manning')account.append(node('p',p.baselineComplete?'Full import saved.':p.lastCompleteScan?'Earlier full import saved.':site.quickLabel?'Quick update will perform the initial full import.':'No completed import saved yet.'));
+       if(site.provider==='storybundle'&&p.completedPurchases!==undefined){
+         const saved=p.completedPurchases===null?'Saved purchase history is available.':`${countLabel(p.completedPurchases,'completed purchase')} saved.`;
+         account.append(node('p',`${saved} Quick update skips previously completed purchases and retries unfinished ones.`));
+       }else if(site.provider!=='manning')account.append(node('p',p.baselineComplete?'Full import saved.':p.lastCompleteScan?'Earlier full import saved.':site.quickLabel?'Quick update will perform the initial full import.':'No completed import saved yet.'));
        const controls=node('p');controls.className='actions';if(!p.active)controls.append(button('Select for updates',()=>selectAccount(site,p)));controls.append(button(p.nickname?'Rename account':'Name this account',()=>renameAccount(site,p)));account.append(controls);accountHost.append(account);
        const eligibility=updateEligibility(p,database.providerProfiles[p.profileId].state),updates=node('p');updates.className='actions';
        const quick=site.quickLabel?button(site.quickLabel,()=>updateAccount(site,p,'quick')):null,full=button(site.fullLabel,()=>updateAccount(site,p,'full'));

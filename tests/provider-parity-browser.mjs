@@ -1,10 +1,12 @@
 // Installed-extension UI parity check across all 15 providers (Chrome & Firefox).
 // Run: node tests/provider-parity-browser.mjs [--firefox]
+// Add --optional-access for the loopback permission lifecycle fixture on Windows.
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { access, mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep, dirname } from 'node:path';
+import { createServer } from 'node:http';
 import { setTimeout as pause } from 'node:timers/promises';
 import { chromePipe, freePort, firefoxMarionette } from './native-protocol.mjs';
 import { PROVIDERS } from '../src/lib/constants.js';
@@ -12,8 +14,49 @@ import { createRelease, runtimeZip } from '../scripts/release.mjs';
 
 const firefox = process.argv.includes('--firefox');
 const browserName = firefox ? 'Firefox' : 'Chrome';
+const accessTest = process.argv.includes('--optional-access');
 const release = await createRelease(undefined, undefined, firefox ? 'firefox' : 'chrome');
 const files = new Map(release.files);
+const panelStates = [];
+const providerSite = accessTest ? createServer((request, response) => {
+  if (request.url?.startsWith('/panel-state?')) {
+    panelStates.push(new URL(request.url, 'http://127.0.0.1').searchParams.get('state'));
+    response.writeHead(204).end();
+    return;
+  }
+  response.setHeader('Content-Type', 'text/html');
+  response.end(`<!doctype html><title>StoryBundle permission fixture</title>
+    <script>
+      let previous, firstPanel;
+      new MutationObserver(() => {
+        const panel = document.getElementById('galactic-library-storybundle-importer');
+        if (!panel) return;
+        const state = (firstPanel ??= panel) !== panel ? 'replaced'
+          : getComputedStyle(panel).display === 'none' ? 'hidden' : 'visible';
+        if (state !== previous) {
+          previous = state;
+          fetch('/panel-state?state=' + state);
+        }
+      }).observe(document.documentElement, { attributes:true, childList:true, subtree:true });
+    </script>`);
+}) : null;
+let origin;
+if (providerSite) {
+  await new Promise(done => providerSite.listen(0, '127.0.0.1', done));
+  origin = 'http://127.0.0.1:' + providerSite.address().port;
+  // Route only the staged StoryBundle integration to a local fixture.
+  for (const [name, bytes] of files) {
+    if (name !== 'manifest.json' && !name.endsWith('.js')) continue;
+    const source = bytes.toString();
+    if (!source.includes('https://storybundle.com')) continue;
+    const routed = source.replaceAll('https://storybundle.com/*', 'http://127.0.0.1/*')
+      .replaceAll('https://storybundle.com/users/*', 'http://127.0.0.1/users/*')
+      .replaceAll('https://storybundle.com', origin);
+    files.set(name, Buffer.from(name === 'src/lib/optional-provider-hosts.js'
+      ? routed.replace("return typeof pattern === 'string' &&", "return pattern === 'http://127.0.0.1/*' || typeof pattern === 'string' &&")
+      : routed));
+  }
+}
 
 const temporary = await mkdtemp(join(tmpdir(), 'gl-provider-parity-'));
 let child, driver, session, exited;
@@ -45,8 +88,8 @@ try {
     await writeFile(join(profile, 'user.js'), `user_pref("marionette.port",${port});\nuser_pref("extensions.update.enabled",false);\nuser_pref("toolkit.telemetry.enabled",false);\nuser_pref("network.captive-portal-service.enabled",false);\n`);
   }
   child = spawn(binary, firefox
-    ? ['--headless', '--no-remote', '--profile', profile, '--marionette', '--remote-allow-system-access', 'about:blank']
-    : ['--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--enable-unsafe-extension-debugging', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank'],
+    ? [...(accessTest ? [] : ['--headless']), '--no-remote', '--profile', profile, '--marionette', '--remote-allow-system-access', 'about:blank']
+    : [...(accessTest ? [] : ['--headless=new']), '--disable-gpu', '--no-first-run', '--no-default-browser-check', '--enable-unsafe-extension-debugging', '--remote-debugging-pipe', `--user-data-dir=${profile}`, 'about:blank'],
   { windowsHide: true, env: { ...process.env, ...(firefox ? { MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' } : {}) }, stdio: firefox ? ['ignore', 'pipe', 'pipe'] : ['ignore', 'pipe', 'pipe', 'pipe', 'pipe'] });
   exited = new Promise(done => child.once('exit', done));
   child.on('error', () => {});
@@ -159,7 +202,10 @@ try {
         mediaType: mediaByProvider[provider] ?? 'game',
         ownership: 'owned',
         metadata: provider === 'manning' ? { source: 'manning-dashboard', formats: ['epub'], detailUrl: 'https://www.manning.com/books/parity-manning-1' } : {}
-      }], { profileLabel: 'Parity', fullSyncAt: now });
+      }], provider === 'storybundle' ? {
+        profileLabel: 'Parity', quickSyncAt: now,
+        syncState: { acquisitionCheckedAt: now, completedPurchaseKeys: Array.from({length:31}, (_, index) => 'purchase-' + index + String.fromCharCode(0) + now) }
+      } : { profileLabel: 'Parity', fullSyncAt: now });
     }
     return PROVIDERS.length;
   `);
@@ -228,6 +274,7 @@ try {
         return cardImgs.length > 0 && cardImgs.every(img => img.complete && img.naturalWidth === 64 && img.naturalHeight === 64);
       }),
       humbleText: humbleCard?.textContent ?? '',
+      storyBundleText: cards.find(c => c.dataset.provider === 'storybundle')?.textContent ?? '',
       actionsByProvider
     };
   `, `Providers workspace did not render all ${providerCount} cards with 64x64 logos`);
@@ -245,10 +292,127 @@ try {
     assert.ok(!labels.includes('Quick update'), `${provider} single-action card should not show Quick update`);
   }
   checks.push(`Providers workspace renders all ${providerCount} cards with loaded 64x64 local logos, Quick update parity for Milestone B/C providers, and Humble paused-API companion guidance`);
+  assert.match(providersCheck.storyBundleText, /Last full scan: Not yet/);
+  assert.match(providersCheck.storyBundleText, /31 completed purchases saved.*Quick update skips previously completed purchases/i);
+  assert.doesNotMatch(providersCheck.storyBundleText, /initial full import/i);
+  checks.push('StoryBundle shows its 31 stored completion checkpoints without requiring a Full timestamp');
+
+  if (accessTest) {
+    const card = 'document.querySelector(\'.provider-card[data-provider="storybundle"]\')';
+    const controls = label => `[...${card}.querySelectorAll('button')].find(button => button.textContent === ${JSON.stringify(label)})`;
+    const visible = label => `return ${controls(label)}?.hidden === false;`;
+    const enabled = 'Enable site access', revoked = 'Revoke site access';
+    await evaluate(`${card}.open = true; return true;`);
+    await waitFor(visible(enabled), 'Initial Enable control missing');
+    const matcher = JSON.stringify({ origins: ['http://127.0.0.1/*'] });
+    const granted = () => evaluate(`return chrome.permissions.contains(${matcher});`);
+    assert.equal(await granted(), false);
+
+    await evaluate(`await chrome.tabs.create({ url: ${JSON.stringify(origin + '/users/42')}, active: false }); return true;`);
+    async function waitForPanel(state) {
+      for (let attempt = 0; attempt < 50 && panelStates.at(-1) !== state; attempt++) await pause(100);
+      assert.equal(panelStates.at(-1), state, 'Unexpected existing-tab panel state');
+    }
+    function answerChromePrompt(label) {
+      execFileSync('powershell.exe', ['-NoProfile', '-Command', `
+        Add-Type -AssemblyName UIAutomationClient
+        Add-Type -AssemblyName UIAutomationTypes
+        $ErrorActionPreference = 'Stop'
+        $type = [System.Windows.Automation.AutomationElement]
+        $process = [System.Windows.Automation.PropertyCondition]::new($type::ProcessIdProperty, ${child.pid})
+        $label = [System.Windows.Automation.PropertyCondition]::new($type::NameProperty, '${label}')
+        $enabled = [System.Windows.Automation.PropertyCondition]::new($type::IsEnabledProperty, $true)
+        $visible = [System.Windows.Automation.PropertyCondition]::new($type::IsOffscreenProperty, $false)
+        $condition = [System.Windows.Automation.AndCondition]::new($process, $label, $enabled, $visible)
+        $root = $type::RootElement
+        for ($attempt = 0; $attempt -lt 25; $attempt++) {
+          $button = $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+          if ($button) {
+            try {
+              $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+              exit 0
+            } catch [System.Management.Automation.MethodInvocationException] {
+              # The dialog can rebuild its accessibility tree while animating.
+            }
+          }
+          Start-Sleep -Milliseconds 100
+        }
+        throw 'Native permission prompt not found in disposable Chrome'
+      `], { windowsHide:true, timeout:15000 });
+    }
+    async function answerFirefoxPrompt(allow, remembered = false) {
+      await driver.send('Marionette:SetContext', {value:'chrome'});
+      try {
+        for (let attempt = 0; attempt < 40; attempt++) {
+          const result = await driver.send('WebDriver:ExecuteScript', {
+            script:`const prompt = document.getElementById('addon-webext-permissions-notification');
+              if (!prompt || prompt.hidden || !prompt.getBoundingClientRect().width) return false;
+              const button = arguments[0] ? prompt.button : prompt.secondaryButton;
+              if (!button) return false;
+              button.click();
+              return true;`,
+            args:[allow],
+            newSandbox:true
+          });
+          if (result.value ?? result) return;
+          await pause(100);
+        }
+        if (!remembered) throw Error('Native permission prompt not found in disposable Firefox');
+      } finally {
+        await driver.send('Marionette:SetContext', {value:'content'});
+      }
+    }
+    const answerPrompt = allow => firefox ? answerFirefoxPrompt(allow) : answerChromePrompt(allow ? 'Allow' : 'Deny');
+    const click = async label => {
+      if (!firefox) {
+        await driver.send('Page.bringToFront', {}, session);
+        const position = await evaluate(`
+          const button = ${controls(label)};
+          button.scrollIntoView({block:'center'});
+          const {x, y, width, height} = button.getBoundingClientRect();
+          const point = {x:x + width/2, y:y + height/2};
+          if (document.elementFromPoint(point.x, point.y) !== button) throw Error('The permission control is obscured.');
+          return point;`);
+        await driver.send('Input.dispatchMouseEvent', {type:'mousePressed', button:'left', clickCount:1, ...position}, session);
+        await driver.send('Input.dispatchMouseEvent', {type:'mouseReleased', button:'left', clickCount:1, ...position}, session);
+        return;
+      }
+      await evaluate('const tab = await chrome.tabs.getCurrent(); await chrome.tabs.update(tab.id, {active:true}); return true;');
+      const found = await driver.send('WebDriver:FindElement', { using:'xpath', value:`//details[@data-provider="storybundle"]//button[text()="${label}"]` });
+      const element = found.value ?? found;
+      await driver.send('WebDriver:ElementClick', { id:Object.values(element)[0] });
+    };
+    const deniedMessage = "return document.querySelector('#provider-accounts [role=status]').textContent.includes('was not granted');";
+    await click(enabled);
+    await answerPrompt(false);
+    await waitFor(deniedMessage, 'Native denial feedback missing');
+    assert.equal(await granted(), false);
+    await click(enabled);
+    await answerPrompt(true);
+    try { await waitFor(visible(revoked), 'Explicit Enable did not grant permission'); }
+    catch (error) { throw Error(await evaluate("return document.querySelector('#provider-accounts [role=status]').textContent;") || error.message); }
+    assert.equal(await granted(), true);
+    await waitForPanel('visible');
+
+    await click(revoked);
+    await waitFor(visible(enabled), 'Enable control did not return after revocation');
+    assert.equal(await granted(), false);
+    await waitFor("return (await chrome.scripting.getRegisteredContentScripts()).every(script => script.id !== 'gl-opt-storybundle');", 'Revoked script remains registered');
+    await waitForPanel('hidden');
+    await evaluate(`[...${card}.querySelectorAll('a')].find(link => link.textContent.includes('website')).click(); return true;`);
+    assert.equal(await granted(), false, 'Opening the provider requested access');
+    await click(enabled);
+    if (firefox && !await granted()) await answerFirefoxPrompt(true, true);
+    await waitFor(visible(revoked), 'Could not re-enable revoked access');
+    await waitForPanel('visible');
+    assert(!panelStates.includes('replaced'), 'The existing panel should be reused on regrant');
+    checks.push('StoryBundle native denial and grant, existing-tab injection, revocation, navigation without regrant and explicit re-enable');
+  }
 
   for (const check of checks) console.log(`PASS installed ${browserName} parity: ${check}`);
   console.log(`${checks.length} installed ${browserName} provider parity checks passed.`);
 } finally {
+  providerSite?.close();
   if (firefox && driver) try { await driver.send('Marionette:Quit', { flags: ['eForceQuit'] }); } catch {}
   child?.kill();
   driver?.close?.();

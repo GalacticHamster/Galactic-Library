@@ -57,7 +57,8 @@
         diagnostics: Boolean(timing),
         knownPackageIds: fullRescan ? null : state.syncState?.knownPackageIds ?? [],
         knownPackageAppIds: fullRescan ? null : state.syncState?.knownPackageAppIds ?? [],
-        knownCommunityCheckedAppIds: fullRescan ? null : state.syncState?.knownCommunityCheckedAppIds ?? [],
+        knownCommunityCheckedAppIds: state.syncState?.knownCommunityCheckedAppIds ?? [],
+        knownCommunityAuxiliary: state.syncState?.knownCommunityAuxiliary ?? [],
         includeLicenses: true,
         includeCommunityFallback: true
       });

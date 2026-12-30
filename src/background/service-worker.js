@@ -206,8 +206,17 @@ function registerReminderEvents() {
   if (chrome.notifications?.onClicked && !reminderClickRegistered) { chrome.notifications.onClicked.addListener(id => { if (id === 'galactic-library-reminder') chrome.runtime.openOptionsPage().catch(() => { }); }); reminderClickRegistered = true; }
 }
 registerReminderEvents();
-chrome.permissions?.onAdded?.addListener(() => { registerReminderEvents(); reconcileReminders(); reconcileOptionalHosts(); });
-chrome.permissions?.onRemoved?.addListener(() => { reconcileReminders(); reconcileOptionalHosts(); });
+function notifyOptionalAccessChange(change) {
+  if (!change?.origins?.length) return;
+  // Revocation can remove visibility of the tab URL. Panels recheck their own access.
+  Promise.resolve(chrome.tabs?.query?.({})).then(tabs => {
+    for (const tab of tabs ?? []) if (Number.isInteger(tab.id)) {
+      Promise.resolve(chrome.tabs.sendMessage(tab.id, { type: 'GL_PROVIDER_SITE_ACCESS_CHANGED' })).catch(() => {});
+    }
+  }).catch(() => {});
+}
+chrome.permissions?.onAdded?.addListener(change => { registerReminderEvents(); reconcileReminders(); reconcileOptionalHosts(); notifyOptionalAccessChange(change); });
+chrome.permissions?.onRemoved?.addListener(change => { reconcileReminders(); reconcileOptionalHosts(); notifyOptionalAccessChange(change); });
 chrome.storage.onChanged?.addListener((changes, area) => {
   if (area === 'local' && changes.galacticPurchaseSync) resumeRestoredPurchaseSync().catch(() => { });
   if (area === 'local' && Object.hasOwn(changes, 'galacticLibraryProviderDiagnostics')) notifyVideoDiagnostics();
@@ -496,6 +505,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       const perm = await hasOptionalHostPermission('gl-opt-steam-community', chrome);
       if (!perm.granted) return { ok: true, status: 'permission-not-granted', matched: [], auxiliary: [] };
       const result = await fetchSteamCommunityFallback({ expectedSteamId: request.expectedSteamId, appIds: request.appIds });
+      if (!(await hasOptionalHostPermission('gl-opt-steam-community', chrome)).granted) return { ok: true, status: 'permission-not-granted', matched: [], auxiliary: [] };
       return { ok: true, ...result };
     })()
       .then((result) => sendResponse(result))
@@ -714,7 +724,10 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           profiles: profiles.map(p => ({ profileId: p.profileId, nickname: p.nickname }))
         }); return;
       }
-      const pendingSteamIds = new Set(request.provider === 'steam' ? (state.syncState?.applications?.issues ?? []).map(issue => issue.appId) : []);
+      const steamApplications = request.provider === 'steam' ? state.syncState?.applications : null;
+      const pendingSteamIds = new Set((steamApplications?.issues ?? []).map(issue => issue.appId));
+      const communityCheckedIds = new Set(steamApplications?.communityCheckedAppIds ?? []);
+      const knownCommunityAuxiliary = (steamApplications?.issues ?? []).filter(issue => issue.kind === 'unsupported' && communityCheckedIds.has(issue.appId));
       const knownProviderItemIds = Object.values(database.providerItems)
         .filter((item) => item.provider === request.provider && item.profileId === activeId)
         .map((item) => item.providerItemId)
@@ -767,7 +780,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [], knownCommunityCheckedAppIds: state.syncState?.applications?.communityCheckedAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unlistedOwnedIds: state.syncState?.unlistedOwnedIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [], knownCommunityCheckedAppIds: [...communityCheckedIds], knownCommunityAuxiliary } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unlistedOwnedIds: state.syncState?.unlistedOwnedIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));

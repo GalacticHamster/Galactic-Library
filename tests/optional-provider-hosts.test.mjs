@@ -156,7 +156,7 @@ test('fetch-only optional target gl-opt-steam-community registers zero content s
 });
 
 test('an already-injected provider tab loses scan and commit authority after revocation', () => withWorker(async ({dispatch, memory}) => {
-  for (const [provider,url] of [['libro-fm','https://libro.fm/user/library'], ['audible','https://www.audible.fr/library/titles'], ['storybundle','https://storybundle.com/users/42'], ['neon-ichiban','https://neonichiban.com/mycollection']]) {
+  for (const [provider,url] of [['libro-fm','https://libro.fm/user/library'], ['audible','https://www.audible.fr/library/titles'], ['storybundle','https://storybundle.com/users/42'], ['neon-ichiban','https://neonichiban.com/mycollection'], ['izneo','https://www.izneo.com/fr/bibliotheque']]) {
     let granted = true;
     globalThis.chrome.permissions = { contains: async () => granted };
     const sender={id:chrome.runtime.id,url,tab:{id:52}};
@@ -168,7 +168,7 @@ test('an already-injected provider tab loses scan and commit authority after rev
     granted = false;
     for (const [type, fields] of [['CHECK_PROVIDER_SITE_ACCESS', {}],
       ['GET_PROVIDER_SYNC_STATE',{beginScan:true,mode:'full',confirmed:true,profileLabel:'Synthetic account'}],
-      ['COMMIT_PROVIDER_SCAN',{mode:'full',items:[{provider,providerItemId:provider==='neon-ichiban'?'11111111-aaaa-4444-9999-111111111111':'42',title:'Synthetic book',mediaType:'book',ownership:'owned',metadata:{storyBundleOrigins:[{title:'Synthetic bundle'}]}}],scanToken:start.scanToken}]]) {
+      ['COMMIT_PROVIDER_SCAN',{mode:'full',items:[{provider,providerItemId:provider==='neon-ichiban'?'11111111-aaaa-4444-9999-111111111111':'42',title:'Synthetic book',mediaType:'book',ownership:'owned',metadata:{source:provider==='izneo'?'izneo-library':undefined,storyBundleOrigins:[{title:'Synthetic bundle'}]}}],scanToken:start.scanToken}]]) {
       const denied = await call(type, fields);
       assert.equal(denied.ok,false);
       assert.match(denied.error,/Site access is disabled/);
@@ -278,6 +278,17 @@ test('revokeOptionalHostPermission unregisters script and removes host permissio
   assert.equal(result.unregistered, true);
   assert.equal(mock.scripts.has(fr.id), false);
   assert.equal((await hasOptionalHostPermission(fr.id, mock.browser)).granted, false);
+});
+
+test('revoke reports access still granted when the browser retains effective host access', async () => {
+  const fr = getOptionalTarget('gl-opt-audible-fr');
+  const mock = createMockBrowser({ grantedOrigins: [...fr.origins], registeredScripts: [contentScriptDefinition(fr)] });
+  mock.browser.permissions.remove = async () => true;
+
+  const result = await revokeOptionalHostPermission(fr.id, mock.browser);
+  assert.equal(result.removed, false);
+  assert.equal(result.reason, 'access-still-granted');
+  assert.equal(mock.scripts.has(fr.id), true);
 });
 
 test('injectIntoOpenTabs injects into active matching tabs, skips discarded tabs, and isolates per-tab errors', async () => {

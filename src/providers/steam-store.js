@@ -192,12 +192,12 @@
     }
   }
 
-  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false,knownPackageIds=null,knownPackageAppIds=null,includeLicenses=false,includeCommunityFallback=false,knownCommunityCheckedAppIds=null,storeSteamId=null}={}) {
+  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false,knownPackageIds=null,knownPackageAppIds=null,includeLicenses=false,includeCommunityFallback=false,knownCommunityCheckedAppIds=null,knownCommunityAuxiliary=null,storeSteamId=null}={}) {
     const generation=++sampleGeneration,sample=sampling?{groups:{}}:null;lastSample=null;
-    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,storeSteamId},sample);}
+    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,knownCommunityAuxiliary,storeSteamId},sample);}
     finally{if(sample&&sampling&&generation===sampleGeneration)lastSample={format:2,outcomeVersion:3,provider:'steam',sampleLimitPerOutcome:SAMPLE_LIMIT,notice:'These App IDs may reveal part of your Steam library. No titles, accounts or credentials are included.',groups:Object.fromEntries(OUTCOMES.filter(kind=>sample.groups[kind]?.length).map(kind=>[kind,sample.groups[kind]]))};}
   }
-  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,storeSteamId},sample){
+  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,knownCommunityAuxiliary,storeSteamId},sample){
     let account,ownedStatus;
     try{
       let ownedResponse;try{ownedResponse=await fetch('/dynamicstore/userdata/', { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw failure('network');}
@@ -438,8 +438,8 @@
     // and strict SteamID64 account continuity with the signed-in Store tab.
     // On unchanged Quick Updates, already-checked unresolved IDs are skipped
     // with zero Community requests.
-    const knownCommunityCheckedSet = new Set(incremental && Array.isArray(knownCommunityCheckedAppIds) ? knownCommunityCheckedAppIds.map(appId).filter(Boolean) : []);
-    const preservedCommunityChecked = incremental ? [...knownCommunityCheckedSet].filter(id => ownedAppSet.has(id)) : [];
+    const knownCommunityCheckedSet = new Set(Array.isArray(knownCommunityCheckedAppIds) ? knownCommunityCheckedAppIds.map(appId).filter(Boolean) : []);
+    const preservedCommunityChecked = [...knownCommunityCheckedSet];
     const unavailableIds = [...outcomes.entries()].filter(([, kind]) => kind === 'unavailable').map(([id]) => id);
     const newlyCheckedCommunityIds = [];
     let communityFallbackRequests = 0;
@@ -512,6 +512,16 @@
           }
         }
       }
+    }
+
+    // Missing or unreadable Store metadata cannot replace a verified auxiliary
+    // classification. Current typed Store metadata or a recovered title can.
+    for (const entry of Array.isArray(knownCommunityAuxiliary) ? knownCommunityAuxiliary : []) {
+      const id = appId(entry?.appId);
+      if (!id || !knownCommunityCheckedSet.has(id) || !unresolvedById.has(id)) continue;
+      unresolvedById.delete(id);
+      unsupportedIds.add(id);
+      outcome(id, 'unsupported', { name: entry.title }, false);
     }
 
     // Optional same-origin /account/licenses/ enrichment for unambiguous

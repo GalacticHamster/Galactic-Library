@@ -194,10 +194,23 @@
     panel.hidden=true;
     return {panel,body,actions,status};
   }
-  function attach(shadow,provider) {
+  function attach(shadow,provider,{optionalSiteAccess=false}={}) {
     const panel = shadow?.querySelector?.('.panel');
     if (!panel || shadow.querySelector('[data-galactic-floating-panel-control]')) return;
     if(provider&&panel.dataset.providerOverlay!==provider)throw Error('Use the shared provider overlay renderer before attaching account controls.');
+    if(optionalSiteAccess){
+      let revision=0;
+      const refresh=async()=>{
+        const expected=++revision;
+        const allowed=await checkSiteAccess(provider).then(()=>true,()=>false);
+        if(revision===expected)shadow.host.hidden=!allowed;
+      };
+      shadow.host.hidden=true;
+      chrome.runtime.onMessage?.addListener((message,sender)=>{
+        if(message?.type==='GL_PROVIDER_SITE_ACCESS_CHANGED'&&sender.id===chrome.runtime.id&&!sender.tab)void refresh();
+      });
+      void refresh();
+    }
     panel.dataset.providerDiagnostics='disabled';
     const diagnosticSections=[...panel.querySelectorAll('details')].filter(section=>/diagnostic/iu.test(section.querySelector('summary')?.textContent??''));
     const diagnosticControls=[...panel.querySelectorAll('[data-export-report], [data-export-scan], [data-export-evidence], [data-export-diagnostics], [data-export-timing], [data-export-sample]')];

@@ -48,6 +48,6 @@
     }
   }
 
-  globalThis.GalacticFloatingPanel?.attach(shadow, 'libro-fm');
+  globalThis.GalacticFloatingPanel?.attach(shadow, 'libro-fm', { optionalSiteAccess: true });
   document.documentElement.append(host);
 }());

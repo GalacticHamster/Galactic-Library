@@ -1,4 +1,5 @@
 import {PROVIDERS} from './constants.js';
+import {providerScanMode} from './provider-scan-mode.js';
 
 export function profileCounts(records){
   const counts={recordCount:records.length,itemCount:0,addOnCount:0,bookCount:0,audiobookCount:0,softwareCount:0,movieCount:0,tvCount:0};
@@ -17,6 +18,7 @@ export function enumerateProviderProfiles(database,provider=null){
       ...profileCounts(records),historicalCount:Object.values(database.providerHistory).filter(h=>h.item.profileId===p.profileId).length,
       lastSuccessfulUpdate:state.lastSync??state.quickSyncAt??state.fullSyncAt??null,
       lastCompleteScan:state.fullSyncAt??null,baselineComplete:Boolean(state.fullSyncAt&&state.snapshotValidation?.complete),
+      ...(p.provider==='storybundle'&&!providerScanMode(p.provider,state).forceFull?{completedPurchases:state.syncState?.completedPurchaseKeys?.length??null}:{}),
       snapshotValidation:state.snapshotValidation??null,syncHealth:state.syncHealth??null};
   }).sort((a,b)=>a.provider.localeCompare(b.provider)||a.nickname.localeCompare(b.nickname)||a.profileId.localeCompare(b.profileId));
 }
