@@ -1,6 +1,6 @@
 # Privacy Policy for Galactic Library
 
-Last updated: December 26, 2026
+Last updated: December 30, 2026
 
 Galactic Library (GL) is an unofficial personal library manager. It is not affiliated with the providers whose libraries it imports.
 
@@ -10,9 +10,14 @@ GL saves its library in the current browser profile, using private extension sto
 
 Provider imports run from supported signed-in pages after the user starts an import and confirms the relevant account where required:
 
-- **Steam, GOG, and Epic:** library item identifiers, titles, platforms, and supported DLC/add-on relationships; Steam also resolves owned App IDs through Steam's title service.
+- **Steam, GOG, and Epic:** library item identifiers, titles, platforms, and supported DLC/add-on relationships. Steam also resolves owned App IDs and owned packages (`rgOwnedPackages`) through Steam's title service, can optionally read same-origin `/account/licenses/` for acquisition dates/methods, and—only when the user grants optional Steam Community access—reads `steamcommunity.com/my/games/?tab=all` to recover delisted titles for the same signed-in account (verifying SteamID64 continuity in memory without storing it). GOG cross-checks `/user/data/games` and queries public, credential-free `api.gog.com` endpoints to recover owned DLCs and unlisted games.
+- **Libro.fm, StoryBundle, Neon Ichiban, and Izneo (optional site access):**
+  - **Libro.fm:** reads the signed-in library page when optional site access is granted, or imports an official `export.csv` file locally without any website permission.
+  - **StoryBundle:** reads the signed-in purchase index and individual purchase pages (plus public same-origin `/books/{id}` metadata pages when needed) without downloading book files or storing private capability URLs.
+  - **Neon Ichiban:** reads owned items from the signed-in My Collection API.
+  - **Izneo:** reads the signed-in library and per-album ownership status, verifying account continuity in memory without storing account IDs.
 - **Amazon Games:** rendered delivered claim cards for the Amazon Games library, not rotating subscription access or claims delivered to another store.
-- **Kindle/Comixology and Audible:** book/audiobook identifiers, titles and available creators, series, acquisition/access metadata and library collections. Access is classified from available evidence and explicit preferences/corrections; library books count as Owned unless Amazon shows other access, such as a subscription, loan, rental, sample, refund or expiry. Personal documents may remain unknown.
+- **Kindle/Comixology and Audible (US and optional international marketplaces):** book/audiobook identifiers, titles and available creators, series, acquisition/access metadata, marketplace scope and library collections. Access is classified from available evidence and explicit preferences/corrections; library books count as Owned unless Amazon shows other access, such as a subscription, loan, rental, sample, refund or expiry. Personal documents may remain unknown.
 - **Audible acquisition history:** Full rescan reads all offered purchase, refund and received-gift history years and pages; Quick update reads only current and previous calendar years. Both read history using a temporary same-site background page and the existing browser session. GL retains matched acquisition calendar dates (including gift redemption dates), acquisition methods and supported refund dates for existing audiobook identifiers. It does not retain payment amounts, raw order identifiers, gift-sender details or gift codes from this traversal. Missing history is not proof of ownership or loss of access; unresolved refund conflicts do not automatically override stronger saved evidence. User corrections remain separate. Provider history requests still go to Audible; they are not sent to a Galactic Hamster server.
 - **Amazon Video and Fandango at Home:** purchased/rented library cards, titles, identifiers, available artwork and access labels. GL paginates or traverses the supported library views rather than treating general browsing results as purchases.
 - **Kobo:** rendered library cards and pagination, titles, authors, source genres, available series, product identifiers and access evidence. Library books count as Owned unless Kobo shows contradictory access evidence, such as a subscription or loan.

@@ -52,9 +52,9 @@ To import purchased and redeemed Manning ebooks, open the signed-in Manning dash
 
 Online subscription catalog access falls outside the intended ownership criteria. Dashboard behavior for active subscription accounts still needs independent verification. The import criteria may change if temporary-access records are found to meet the current criteria.
 
-Supported providers are Steam, GOG, Epic Games, Amazon Games, Audible, Kindle,
-Amazon Video, Fandango at Home, Kobo, Manning, Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
-Switch Virtual Game Cards. Nintendo uses **Import Nintendo cards** on its signed-in
+Supported providers are Steam (with optional Steam Community access for delisted titles), GOG, Epic Games, Amazon Games, Audible (US plus optional international marketplaces), Libro.fm (optional site access or local CSV export), Kindle,
+Amazon Video, Fandango at Home, Kobo, Manning, StoryBundle (optional site access), Neon Ichiban (optional site access), Izneo (optional site access), Humble Bundle, Fanatical, Xbox Web Library, PlayStation and Nintendo
+Switch Virtual Game Cards. Optional site access is requested only when you choose to enable a new provider or international marketplace and can be revoked at any time from **Providers**. Nintendo uses **Import Nintendo cards** on its signed-in
 portal and keeps earlier cards absent from the current non-hidden view. It does
 not request or store Nintendo credentials. PlayStation supports the active PS4/PS5
 Purchased web library using the existing signed-in session. Its full and quick

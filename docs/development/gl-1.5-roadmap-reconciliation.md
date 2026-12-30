@@ -47,9 +47,23 @@ Five Duet research packages were inventoried and reconciled against the current 
 4. **Market Opportunity, Product Strategy & Monetization Research** (`market-opportunity-research.zip`, `00-executive-decision-brief.md`, `galactic-hamster-economic-model.xlsx`)
 5. **Automated Game Key Exchange & Local Surplus Discovery Research** (`key-exchange-research.zip`, `00-executive-decision-brief.md`)
 
-**Unavailable / unreviewed earlier research packages (explicitly reported):**
-- The Market Opportunity and Key Exchange briefs reference earlier research packages **#3, #4, #11, #14, #24 (infrastructure cost), #25, #26, #27 (cloud sync), #29, #30, and #34** that were not present in the local research archive and could not be independently reviewed.
-- Live Reddit threads, Humble's terms/help centre, GOG's user agreement, and Chrome Web Store review text were blocked in the original research environments and remain unverified in those packages.
+**Unavailable / unreviewed earlier research packages (explicitly audited from cross-references):**
+
+| Package # | Known Title (from Research Assignments) | Project Scope | Relevance to GL & Recovery Recommendation |
+|---|---|---|---|
+| **#3** | Universal digital library competitive and open-source landscape | Ecosystem / GL | **GL-relevant (strategic/competitive).** Largely superseded by `market-opportunity-research`; optional to recover only if historical competitor detail is needed. |
+| **#4** | Humble/Fanatical archival ecosystem | HB / FAN archival companion | **Indirect GL relevance.** Relevant only if validating a future separate DRM-free archival companion. |
+| **#11** | Crypto Canon incentive mechanisms and adversarial simulations | Other project / general mechanism design | **Not GL-specific.** Referenced only for hypothetical key-barter network Sybil/incentive analysis (rejected/deferred). No recovery needed for GL. |
+| **#14** | Privacy-preserving proof of personhood | Other project / general identity | **Not GL-specific.** Referenced only for hypothetical key-barter network Sybil resistance. No recovery needed for GL. |
+| **#24** | Galactic Hamster low-cost software distribution infrastructure | Company-wide infrastructure | **Moderate GL relevance (operational).** Relevant when hosting a public privacy-policy/support website or optional future GL catalog packs. Worth recovering before web-hosting or S11 pack work. |
+| **#25** | Indie developer marketing | General company marketing | **Not GL-technical.** No recovery needed for engineering roadmap. |
+| **#26** | Privacy-first monetization | General company strategy | **Not GL-technical.** Core conclusions superseded by `market-opportunity-research` (free + voluntary donations). |
+| **#27** | Cross-platform local data portability | **GL-specific / cross-platform storage** | **High future GL relevance.** Explicitly cited in `storage-architecture-research` report 31 on backup/export/portability. **Recommend recovering before designing Streaming Backup v2 or cross-device local portability.** |
+| **#29** | Software supply-chain security | General engineering / release security | **Moderate GL relevance (release hygiene).** Useful to recover if available before introducing signed data packs (S11) or automated release tooling. |
+| **#30** | Adjacent product opportunity discovery | General company strategy | **Not GL-technical.** No recovery needed for GL engineering. |
+| **#34** | Minimal-infrastructure peer-to-peer messaging | Other project / P2P messaging | **Not GL-specific.** Referenced only for hypothetical key-barter network messaging. No recovery needed for GL. |
+
+Live Reddit threads, Humble's terms/help centre, GOG's user agreement, and Chrome Web Store review text were blocked in the original research environments and remain unverified in those packages. None of the unavailable packages is treated as reviewed.
 
 ### Research Traceability Matrix
 
@@ -183,13 +197,21 @@ Because Milestones A–E already deliver a cohesive, thoroughly tested provider-
 
 ---
 
-## 7. Decisions Requiring Maintainer Approval
+## 7. Approved Maintainer Decisions (Recorded for GL 1.5 and Beyond)
 
-1. **GL 1.5.0 Release Boundary:** Confirm whether to **ship GL 1.5.0 now** with accepted provider expansion Milestones A–E (after completing Phase 0 manual acceptance and store-listing compliance) and assign **S7 + S8 to GL 1.6.0**, OR hold GL 1.5.0 to include **Phase 1 (S7)** first.
-2. **S7 / S8 Sequencing:** Confirm sequential **S7 → S8** execution with additive `userData` + `LOOKUP_KEYS_VERSION = 2` storage evolution (and benchmarking before considering any new derived `units` store).
-3. **Store Compliance & Governance Housekeeping (Owner-Only):**
-   - Publish a privacy-policy URL ahead of Chrome Web Store's January 2027 requirement.
-   - Align AMO license metadata (`GPL-3.0-or-later`), configure AMO contributions / GL support URL, and add store links to GitHub READMEs.
-   - Decide whether to add a contributor sign-off / DCO before accepting additional external PRs.
-4. **Companion Maintenance & Local Surplus Discovery:** Confirm keeping `PS-1`/`PS-2`/`PS-3` on a separate coordinated GL/HB/FAN maintenance release, and whether **Stage 1 local surplus key discovery** (no network/server, no key-string storage) should be queued behind S8.
-5. **Deferred Provider Priorities (GL 1.6+):** Confirm relative ordering among **itch.io (OAuth PKCE)**, **Google Play Books (OAuth vs. Takeout)**, **Kindle International**, and **Milestone F (Xbox Microsoft Order History depth probe)**.
+1. **GL 1.5.0 Release Boundary (Approved):** GL 1.5.0 is the provider expansion release covering Milestones A–E, the completed consolidation work, and Phase 0 release-readiness corrections. **S7 and S8 are assigned to GL 1.6.0** as coordinated sequential implementation phases. Milestone F (Xbox consumer feasibility) remains deferred and non-blocking. Lack of access to authenticated Audible International or Libro.fm accounts will not indefinitely block GL 1.5.0 provided evidence tiers are documented accurately.
+2. **S7 / S8 Architectural Decisions (Approved for GL 1.6.0):**
+   - Sequential **S7 → S8** execution using the additive storage architecture: preserve existing stable record identities, extend `userData`, bump `LOOKUP_KEYS_VERSION` for non-destructive rebuilds, compute automatic typed relations on demand, persist manual decisions and reviewed contents, preserve backup/restore/upgrade/downgrade safety, and run 50k–100k Chrome/Firefox benchmarks before introducing any dedicated derived `units` store.
+   - Include remaining S3 platform identifiers in S7 with strict namespacing and semantic separation: a shared `steamPackageId` must **never** automatically equate two different constituent games as the same product; distinguish product identity from package membership, redemption relationships, and component relationships.
+   - Include BD/manga normalization, variant/remarque handling, cross-format (`book`↔`audiobook`) candidate generation, cross-language work linking, and actionable explanations for `Possible` matches in S7.
+   - Preserve practical ownership policy (missing metadata is neutral; do not systematically downgrade reasonable existing `Owned` matches or introduce unnecessary `Possible` fatigue). Retain G4 and G5 gates, expand realistic held-out fixtures, and separately measure false-negative and unnecessary-downgrade regressions.
+3. **Store Compliance & Governance (Approved):** Audit and prepare GL repository/policy corrections and exact HB/FAN action lists without modifying HB/FAN or live store consoles. Defer contributor DCO/governance and voluntary user surveys until there is a concrete need.
+4. **Companion Maintenance & Surplus Discovery (Approved):**
+   - Track `PS-1`, `PS-2`, `PS-3` plus an optional accessible/colour-blind badge palette (preserving meaningful text/non-colour distinctions) as a separate coordinated GL/HB/FAN maintenance workstream.
+   - Approve **Stage 1 local surplus key discovery** as a planned feature following S8 (100% local, zero centralized service/network/key custody/key-string storage; clearly distinguish potential surplus from verified safe-to-give-away or transferable keys). Design S8's typed companion coverage response to support Stage 1 without later protocol churn.
+5. **Deferred Provider Investigation Order (Approved — Provisional):**
+   1. Xbox Microsoft Order History depth, stable identity, and purchase evidence feasibility (independently schedulable and non-blocking; not gated on S7/S8; retain unverified consumer Collections v7 authorization question separately).
+   2. Kindle International.
+   3. Google Play Books (OAuth or Takeout acquisition).
+   4. itch.io (OAuth PKCE).
+   5. Remaining deferred providers.
