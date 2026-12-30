@@ -164,6 +164,16 @@ try{
   if(process.argv.includes('--legacy-mapped'))for(const key of companions){
    const p=provider(key),r=await onOptions('GL','const c=await chrome.runtime.sendMessage({type:"GH_PURCHASE_ACTION",action:"syncChoices",provider:'+JSON.stringify(p)+'});if(!c.ok)throw Error(c.error);return await chrome.runtime.sendMessage({type:"GH_PURCHASE_ACTION",action:"syncConnect",provider:'+JSON.stringify(p)+',peerId:c.peerId,localId:c.accounts[0].stableId,remoteId:c.remoteAccounts[0].stableId,confirmed:true,sameAccount:true});');assert(r.ok,r.error);await received(key,2);
   }
+  const existingConnections=new Map();
+  const currentConnection=key=>onOptions('GL',`const {state}=await chrome.runtime.sendMessage({
+    type:'GH_PURCHASE_ACTION',action:'syncState',provider:${JSON.stringify(provider(key))}
+  });return {id:state.id, localId:state.localId, remoteId:state.remoteId};`);
+  if(process.argv.includes('--existing-connection'))for(const key of companions){
+    await received(key,2);
+    const saved=await currentConnection(key);
+    assert(saved.id&&saved.localId&&saved.remoteId,'Baseline did not establish a purchase-sync relationship');
+    existingConnections.set(key,saved);
+  }
   for(const key of ['GL',...companions])await onOptions(key,'await chrome.storage.local.set({syncEnabled:false});return true;');
   const roles=upgrade==='all'?['GL',...companions]:upgrade==='gl'?['GL']:companions;
   const savedPurchases=new Map();
@@ -182,6 +192,11 @@ try{
    }catch(error){await navigate('chrome://extensions/');await wait('return !!chrome.developerPrivate;','No developer diagnostics');console.log('UPGRADE DIAGNOSTICS '+JSON.stringify(await evaluate('return new Promise(resolve=>chrome.developerPrivate.getExtensionsInfo({includeDisabled:true,includeTerminated:true},rows=>resolve(rows.map(({id,name,state,disableReasons,manifestErrors})=>({id,name,state,disableReasons,manifestErrors})))));')));console.log('STAGED NEW MODEL '+(await readFile(join(archives.get(key).stage,key==="GL"?"shared/purchase-sync.js":key==="HB"?"purchase-sync.js":"src/purchase-sync.js"),'utf8')).includes('galacticPurchaseSharing'));throw error;}
   }
   for(const key of companions){const after=await onOptions(key,identityView(key)),before=savedPurchases.get(key);assert.equal(after.account,before.account);if(populated){for(const original of before.items)assert(after.items.some(i=>JSON.stringify(i)===JSON.stringify(original)),'Upgrade lost a saved purchase');}else assert.deepEqual(after,before,'Upgrade changed saved purchase/account identities');}
+  for(const [key,saved] of existingConnections){
+    await received(key,2);
+    assert.deepEqual(await currentConnection(key),saved);
+    console.log('PASS '+target+' '+key+' existing purchase-sync relationship survives GL upgrade');
+  }
   console.log('UPGRADED '+roles.join('+')+'; legacy preference false retained only as migration input');
  }
  if(populated&&companions.includes('HB')){

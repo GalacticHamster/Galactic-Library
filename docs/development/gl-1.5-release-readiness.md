@@ -2,7 +2,7 @@
 
 **Branch & baseline:** `feat/gl15-provider-expansion-foundations` (built on finalized GL 1.4.0 `v1.4.0`).  
 **Companion baselines (unchanged):** Humble Library 1.3.0 (`v1.3.0`), Fanatical Library 1.2.1 (`v1.2.1`).  
-**Status:** Release-readiness preparation complete (no version bump, release archive, tag, push, or store submission performed).
+**Status:** Versioned 1.5.0 release candidate. Implementation and maintainer manual acceptance are complete at the validation levels below.
 
 ---
 
@@ -22,24 +22,20 @@ GL 1.5.0 is the **provider expansion and acquisition coverage release**, incorpo
 
 ---
 
-## 2. Outstanding Manual Acceptance Checklist
+## 2. Completed Manual Acceptance
 
-Run these remaining interactive checks before authorizing the GL 1.5.0 version bump and release packaging:
+- **Steam:** The maintainer accepted Full Rescan and unchanged Quick Update in the permanent unpacked Chrome extension. Both showed 634 games, 372 add-ons, three software titles, one video and 1,010 holdings, with 135 unidentified applications, four separately classified applications and one add-on without a saved parent. Both reported zero new or updated catalog records. Full Rescan recovered the eight delisted games through Steam Community, and Quick Update retained the recovered holdings and auxiliary classifications.
+- **Optional site access:** Installed Chrome and Firefox passed native grant and denial, revocation, existing-tab hiding and re-enable. Opening the provider website while access was off left it off. Worker checks also reject submissions from a previously injected importer once access is revoked.
+- **StoryBundle:** The Providers card reflects the actual saved checkpoint even when a Full Rescan date is unavailable. The live read-only replay using the maintainer's checkpoint skipped 31 completed purchases and performed one final stability request, with zero purchase or book-detail requests.
 
-1. **Native browser permission prompts (Chrome & Firefox, disposable profiles):** Follow [provider-expansion-investigation-guide.md §3](provider-expansion-investigation-guide.md#3-manual-checklist-for-native-permission-prompts-chrome--firefox):
-   - Upgrade from archived 1.4.0 build and confirm zero new mandatory permission warnings and intact saved data.
-   - Deny optional site access on `audible.fr` (and/or Steam Community) and verify clear non-destructive feedback.
-   - Grant optional site access with an already-open provider tab and verify panel injection and persistence across browser restart.
-   - Revoke optional site access and verify future scans stop while saved records remain intact.
-   - Import a Libro.fm `export.csv` without granting any website permission.
-2. **Steam classification follow-up:** The maintainer accepted Steam and GOG Full and Quick workflows. Recover previously overwritten auxiliary evidence by running one Steam Full rescan with Steam Community enabled, then verify that an unchanged Quick Update preserves the recovered classifications.
+All three manual-acceptance defects were corrected in `47542d3`. The [provider acceptance record](gl-1.5-provider-acceptance.md) describes the evidence.
 
 ---
 
 ## 3. Store Compliance Findings & Required Actions
 
 ### Verified Chrome Web Store Policy Requirement
-- Official Chrome Web Store program policies ([Privacy Policies](https://developer.chrome.com/docs/webstore/program-policies/privacy-policies), [Fill out the privacy fields](https://developer.chrome.com/docs/webstore/fill-out-privacy-fields/), [User Data FAQ](https://developer.chrome.com/docs/webstore/user-data-faq/)) and the December 2026 CWS rollout enforce a **mandatory, publicly accessible HTTPS privacy-policy URL for every extension submission and update starting January 2027**, even when declaring *"I do not collect any user data"*. Broken links, login walls, or mismatches between manifest permissions, dashboard declarations, and hosted policy text cause automatic review rejection.
+- Chrome has announced a four-week transition after the January 2027 dashboard rollout. After that period, a valid privacy policy URL and completed data disclosure are mandatory for submissions and updates, including extensions whose developers report no collection. Prepare the public HTTPS policy and disclosures before submission. See the [rollout announcement](https://developer.chrome.com/blog/cws-updates-dec-2026) and [privacy dashboard guidance](https://developer.chrome.com/docs/webstore/cws-dashboard-privacy).
 
 ### Audit Across GL, HB, and FAN
 
@@ -50,18 +46,18 @@ Run these remaining interactive checks before authorizing the GL 1.5.0 version b
 | **`PRIVACY.md` accuracy** | Updated in this branch (`PRIVACY.md`) to cover Steam packages/licenses/Community fallback, GOG public catalog lookup, Audible International, Libro.fm, StoryBundle, Neon Ichiban, and Izneo. | Accurate for HB 1.3.0 (updated Dec 22, 2026). | Accurate for FAN 1.2.1 (dated Dec 13, 2026; practices unchanged). |
 | **`README.md` store links** | Missing CWS & AMO links (providers list updated in this branch). | Missing CWS & AMO links. | Missing CWS & AMO links. |
 | **AMO support URL** | Missing on AMO (`homepage` set, `support URL` blank). | Set on AMO. | Set on AMO. |
-| **CWS privacy-policy URL** | Must be populated before any Jan 2027+ submission. | Must be populated before any Jan 2027+ submission. | Must be populated before any Jan 2027+ submission. |
+| **CWS privacy-policy URL** | [Public policy](https://github.com/GalacticHamster/Galactic-Library/blob/master/PRIVACY.md) | [Public policy](https://github.com/GalacticHamster/Humble-Comic-Library/blob/master/PRIVACY.md) | [Public policy](https://github.com/GalacticHamster/Fanatical-Comic-Library/blob/master/PRIVACY.md) |
 
 ### Exact Maintainer Actions (Store Consoles & Companion Repos)
 
 *No live store listings, external policy hosts, or HB/FAN files were modified during this audit.*
 
 1. **Public HTTPS privacy-policy URL (CWS Developer Dashboard — GL, HB, FAN):**
-   - Ensure each extension's public `PRIVACY.md` (or a dedicated public HTTPS page on the project website) is reachable without login and returns HTTP 200 HTML.
-   - In **Chrome Web Store Developer Dashboard → Package → Privacy practices**, enter that HTTPS URL for **GL**, **HB**, and **FAN**, and confirm the permission justifications cover GL's 15 `optional_host_permissions` origins (explicitly noting user-initiated opt-in and local-only storage).
+   - The three linked GitHub policies are public. Make the updated GL 1.5.0 policy available at the GL URL before submission. Verify that the page displays the updated text when signed out.
+   - In **Chrome Web Store Developer Dashboard → Privacy practices**, verify each policy URL and its corresponding data disclosure. For GL, explain that the ten additional Audible marketplaces and four book/comic sites read the selected authenticated library when the user enables that site. Steam Community is a separate fetch-only permission for identifying certain delisted games on the same signed-in Steam account. The imported data stays in the browser, subject to the exports and user-initiated requests described in the policy. Libro.fm CSV import requires no site permission.
 2. **Firefox Add-ons (AMO Developer Hub — GL, HB, FAN):**
    - Under **Manage Status & Versions / Edit Product Page**, change the license from `GNU General Public License v3.0 only` to **`GNU General Public License v3.0 or later`** (`GPL-3.0-or-later`) for all three extensions.
-   - For **Galactic Library**, set the **Support URL** (e.g., to the public GitHub issues/support page) to match HB and FAN.
+   - For **Galactic Library**, set the **Support URL** to the [public issue tracker](https://github.com/GalacticHamster/Galactic-Library/issues). The existing HB and FAN support URLs already point to their public repositories.
    - Leave AMO contributions unconfigured until separately approved.
 3. **HB & FAN repository follow-ups (for their next authorized commits):**
    - Add official Chrome Web Store and Firefox Add-ons listing links to `HB/README.md` and `Fanatical/README.md` (and `GL/README.md` once authorized).
@@ -82,14 +78,14 @@ Document these exact validation tiers in GL 1.5.0 release documentation:
 
 ---
 
-## 5. Proposed User-Facing Release Notes (GL 1.5.0)
+## 5. Store Release Notes
 
 > **Galactic Library 1.5.0**
 >
 > **New providers and international Audible support**
 >
 > - **Audible International:** Choose your marketplace and keep its imports separate from your Audible US library. Audible US was tested with a live account, Audible France with simulated library data, and the other international marketplaces with locale and site-access checks. Live international imports remain unverified.
-> - **Libro.fm:** Import your DRM-free audiobooks directly from your signed-in Libro.fm library, or import an official Libro.fm `export.csv` file locally without granting any website access.
+> - **Libro.fm:** Import audiobooks from your signed-in Libro.fm library or from an official `export.csv` file. CSV import works offline. The website importer was tested with synthetic data.
 > - **StoryBundle:** Import your purchased ebook bundles and Newsletter Bonus books, with Quick Update automatically skipping purchases you have already imported.
 > - **Neon Ichiban & Izneo:** Import your digital comics, manga, and European *bandes dessinées* libraries with Quick Update support and clear separation of purchased titles from subscription access.
 >
@@ -98,9 +94,9 @@ Document these exact validation tiers in GL 1.5.0 release documentation:
 > - **Steam:** Now discovers games owned through Steam packages, imports owned software, videos, soundtracks, and expansions, and enriches acquisition dates from your Steam licenses page. You can also turn on optional **Steam Community** access in **Providers → Steam** to recover delisted Steam games that are no longer listed on the Steam Store.
 > - **GOG:** Now finds owned DLCs and links them to their base games without creating duplicate bundle entries. GL also tracks owned IDs that are missing from the GOG catalog. These IDs remain separate from named holdings.
 >
-> **Optional permissions — no surprise prompts on update**
+> **Optional site access**
 >
-> - Galactic Library 1.5.0 requires **no new permissions** when you update. Access to new providers, international Audible marketplaces, and Steam Community is strictly optional: you are only asked when you choose to enable a site, and you can revoke access anytime from **Providers** without losing saved items.
+> - Galactic Library 1.5.0 adds **no mandatory permissions**. Enable or revoke optional site access from **Providers**. Revoking access keeps your saved items. Imports reflect the libraries exposed by each provider and can omit older, delisted or otherwise unavailable purchases.
 >
 > **Reliability improvements**
 >
@@ -111,14 +107,47 @@ Document these exact validation tiers in GL 1.5.0 release documentation:
 
 ---
 
-## 6. Versioning & Release Packaging Plan (Pending Authorization)
+## 6. Versioning and Packaging
 
-When manual acceptance is complete and release packaging is separately authorized:
+The candidate is version 1.5.0. The repository has no npm lockfile. The versioned Chrome and Firefox ZIPs and their checksums live in `dist/` alongside the earlier archives. Store promotion follows separate maintainer approval.
 
-1. Bump `version` from `1.4.0` to `1.5.0` in `manifest.json`, `package.json`, and any version-specific tests/docs.
-2. Run the full verification battery (`npm test`, module/Contents suites, Chrome & Firefox installed browser checks, `npm run check:repository`, and 1.4.0 → 1.5.0 upgrade checks).
-3. Generate reproducible Chrome and Firefox release candidates (`node scripts/package-release.mjs` and `--firefox`), verify byte-reproducibility and SHA-256 checksums, and preserve all archived 1.4.0 and earlier packages.
-4. Fast-forward `master`, create annotated tag `v1.5.0`, and promote accepted archives to `dist/` only after final sign-off.
+| Store | Exact upload file | Bytes | SHA-256 |
+|---|---|---:|---|
+| Chrome Web Store | `dist/GalacticLibrary-1.5.0.zip` | 3,567,120 | `2f532fd8c347892a1c4cee35866f25cccb6f2016fd793a44b85a0022d3781c7b` |
+| Firefox Add-ons | `dist/GalacticLibrary-1.5.0-firefox.zip` | 3,567,778 | `8497d88e627d464983be4b09b3b1b2ff661deaa8403c4a7a3a5851a8c2319722` |
+
+Both archives contain 285 runtime files. Two independent builds per browser matched the saved ZIP byte for byte. All files other than the browser-specific manifest match across Chrome and Firefox. Compared with the archived 1.4.0 manifests, mandatory permissions, host permissions, static content-script matches, identities and Firefox data disclosures are unchanged. The candidate adds 15 explicitly listed optional host origins.
+
+The same-identity upgrade from the archived 1.4.0 packages passed seven checks in each browser against the exact 1.5.0 candidates. It preserved saved accounts, purchase evidence, media and ownership corrections, reminder reviews, and the companion relationship. Restart and restores from both versions passed. Chrome also restored the same backup into a separate unpacked installation identity.
+
+Companion tests used the published HB 1.3.0 and FAN 1.2.1 release archives. In Chrome and Firefox both companions sent negotiated `MATCH_ITEMS` v2 and sent v1 when the fixture advertised a v1-only receiver. The installed GL worker matched [Steam AppID 620 (Portal 2)](https://store.steampowered.com/app/620/Portal_2/) using structured identity evidence. The conflicting-ID and title-only controls did not carry that evidence.
+
+Automatic purchase sharing preserved both established companion relationship IDs and account IDs across the GL upgrade. New purchases, opt-out, restart and re-enable passed with the installed companions. The six purchase-handoff modules in the published archives agree with the candidate in both browsers after line-ending normalization. The simultaneous manual and automatic setup control reproduced the known PS-1 setup-attention error against 1.4.0 before upgrade. The PS-1 and PS-3 module controls remain marked TODO for the separate coordinated companion maintenance.
+
+| Candidate verification | Chrome | Firefox |
+|---|---:|---:|
+| Packaged Options UI | 68 | 68 |
+| Packaged importers | 146 | 146 |
+| Fresh installed provider parity | 5 | 5 |
+| Permission lifecycle and acquisition card checks | 6 | 6 |
+| Same-identity upgrade from 1.4.0 | 7 | 7 |
+| Steam, GOG/Epic, PlayStation and Audible recovery | 29 | 29 |
+| IndexedDB adapter | 13 | 13 |
+| Storage lifecycle and migration | 30 | 30 |
+| Storage interruption and quota | 4 | 4 |
+| Interrupted browser moves | 1 | 1 |
+| Storage operations and fault isolation | 32 | 32 |
+| Installed personal changes and background operations | 16 | 16 |
+| Installed import jobs and concurrent reads | 5 | 5 |
+| Reading, backup and large-library limits | 22 | 22 |
+| Panel state | 24 | 24 |
+| Library settings and recovery UI | 24 | 24 |
+| Downgrade, backup and re-upgrade | 12 | 12 |
+| Installed tab icons | 8 | 8 |
+| Companion matching and protocol controls | 4 | 4 |
+| Established companion sharing through upgrade | 15 | 15 |
+
+Source verification passed 2,102 core checks and 485 Contents checks. The module suite recorded 1,295 passes, zero failures, zero skips and four existing TODO cases. The Chrome power-loss suite passed ten checks. Its deliberate no-flush control detected nine failures. Firefox's native metadata permission and private-window suites passed eight checks each, and the installed Firefox GL/HB/FAN scenario passed 61 checks, including reminder isolation and recovery after a lost companion account identity.
 
 ---
 

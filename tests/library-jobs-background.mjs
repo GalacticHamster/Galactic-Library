@@ -30,7 +30,7 @@ const patched = (path, from, to) => all => { const parts = all.get(path).toStrin
 const REFUSE = patched('src/background/library-database.js', 'export function openDatabase(factory, name, create) {', `// Test only: the database refuses writes after a number of them, while a note says so.
 { const { put } = IDBObjectStore.prototype; let left = Infinity; chrome.storage.onChanged.addListener(changes => { if (changes['test-refuse']) left = changes['test-refuse'].newValue ?? Infinity; }); IDBObjectStore.prototype.put = function (...args) { if (this.transaction.db.name.startsWith('galactic-library-') && this.transaction.db.name !== 'galactic-library-private' && left-- <= 0) throw new DOMException('Synthetic full disk', 'QuotaExceededError'); return Reflect.apply(put, this, args); }; }
 export function openDatabase(factory, name, create) {`);
-const FAILED_MOVE = patched('src/background/library-lifecycle.js', "report('activating'); const activatedAt = at();\n        await decide({ ...retired", "if (!(await area.get({ 'test-allow': 0 }))['test-allow']) throw new DOMException('Synthetic full disk', 'QuotaExceededError'); report('activating'); const activatedAt = at();\n        await decide({ ...retired");
+const FAILED_MOVE = patched('src/background/library-lifecycle.js', "report('activating'); const activatedAt = at(); guard.decide();\n        await decide({ ...retired", "if (!(await area.get({ 'test-allow': 0 }))['test-allow']) throw new DOMException('Synthetic full disk', 'QuotaExceededError'); report('activating'); const activatedAt = at(); guard.decide();\n        await decide({ ...retired");
 const ready = "await call('migrate');await call('finishLookupKeys');await job('prepare');await job('full','gog');await job('full','epic');";
 
 const parts = {

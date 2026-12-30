@@ -11,6 +11,14 @@ import { createRelease, projectRoot, readRuntimeZip, runtimeZip } from './releas
 export const TEST_PAGE = 'library-storage.html', TEST_GECKO_ID = 'galactic-library-storage-development@example.invalid';
 /** GL_CANDIDATE names a folder with finished packages, such as dist/1.4.0-rc1: then exactly those are tested. */
 export async function packagedFiles(firefox) {
+  if (process.env.GL_RUNTIME_PACKAGE) {
+    const files = readRuntimeZip(await readFile(resolve(projectRoot, process.env.GL_RUNTIME_PACKAGE)));
+    const manifest = JSON.parse(files.get('manifest.json'));
+    if (Boolean(manifest.browser_specific_settings?.gecko) !== firefox) {
+      throw new Error(`GL_RUNTIME_PACKAGE must point to the ${firefox ? 'Firefox' : 'Chrome'} archive.`);
+    }
+    return new Map(files);
+  }
   const candidate = process.env.GL_CANDIDATE && (await readdir(resolve(projectRoot, process.env.GL_CANDIDATE))).find(name => name.startsWith('GalacticLibrary-') && name.endsWith('.zip') && name.endsWith('-firefox.zip') === firefox);
   return new Map(candidate ? readRuntimeZip(await readFile(resolve(projectRoot, process.env.GL_CANDIDATE, candidate))) : (await createRelease(projectRoot, undefined, firefox ? 'firefox' : 'chrome')).files);
 }

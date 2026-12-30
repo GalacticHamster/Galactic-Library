@@ -1,10 +1,14 @@
 # Release notes
 
-## Unreleased
+## 1.5.0
 
 - Adds library imports for StoryBundle, Neon Ichiban and Izneo, with Quick update support.
-- Adds international Audible marketplace support and Libro.fm library imports, including an offline CSV option. New website access is optional and can be revoked per site.
-- Broadens Steam and GOG acquisition evidence, including additional owned content and optional identification of certain delisted Steam games through Steam Community.
+- Adds international Audible marketplace support and Libro.fm library imports, including an offline CSV option. Audible US was verified with a live account. Audible France and the Libro.fm website importer were exercised with fixtures. Other Audible marketplaces were checked for language and site-access support.
+- Finds more owned Steam content, including software, soundtracks and expansions. Optional Steam Community access can recover some delisted games. Quick Update retains previously identified test clients separately from catalog holdings.
+- Imports owned GOG add-ons and links them to their base games where available. GOG identifiers missing from the catalog remain separate from named holdings.
+- New site access is optional. Enable or revoke it from **Providers**. Opening a provider website does not grant access. Revoking access keeps saved items.
+- StoryBundle now shows saved purchase progress even when no Full Rescan date is available. Quick Update skips already completed purchases.
+- Imports reflect what each provider exposes through the supported library. They may omit older, delisted or otherwise unavailable purchases.
 - Keeps an active provider scan in its current storage when automatic library migration starts at the same time.
 
 ## 1.4.0

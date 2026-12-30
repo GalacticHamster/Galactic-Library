@@ -11,9 +11,10 @@ import {tmpdir} from 'node:os';
 import {join,dirname} from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
 import {chromePipe,freePort,firefoxMarionette} from './native-protocol.mjs';
-import {createRelease,runtimeZip} from '../scripts/release.mjs';
+import {runtimeZip} from '../scripts/release.mjs';
+import {packagedFiles} from '../scripts/package-development.mjs';
 const firefox=process.argv.includes('--firefox');
-const release=await createRelease(undefined,undefined,firefox?'firefox':'chrome'),files=new Map(release.files);
+const files=await packagedFiles(firefox);
 const server=createServer((req,res)=>{res.setHeader('Content-Type','text/html; charset=utf-8');res.end('<!doctype html><html><body><main>Synthetic provider page '+req.url.replace(/[<>&"]/gu,'')+'</main></body></html>');});
 await new Promise(done=>server.listen(0,'0.0.0.0',done));const port=server.address().port;
 const providers={
@@ -28,6 +29,9 @@ for(const entry of manifest.content_scripts)entry.matches=entry.matches.map(patt
 manifest.host_permissions.push(...Object.values(providers).map(p=>`http://${p.host}/*`));files.set('manifest.json',Buffer.from(JSON.stringify(manifest)));
 let worker=files.get('src/background/service-worker.js').toString();
 for(const [name,p] of Object.entries(providers))worker=worker.replaceAll(`page.origin === '${p.site}'`,`page.origin === '${origin(name)}'`);
+const marketplacePath='src/lib/provider-i18n.js';
+const marketplaces=files.get(marketplacePath)?.toString();
+if(marketplaces)files.set(marketplacePath,Buffer.from(marketplaces.replace(`origin: '${providers.audible.site}'`,`origin: '${origin('audible')}'`)));
 // Test-only storage hooks for the panel preference: a read can return the value from before a delay (stale), or
 // fail; a write can fail. Set from the test page with TEST_PANEL_MODE.
 assert(worker.includes('chrome.storage.local.get(Object.values(keys))')&&worker.includes('chrome.storage.local.set(Object.fromEntries('),'Panel preference storage calls not found');
@@ -48,9 +52,14 @@ if(!globalThis.__glPanelTestPatch){globalThis.__glPanelTestPatch=true;
 `+files.get('src/providers/floating-panel.js').toString()));
 // An extension page that reports the stored panel preferences.
 files.set('test-panel-report.html',Buffer.from('<html><body><script type="module" src="test-panel-report.js"></script></body></html>'));
-files.set('test-panel-report.js',Buffer.from(`const mode=new URLSearchParams(location.search).get('mode');if(mode)await chrome.runtime.sendMessage({type:'TEST_PANEL_MODE',mode:JSON.parse(mode)});
-const all=await chrome.storage.local.get(null);const other=JSON.stringify(Object.entries(all).filter(([k])=>!k.startsWith('galacticLibraryPanel')).sort(([a],[b])=>a<b?-1:1));
-document.documentElement.dataset.result=JSON.stringify({...Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('galacticLibraryPanel'))),otherStorage:other});`));
+files.set('test-panel-report.js',Buffer.from(`import {getDatabase,mergeProviderItems} from './src/lib/storage.js';
+const params=new URLSearchParams(location.search),mode=params.get('mode');if(mode)await chrome.runtime.sendMessage({type:'TEST_PANEL_MODE',mode:JSON.parse(mode)});
+if(params.has('seed'))await mergeProviderItems('steam',[{providerItemId:'620',title:'Portal 2',ownership:'owned',mediaType:'game'}]);
+const library=await getDatabase(),all=await chrome.storage.local.get(null);
+// Browser startup can migrate storage and schedule companion discovery independently of the panel.
+const bookkeeping=new Set(['galacticLibraryMigration','galacticLibraryCompanionFeedUploads','galacticLibraryDatabase','galacticLibraryProviderScans','galacticLibraryStorageInfo']);
+const other=Object.fromEntries(Object.entries(all).filter(([key])=>!key.startsWith('galacticLibraryPanel')&&!bookkeeping.has(key)&&!/^galacticPurchaseDiscovery(?:After|Attempts):/u.test(key)));
+document.documentElement.dataset.result=JSON.stringify({...Object.fromEntries(Object.entries(all).filter(([k])=>k.startsWith('galacticLibraryPanel'))),otherStorage:other,library});`));
 const temporary=await mkdtemp(join(tmpdir(),'gl-panel-state-'));let child,driver,session,exited,extensionBase;const checks=[];
 const check=(condition,label)=>{assert(condition,label);checks.push(label);console.log(`PASS ${firefox?'Firefox':'Chrome'}: ${label}`);};
 async function stopBrowser(){
@@ -108,7 +117,10 @@ try{
   session=null;await startBrowser();
 
   check(await visit('steam','/app/1')==='expanded','first visit with no saved state shows the panel expanded');
-  const libraryBefore=(await stored()).otherStorage;await visit('steam','/app/1');
+  await navigate(extensionBase+'test-panel-report.html?seed');
+  const seededReport=JSON.parse(await wait('return document.documentElement.dataset.result;','Could not seed the library'));
+  assert(Object.values(seededReport.library.providerItems).some(item=>item.title==='Portal 2'));
+  const baseline=await stored();await visit('steam','/app/1');
   await control('steam','minimize');
   check(await shown('steam')==='minimized','Minimize collapses the Steam panel');
   // Navigate away at once, as a user would.
@@ -164,7 +176,9 @@ try{
   check(await shown('gog')==='minimized','Minimize still works on the page when the preference cannot be saved');
   const after=await stored({});
   check(JSON.stringify(after)===JSON.stringify(before),'failed reads and writes leave every saved preference unchanged');
-  check(after.otherStorage===libraryBefore,'panel preferences never change library, account or synchronization storage');
+  assert.deepEqual(after.library,baseline.library);
+  assert.deepEqual(after.otherStorage,baseline.otherStorage);
+  check(true,'panel preferences never change library, account or synchronization settings');
   console.log(`${checks.length} ${firefox?'Firefox':'Chrome'} panel-state checks passed.`);
 }finally{
   try{await stopBrowser();}catch{}

@@ -10,13 +10,13 @@ import { createServer } from 'node:http';
 import { setTimeout as pause } from 'node:timers/promises';
 import { chromePipe, freePort, firefoxMarionette } from './native-protocol.mjs';
 import { PROVIDERS } from '../src/lib/constants.js';
-import { createRelease, runtimeZip } from '../scripts/release.mjs';
+import { runtimeZip } from '../scripts/release.mjs';
+import { packagedFiles } from '../scripts/package-development.mjs';
 
 const firefox = process.argv.includes('--firefox');
 const browserName = firefox ? 'Firefox' : 'Chrome';
 const accessTest = process.argv.includes('--optional-access');
-const release = await createRelease(undefined, undefined, firefox ? 'firefox' : 'chrome');
-const files = new Map(release.files);
+const files = await packagedFiles(firefox);
 const panelStates = [];
 const providerSite = accessTest ? createServer((request, response) => {
   if (request.url?.startsWith('/panel-state?')) {

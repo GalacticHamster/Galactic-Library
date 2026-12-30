@@ -5,14 +5,15 @@ import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
 import {setTimeout as pause} from 'node:timers/promises';
-import {createRelease,runtimeZip} from '../scripts/release.mjs';
+import {runtimeZip} from '../scripts/release.mjs';
+import {packagedFiles} from '../scripts/package-development.mjs';
 import {freePort,firefoxMarionette} from './native-protocol.mjs';
 
 const temporary=await mkdtemp(join(tmpdir(),'gl-metadata-consent-'));
 let child,driver,exited;
 const checks=[];
 try{
-  const {files:releaseFiles}=await createRelease(undefined,undefined,'firefox'),files=new Map(releaseFiles);
+  const files=await packagedFiles(true);
   // Keep the real worker/permission gate; replace only HTTP acquisition in this disposable copy.
   const worker='src/background/service-worker.js';
   files.set(worker,Buffer.from(files.get(worker).toString()+`
@@ -22,7 +23,7 @@ globalThis.fetch=async url=>{const saved=await chrome.storage.session.get({rcMet
   const port=await freePort();await writeFile(join(profile,'user.js'),`user_pref("marionette.port",${port});\nuser_pref("extensions.update.enabled",false);\n`);
   let binary=process.env.FIREFOX_BIN||'C:/Program Files/Mozilla Firefox/firefox.exe';
   if(process.platform==='win32'&&!process.env.FIREFOX_BIN){const location=execFileSync('powershell.exe',['-NoProfile','-Command','(Get-AppxPackage -Name Mozilla.Firefox).InstallLocation'],{windowsHide:true,encoding:'utf8'}).trim();if(location)binary=join(location,'VFS/ProgramFiles/Firefox Package Root/firefox.exe');}
-  child=spawn(binary,['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank'],{windowsHide:true,stdio:['ignore','pipe','pipe']});exited=new Promise(done=>child.once('exit',done));
+  child=spawn(binary,['--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank'],{windowsHide:true,env:{...process.env,MOZ_REMOTE_ALLOW_SYSTEM_ACCESS:'1'},stdio:['ignore','pipe','pipe']});exited=new Promise(done=>child.once('exit',done));
   driver=await firefoxMarionette(port);await driver.send('WebDriver:NewSession',{capabilities:{alwaysMatch:{browserName:'firefox'}}});
   await driver.send('Addon:Install',{path:archive,temporary:true});
   await driver.send('Marionette:SetContext',{value:'chrome'});
@@ -46,7 +47,7 @@ globalThis.fetch=async url=>{const saved=await chrome.storage.session.get({rcMet
     await driver.send('Marionette:SetContext',{value:'chrome'});
     let clicked=false;
     for(let n=0;n<100;n++){
-      const reply=await driver.send('WebDriver:ExecuteScript',{script:`const n=document.getElementById('addon-webext-permissions-notification');const b=n?.${allow?'button':'secondaryButton'};if(!n||n.hidden||!b||!PopupNotifications.panel.state.includes('open'))return false;b.click();return true;`,args:[],newSandbox:true});
+      const reply=await driver.send('WebDriver:ExecuteScript',{script:`const n=document.getElementById('addon-webext-permissions-notification');const b=n?.${allow?'button':'secondaryButton'};if(!n||n.hidden||!b||!n.getBoundingClientRect().width)return false;b.click();return true;`,args:[],newSandbox:true});
       if(reply.value??reply){clicked=true;break;}await pause(30);
     }
     await driver.send('Marionette:SetContext',{value:'content'});assert(clicked,'Native Firefox permission prompt not observed');
