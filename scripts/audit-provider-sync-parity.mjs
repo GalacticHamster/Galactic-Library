@@ -41,7 +41,8 @@ for(const provider of PROVIDERS){
  }
 }
 assert.equal(new Set(rows.map(r=>r.provider)).size,PROVIDERS.length);
-assert.equal(rows.filter(r=>r.scenario==='reobserved-identical').length,26);
+const exercisedModes=rows.filter(r=>r.scenario==='reobserved-identical').map(({provider,mode})=>`${provider}:${mode}`);
+assert.deepEqual(exercisedModes,PROVIDERS.flatMap(provider=>modes(provider).map(mode=>`${provider}:${mode}`)));
 for(const row of rows){
  if(row.mode==='full'&&row.scenario==='reobserved-identical')assert.equal(row.counts.databaseWrites,1);
  if(row.scenario==='empty-check')assert.equal(row.counts.databaseWrites,0);
@@ -67,4 +68,4 @@ assert.equal(fanAfter.filter(o=>o.observedAt===old).length,1);assert.equal(fanAf
 const result={format:2,baseline:'b75ab51',implementation:'lease-only-full-starts',environment:'Node synthetic storage adapter; source acquisition is zero; no native observer or physical disk timing',rows,counterexamples:{consoleUnobservedRecordDatePreserved:true,fanaticalUnobservedOriginDatePreserved:true}};
 const path=await outputPath(process.argv[2]??'audit-artifacts/provider-performance/provider-parity-full-starts.json');
 await writeFile(path,JSON.stringify(result,null,2)+'\n');
-console.log(JSON.stringify({providers:PROVIDERS.length,exposedModes:26,probes:rows.length,counterexamples:result.counterexamples,output:path}));
+console.log(JSON.stringify({providers:PROVIDERS.length,exposedModes:exercisedModes.length,probes:rows.length,counterexamples:result.counterexamples,output:path}));

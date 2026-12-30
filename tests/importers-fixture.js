@@ -92,9 +92,14 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
   const view=(await w.getCommittedLibraryView()).database,card=createSyncHealthView(view,{cancel:()=>{},refresh:()=>{}});card.open=true;card.dispatchEvent(new Event('toggle'));
   assert(card.textContent.includes('Last attempt: running, full'),'Running full scan is invisible for '+provider);
   const items=[F.providerSyncValue(provider)];await w.commitProviderScan(provider,items,{syncMode:'full',fullSyncAt:new Date().toISOString()},F.providerSyncSnapshot(provider,items),scan.scanToken,1,false,F.consoleProvider(provider)?F.fingerprint:null);
-  assert(writes===1&&(await w.getCommittedLibraryView()).database.providers[provider].syncHealth.status==='succeeded','Full completion was bypassed for '+provider);
+  const after=(await w.getCommittedLibraryView()).database;
+  const state=after.providers[provider];
+  assert(writes===1&&Object.values(after.providerItems).some(item=>item.provider===provider&&item.providerItemId===items[0].providerItemId),'Full completion did not save the verified item for '+provider);
+  if(provider==='libro-fm'){
+   assert(state.syncHealth.status==='partial'&&state.fullSyncAt===db.providers[provider].fullSyncAt,'Libro.fm advanced its complete baseline with unverified coverage');
+  }else assert(state.syncHealth.status==='succeeded','Full completion was bypassed for '+provider);
  }
- checks.push('All 14 provider full starts use durable leases, render Running in the existing dashboard, and complete through one validated save');
+ checks.push('Provider full starts use durable leases, render Running, and save validated items with the correct coverage status');
 }
 {
  const {PROVIDERS}=await import('../src/lib/constants.js'),F=await import('./provider-sync-fixture.js'),O=await import('./observation-fixture.js'),C=await import('../src/lib/observation-overlays.js'),S=await import('../src/lib/storage.js');
@@ -106,17 +111,17 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
   assert(Object.values(backup.providerItems)[0].observedAt===O.observationDate,'Backup lost effective '+provider+' evidence');
   await w.restoreDatabase(backup);assert(!saved[C.OBSERVATION_KEY]&&!saved[C.OBSERVATION_HEAD_KEY],'Restore retained injected observations for '+provider);
  }
- checks.push('All 14 provider injected observation views preserve raw records, populate Options and flatten through backup/restore');
+ checks.push('Provider observation views preserve raw records, populate Options and flatten through backup/restore');
 }
 {
  const {PROVIDERS}=await import('../src/lib/constants.js'),F=await import('./provider-sync-fixture.js'),O=await import('./observation-completion-fixture.js');
  for(const provider of PROVIDERS){
   const h=O.completionWriter(await O.completionBaseline(provider)),scan=await O.admitCompletion(h,provider);await O.finishCompletion(h,provider,scan,[F.providerSyncValue(provider)]);
-  const requiresDatabaseWrite=F.consoleProvider(provider)||provider==='manning';
+  const requiresDatabaseWrite=F.consoleProvider(provider)||['manning','libro-fm','storybundle','neon-ichiban','izneo'].includes(provider);
   assert(h.counts.databaseWrites===(requiresDatabaseWrite?1:0),'Wrong validated fallback/observation path for '+provider);
   if(!requiresDatabaseWrite)assert(h.counts.receiptWrites===1&&!h.stages.includes('persist_validation'),'Unchanged '+provider+' completion rewrote or revalidated the library');
  }
- checks.push('All 14 provider completion paths preserve source semantics; proven ordinary unchanged full scans commit one receipt without full writes or validation');
+ checks.push('Provider completions preserve source semantics; proven ordinary unchanged full scans commit one receipt without full writes or validation');
 }
 
   {
@@ -281,7 +286,7 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
       checks.push('Steam diagnostics distinguish resolved metadata from save rejection and retain zero confirmed saved IDs');
       rejectCommit=false;
       const savedFetch=globalThis.fetch;
-      globalThis.fetch=async url=>({ok:true,status:200,json:async()=>String(url).startsWith('/dynamicstore')?{rgOwnedApps:[101,102,103,104,105,106,107]}:{response:{store_items:[{appid:101,type:0},{appid:102,type:0,name:{}},{appid:103,name:'PRIVATE TITLE'},{appid:104,type:6,name:'PRIVATE TITLE'},{appid:106,type:0,name:'One'},{appid:106,type:4,name:'One'},{item_type:0,id:107,appid:0,success:15,visible:false,name:''}]}}});
+      globalThis.fetch=async url=>({ok:true,status:200,json:async()=>String(url).startsWith('/dynamicstore')?{rgOwnedApps:[101,102,103,104,105,106,107]}:{response:{store_items:[{appid:101,type:0},{appid:102,type:0,name:{}},{appid:103,name:'PRIVATE TITLE'},{appid:104,type:10,name:'PRIVATE TITLE'},{appid:106,type:0,name:'One'},{appid:106,type:4,name:'One'},{item_type:0,id:107,appid:0,success:15,visible:false,name:''}]}}});
       globalThis.GalacticSteamStore.fetchOwnedSteamGames=realSteamFetch;
       try{
         const checkbox=shadow.querySelector('[data-sample-ids]'),download=shadow.querySelector('[data-export-sample]');
@@ -290,7 +295,7 @@ checks.push(...await (await import('./provider-panel-restart-fixture.js')).check
         checkbox.click();const sampleTiming=providerTimings.length;shadow.querySelector('button[data-mode="incremental"]').click();
         await wait(()=>providerTimings.length>sampleTiming&&!shadow.querySelector('.status').dataset.busy);
         const resultText=shadow.querySelector('.status').textContent,aggregate=providerTimings.at(-1).steamDiagnostics;
-        assert(resultText.includes('6 applications still need title or type information')&&resultText.includes('1 other application is saved separately')&&!/App-ID|conflicting returned|parser|HTTP/iu.test(resultText),'Normal Steam status must distinguish unidentified metadata without developer terminology');
+        assert(resultText.includes('6 applications still need title or type information')&&resultText.includes('1 other application is saved separately')&&!/App-ID|conflicting returned|parser|HTTP/iu.test(resultText),'Normal Steam status must distinguish unidentified metadata without developer terminology. Actual: '+resultText);
         assert(aggregate?.outcomes.absent===1&&aggregate.outcomes.missingTitle===1&&aggregate.outcomes.unavailable===1&&aggregate.requests[0].matchedIdCount===5&&aggregate.requests[0].placeholderRowCount===1,'Detailed aggregate split/request counts absent');
         assert(!JSON.stringify(aggregate).includes('PRIVATE')&&!aggregate.samples,'Ordinary timing included private samples');
         assert(JSON.stringify(values.galacticLibraryDatabase.providerItems)===before,'Unresolved metadata changed saved ownership');

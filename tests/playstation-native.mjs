@@ -61,10 +61,14 @@ try {
   const profile = database.providerProfiles[profileId];
 
   // Read the synthetic committed account separately. Page and backup views redact its binding.
-  const { galacticLibraryStorageInfo } = await libraryStorageArea(chrome, indexedDB).get('galacticLibraryStorageInfo');
-  const store = createIndexedDbStoreAdapter({ indexedDB, generation: galacticLibraryStorageInfo.generation, appVersion: chrome.runtime.getManifest().version });
+  const stored = await libraryStorageArea(chrome, indexedDB).get(['galacticLibraryStorageInfo', 'galacticLibraryDatabase']);
   let committed;
-  try { committed = await store.getAccount(profileId); } finally { await store.close(); }
+  if (stored.galacticLibraryStorageInfo?.generation) {
+    const store = createIndexedDbStoreAdapter({ indexedDB, generation: stored.galacticLibraryStorageInfo.generation, appVersion: chrome.runtime.getManifest().version });
+    try { committed = await store.getAccount(profileId); } finally { await store.close(); }
+  } else {
+    committed = stored.galacticLibraryDatabase.providerProfiles[profileId];
+  }
   const binding = committed.accountBinding;
   const restored = parseBackup(createBackup(database));
   const backupProfile = restored.providerProfiles[profileId];

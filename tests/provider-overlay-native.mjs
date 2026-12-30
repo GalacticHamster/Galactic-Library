@@ -20,7 +20,7 @@ for(const file of providers){
  assert(config,'Provider bypassed shared renderer: '+file);
  assert(!/shadow\.innerHTML\s*=/u.test(source),'Provider still constructs its own shell: '+file);
  const diag=source.match(/const diagnosticsMarkup = SHOW_SCAN_DIAGNOSTICS \? (`[^`]*`)/u)?.[1];
- configs[key]=vm.runInNewContext('('+config+')',{sync(){},diagnosticsMarkup:diag?vm.runInNewContext(diag):''});templates[key]='';
+ configs[key]=vm.runInNewContext('('+config+')',{sync(){},origin:'https://www.audible.com',diagnosticsMarkup:diag?vm.runInNewContext(diag):''});templates[key]='';
  const extra=source.match(/(?:diagnostics|troubleshooting)\.innerHTML\s*=\s*('(?:\\.|[^'\\])*')/u)?.[1];if(extra)extras[key]=vm.runInNewContext(extra);
 }
 files.set('overlay-configs.json',Buffer.from(JSON.stringify(configs)));

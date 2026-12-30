@@ -36,6 +36,10 @@ globalThis.fetch=async(url,options)=>{
  globalThis.fixtureRequests++;document.documentElement.dataset.fixtureRequests=String(globalThis.fixtureRequests);
  const gog=${JSON.stringify(provider)}==='gog',partial=location.search.includes('partial'),auth=location.search.includes('auth'),broken=location.search.includes('broken'),malformed=location.search.includes('malformed'),duplicate=location.search.includes('duplicate');
  if(gog&&location.search.includes('server'))return {ok:false,status:503};
+ if(gog&&new URL(url,location.href).pathname==='/user/data/games'){
+  if(partial||malformed)return {ok:true,status:200,json:async()=>({owned:Array.from({length:499},(_,i)=>i+1)})};
+  return {ok:true,status:200,json:async()=>({owned:Array.from({length:500},(_,i)=>i+1)})};
+ }
  const index=gog?Number(new URL(url,location.href).searchParams.get('page'))-1:Number(JSON.parse(options.body).variables.cursor||0);
  if(index===1&&(partial||auth))return {ok:false,status:auth?401:503};
  const ids=index===0?Array.from({length:499},(_,i)=>String(i+1)):['500'];
@@ -114,7 +118,7 @@ try{
   let binary;for(const path of candidates.filter(Boolean))try{await access(path);binary=path;break;}catch{}if(!binary)throw Error('Set CHROME_BIN or FIREFOX_BIN.');
   async function startBrowser(){
   const port=firefox?await freePort():0;if(firefox)await writeFile(join(profile,'user.js'),`user_pref("marionette.port",${port});\nuser_pref("extensions.update.enabled",false);\nuser_pref("toolkit.telemetry.enabled",false);\nuser_pref("network.captive-portal-service.enabled",false);\n`);
-  child=spawn(binary,firefox?['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank']:['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-extension-debugging','--remote-debugging-pipe',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:firefox?['ignore','pipe','pipe']:['ignore','pipe','pipe','pipe','pipe']});
+  child=spawn(binary,firefox?['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank']:['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-extension-debugging','--remote-debugging-pipe',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,env:firefox?{...process.env,MOZ_REMOTE_ALLOW_SYSTEM_ACCESS:'1'}:process.env,stdio:firefox?['ignore','pipe','pipe']:['ignore','pipe','pipe','pipe','pipe']});
   child.stdout?.resume();child.stderr?.resume();
   exited=new Promise(done=>child.once('exit',done));child.on('error',()=>{});driver=firefox?await firefoxMarionette(port):chromePipe(child);
   if(firefox){await driver.send('WebDriver:NewSession',{capabilities:{alwaysMatch:{browserName:'firefox'}}});const archive=join(temporary,'extension.zip');await writeFile(archive,runtimeZip(files));await driver.send('Addon:Install',{path:archive,temporary:true});
@@ -166,7 +170,7 @@ try{
   }else{
   await open('?partial');
   await evaluate(`const s=${root};s.querySelector('[data-profile-label]').value='Synthetic';s.querySelector('[data-profile-label]').dispatchEvent(new Event('input'));s.querySelector('[data-profile-confirm]').checked=true;return true;`);
-  let status=await sync();assert.match(status,/Saved 499/);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),'5','two pages, with three retries of the failing page');
+  let status=await sync();assert.match(status,/Saved 499/);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),provider==='gog'?'6':'5','two pages, three retries, and one owned index for GOG');
   let reportUrl=await evaluate('return document.documentElement.dataset.testReportUrl;');
   let d=await read(reportUrl);assert.equal(d.error,undefined);assert.equal(d.count,499);assert.equal(d.owned,499);assert.equal(d.fullAt,null);assert(d.roundTrip);const refs=d.refs;
   console.log('PASS '+provider+' installed: initial 499/500 partial acquisition committed without full checkpoint; backup roundtrip');
@@ -178,10 +182,10 @@ try{
   await open('?auth');reportUrl=await evaluate('return document.documentElement.dataset.testReportUrl;');status=await sync();assert.match(status,/failed/);let failed=await read(reportUrl);assert.deepEqual(failed.refs,refs);assert.equal(failed.count,499);
   await open('?broken');status=await sync();assert.match(status,/failed/);failed=await read(reportUrl);assert.deepEqual(failed.refs,refs);
   console.log('PASS '+provider+' installed: later authentication and malformed top-level responses do not publish partial success');
-  await open('');status=await sync(provider==='gog'?'incremental':'full');assert(!status.includes('failed'),status);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),'2');d=await read(reportUrl);assert.equal(d.count,500);assert.equal(d.owned,500);
+  await open('');status=await sync(provider==='gog'?'incremental':'full');assert(!status.includes('failed'),status);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),provider==='gog'?'3':'2');d=await read(reportUrl);assert.equal(d.count,500);assert.equal(d.owned,500);
   const catalogBeforeUnchanged=d.catalog;
   console.log('PASS '+provider+' installed: page reload and user retry recover missing record without duplicates');
-  await open('');status=await sync(provider==='gog'?'incremental':'full');assert(!status.includes('failed'),status);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),provider==='gog'?'1':'2');d=await read(reportUrl);assert.equal(d.count,500);assert(d.roundTrip);assert.equal(d.catalog,catalogBeforeUnchanged,'Unchanged update rewrote the catalog');
+  await open('');status=await sync(provider==='gog'?'incremental':'full');assert(!status.includes('failed'),status);assert.equal(await evaluate('return document.documentElement.dataset.fixtureRequests;'),'2');d=await read(reportUrl);assert.equal(d.count,500);assert(d.roundTrip);assert.equal(d.catalog,catalogBeforeUnchanged,'Unchanged update rewrote the catalog');
   await open('?malformed');status=await sync();assert.match(status,/Saved 500/);d=await read(reportUrl);assert.equal(d.count,500);assert.equal(d.owned,500);
   console.log('PASS '+provider+' installed: unchanged request efficiency, individual-item isolation and active omission preservation');
   await open('');status=await sync();assert(!status.includes('failed'),status);d=await read(reportUrl);assert.equal(d.count,500);assert(d.fullAt);assert(d.roundTrip);
