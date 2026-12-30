@@ -2,6 +2,8 @@
 
 Date: **2026-10-15**. Research baseline: `6341cd6`. Continues [ownership beyond cloud gaming](XBOX_OWNERSHIP_BEYOND_CLOUD.md). Research only: no production provider, extension permissions, library changes, HB or FAN changes.
 
+The [Milestone F decision](CONSOLE_ACQUISITION_RECONCILIATION.md#xbox) retains this as the X1b experiment, alongside the separate X1 proposal. Both are unverified and deferred. Microsoft Order History is the first investigation priority.
+
 ## Result and next action
 
 **User setup required; real Collections authorization has not been tested.** A standalone, dependency-free research harness is ready and tested with synthetic Microsoft responses. No GL-owned app registration or authenticated Microsoft account was available to this investigation. Neither a Collections ticket nor real entitlement rows have been obtained. This is not a finding that Microsoft denied access.

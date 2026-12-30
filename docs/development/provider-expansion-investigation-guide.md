@@ -10,7 +10,8 @@ This guide defines two repeatable, privacy-safe investigation workflows for upco
 - **Milestone B:** International Audible and Libro.fm. Live-account validation remains open.
 - **Milestone C:** StoryBundle, Neon Ichiban and Izneo. Verify that Izneo is the intended account before implementing it. Basic comics acquisition can proceed independently of the S7/S8 matching and coverage work.
 - **Milestone D:** Steam and GOG coverage improvements.
-- **Milestone E:** [PlayStation legacy coverage assessment](../audits/console-integration-2026-10-15/PLAYSTATION_LEGACY_COVERAGE.md). The active PS4/PS5 Purchased importer remains supported. Adding legacy acquisition requires a verified browser source with stable entitlement identities.
+- **Milestone E:** [PlayStation legacy coverage assessment](../audits/console-integration-2026-10-15/PLAYSTATION_LEGACY_COVERAGE.md) and [Duet experiment results](../audits/console-integration-2026-10-15/CONSOLE_ACQUISITION_RECONCILIATION.md#playstation). Legacy acquisition is an accepted no-go for the tested browser path. The active PS4/PS5 Purchased importer remains supported. Inactive PS Plus discovery and larger pages remain deferred.
+- **Milestone F — Xbox Consumer Acquisition Feasibility:** Deferred and non-blocking. Investigate, in order, the depth, pagination, native product identifiers and purchase status in Microsoft Order History, public-client eligibility for consumer Collections v7 and orders, the Android library source, and access to Xbox 360 download lists. Preserve the [Duet X1 and X1b experiments and authorization findings](../audits/console-integration-2026-10-15/CONSOLE_ACQUISITION_RECONCILIATION.md#xbox).
 
 Companion maintenance is a separate workstream.
 
@@ -120,7 +121,7 @@ Public documentation confirms `https://libro.fm/user/library/export.csv` exports
 
 Automated headless tests cannot click native browser `permissions.request` confirmation dialogs. Run this short 5-minute manual check in both Chrome and Firefox when accepting Milestone B:
 
-1. **Upgrade from 1.4.0:** Load the Milestone B build over an existing 1.4.0 profile. Confirm **zero** permission-escalation warnings appear and all 15 existing providers remain functional.
+1. **Upgrade from 1.4.0:** In a disposable profile, upgrade an installed archived 1.4.0 build to the candidate. Check for permission warnings and verify the existing provider records and account bindings. Local test installs establish functional upgrade compatibility. Store-managed update behavior needs separate evidence.
 2. **Deny permission:** Open **Providers → Audible**, select `audible.fr (FR)`, click **Open Audible to import**, and click **Deny / Cancel** in the browser prompt. Confirm a clear non-destructive status message appears and existing library items remain untouched and browsable.
 3. **Grant permission + existing open tab:** Open `https://www.audible.fr/library/titles` (or `https://libro.fm/user/library`) in a tab first; then in GL **Providers**, grant the permission on click. Confirm the floating GL panel appears on the already-open tab and persists after browser restart.
 4. **Revoke permission:** Click **Revoke site access** on the Audible (`audible.fr`) or Libro.fm card. Confirm the dynamic content script stops injecting on new tabs while all previously imported holdings remain intact in Library.

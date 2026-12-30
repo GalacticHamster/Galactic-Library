@@ -2,6 +2,8 @@
 
 Milestone E, 2026-12-29. Runtime baseline `e96d078`.
 
+The [Duet follow-up](CONSOLE_ACQUISITION_RECONCILIATION.md#playstation) supplies the later authenticated platform-filter results and closes the legacy acquisition decision. It also records the deferred PS Plus and page-size opportunities.
+
 ## Decision
 
 **NO-GO for adding legacy acquisition on the verified evidence.** The current PlayStation importer continues to cover the active PS4/PS5 Purchased listing. Sony documents ways to view transaction records and console download lists. A browser source that supplies stable acquisition identities and usable current entitlement evidence for legacy products remains unverified. No importer, schema, permissions, account binding, or reconciliation behavior changed.

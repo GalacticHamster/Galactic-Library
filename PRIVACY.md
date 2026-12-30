@@ -48,6 +48,7 @@ HB can also automatically publish a verified same-account additional key-reminde
 - **alarms** schedules background work, reminders and synchronization retries.
 - **Optional notifications** supports user-enabled reminder notifications.
 - Provider page access supports the import panels and provider-specific reads above. Additional host access supports Steam API requests and optional Open Library/Google Books requests. Fanatical host access supports its signed-in order importer.
+- **Optional provider-site access** supports individual international Audible marketplaces, Libro.fm, StoryBundle, Neon Ichiban, Izneo and Steam Community. You can connect or revoke access from Providers. These reads use the current website session. Steam Community is used to resolve certain unidentified Steam Store holdings for the same signed-in account. Libro.fm CSV imports run locally without website access. Revoking access stops future reads without deleting saved records.
 
 ## Backup, restore, and deletion
 

@@ -24,11 +24,14 @@ opens the store page; it never starts a scan. Compatible companions share suppor
 saved purchases automatically by default. Turn sharing off in either extension to
 stop future transfers. Account identity checks remain separate from discovery.
 
-Without the companion, GL's usual importer remains available. If an extension is
+Without Fanatical Library, GL's Fanatical importer remains available. Humble's
+direct importer in GL is paused following the retirement of Humble's legacy
+purchase API. Use Humble Library to share supported purchases already saved
+in the companion. If an extension is
 installed, enabled or updated while a store page is open, reload the page when
 prompted. If it cannot be verified, use **Check importer again** or reload after
 checking that it is enabled. GL does not start a competing scan automatically.
-Disabling/removing a companion restores GL's importer on the next foreground
+Disabling or removing Fanatical Library restores GL's Fanatical importer on the next foreground
 check or page reload. Existing purchases, corrections and saved accounts remain.
 
 Choose **Add a library** from an empty Library or the toolbar popup. In Providers,
@@ -48,11 +51,17 @@ including when both contain purchases. Multiple accounts reuse verified mappings
 or require a decision in Advanced. See
 [purchase sync](purchase-sharing.md).
 
-## Humble purchase recovery
+## Optional provider access
 
-If an individual Humble purchase cannot be loaded, GL saves the other validated purchases, including during your first Full rescan. Earlier purchases and history stay intact. **Quick update** retries unresolved purchases without repeating already checked details, except for existing key-status rechecks. A partial Full does not establish a complete Full checkpoint or move omitted purchases into earlier-import history.
+In **Providers**, choose the Audible marketplace you use. Grant site access to import from a supported international Audible marketplace, Libro.fm, StoryBundle, Neon Ichiban or Izneo. The browser asks for the selected site when you open its importer for the first time. You can revoke access afterward and keep browsing your saved items. Libro.fm also accepts its official library CSV through **Import Libro.fm CSV**, without website access.
 
-Sign-in errors stop the import and keep saved purchases unchanged. A valid empty purchase list can complete a Full rescan; as with other clean Humble Full scans, missing active records move to earlier-import history.
+Steam can optionally use your Steam Community library to identify certain delisted games. GL checks that the Steam Store and Steam Community sessions belong to the same account before using Community evidence. Steam Store imports remain available without this grant.
+
+PlayStation imports the active PS4/PS5 Purchased listing. Xbox imports the web-visible Owned catalog. Earlier acquisitions outside those views remain outside the capture scope. Rescans retain previously saved holdings when those listings omit them.
+
+## Saved Humble purchases
+
+GL retains existing Humble purchases, corrections and history while the direct importer is paused. Sharing supported records from Humble Library adds evidence to GL without treating missing purchases as deletions.
 
 ## Fanatical purchase recovery
 

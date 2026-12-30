@@ -1,5 +1,12 @@
 # Release notes
 
+## Unreleased
+
+- Adds library imports for StoryBundle, Neon Ichiban and Izneo, with Quick update support.
+- Adds international Audible marketplace support and Libro.fm library imports, including an offline CSV option. New website access is optional and can be revoked per site.
+- Broadens Steam and GOG acquisition evidence, including additional owned content and optional identification of certain delisted Steam games through Steam Community.
+- Keeps an active provider scan in its current storage when automatic library migration starts at the same time.
+
 ## 1.4.0
 
 - **Faster, above all with large libraries:** Every title, account and decision is now stored separately in the browser's built-in database. A change saves only what changed, so an ordinary edit takes about the same short time in a small and in a very large library. Opening, searching, storefront matching, quick updates and purchases still take longer in a larger library, but much less than before. Large imports no longer block the library.
