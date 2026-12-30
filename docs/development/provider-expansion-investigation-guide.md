@@ -10,7 +10,7 @@ This guide defines two repeatable, privacy-safe investigation workflows for upco
 - **Milestone B:** International Audible and Libro.fm. Live-account validation remains open.
 - **Milestone C:** StoryBundle, Neon Ichiban and Izneo. Verify that Izneo is the intended account before implementing it. Basic comics acquisition can proceed independently of the S7/S8 matching and coverage work.
 - **Milestone D:** Steam and GOG coverage improvements.
-- **Milestone E:** PlayStation legacy coverage feasibility and, where verified, implementation.
+- **Milestone E:** [PlayStation legacy coverage assessment](../audits/console-integration-2026-10-15/PLAYSTATION_LEGACY_COVERAGE.md). The active PS4/PS5 Purchased importer remains supported. Adding legacy acquisition requires a verified browser source with stable entitlement identities.
 
 Companion maintenance is a separate workstream.
 

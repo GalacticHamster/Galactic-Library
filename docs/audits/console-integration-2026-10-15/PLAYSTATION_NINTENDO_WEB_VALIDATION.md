@@ -6,6 +6,8 @@ Xbox web library. Full historical Xbox ownership remains deferred after 1.0.
 Nintendo's 115-card production import has succeeded in the user's live account.
 Older findings below retain their original research context.
 
+See the [Milestone E PlayStation validation record](PLAYSTATION_LEGACY_COVERAGE.md#live-and-synthetic-validation) for the latest coverage and validation evidence.
+
 ## Current support matrix
 
 | Source | Live user evidence | GL implementation / authenticated test |

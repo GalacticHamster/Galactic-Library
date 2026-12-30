@@ -2,6 +2,8 @@
 
 Research date: **2026-10-15**. GL baseline: `a0c199b`, schema 13. Research only. Public code was inspected; the developer environment had no authenticated PlayStation account for library retrieval.
 
+The [Milestone E follow-up](PLAYSTATION_LEGACY_COVERAGE.md) records the implemented modern importer, current official sources and the limits of browser-based legacy acquisition.
+
 ## Decision: CONDITIONAL GO
 
 The web purchased-game list is a credible local integration candidate. Approval to implement should depend on a short signed-in test of purchase-versus-PS-Plus semantics, pagination and edition identity. Rank: **second**. Do not promise a complete historical library or subscription catalog from the current evidence.

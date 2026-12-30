@@ -2,9 +2,10 @@
 
 This is **Phase A**, a separate read-only browser helper. It is not a GL importer.
 It does not change GL, call its companion API, or save any purchases. Production
-providers are separate from this helper. Nintendo's verified source/account result
-now supports the production loaded-card importer; PlayStation remains gated on
-its independent profile-query failure. Xbox is outside this task.
+providers are separate from this historical helper. The current PlayStation
+importer and its account checks are documented in the [Milestone E coverage
+assessment](../audits/console-integration-2026-10-15/PLAYSTATION_LEGACY_COVERAGE.md).
+Nintendo's verified source supports its production loaded-card importer.
 
 ## Use your existing signed-in browser
 

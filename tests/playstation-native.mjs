@@ -34,10 +34,59 @@ window.loadPurchases=async()=>{for(const operation of ['getProfileOracle','getPu
 files.set('src/providers/playstation-content.js',Buffer.from(files.get('src/providers/playstation-content.js').toString()+"\ndocument.documentElement.dataset.testReportUrl=chrome.runtime.getURL('test-report.html');"));
 files.set('test-report.html',Buffer.from('<html><body><script type="module" src="test-report.js"></script></body></html>'));
 files.set('test-report.js',Buffer.from(`
+import {createIndexedDbStoreAdapter} from './src/background/indexeddb-library.js';
+import {libraryStorageArea} from './src/background/private-storage.js';
 import {createBackup,parseBackup} from './src/lib/storage.js';
-try {const r=await chrome.runtime.sendMessage({type:'LIBRARY_STORAGE_OPERATION',operation:'getDatabase',args:[]});if(!r.ok)throw Error(r.error);const d=r.result,items=Object.values(d.providerItems),p=d.providerProfiles[d.providers.playstation.activeProfileId];
- const restored=parseBackup(createBackup(d));document.documentElement.dataset.result=JSON.stringify({records:items.length,owned:items.filter(i=>i.ownership==='owned').length,unknown:items.filter(i=>i.ownership==='unknown').length,subscriptions:items.filter(i=>i.ownership==='subscription').length,refs:new Set(items.map(i=>i.recordRef)).size,history:Object.keys(d.providerHistory).length,source:items[0].metadata.source,binding:p.sourceAccountFingerprint===undefined&&p.accountBinding?.status==='verified'&&p.accountBinding.strength==='legacy-console'?p.accountBinding.hmac.length:0,backupBinding:restored.providerProfiles[p.profileId].accountBinding?.status,roundTrip:(x=>{const c=structuredClone(x);for(const q of Object.values(c.providerProfiles)){delete q.accountBinding;delete q.sourceAccountFingerprint;}return JSON.stringify(c);})(restored)===(x=>{const c=structuredClone(x);for(const q of Object.values(c.providerProfiles)){delete q.accountBinding;delete q.sourceAccountFingerprint;}return JSON.stringify(c);})(d),snapshot:d.providers.playstation.snapshotValidation.itemCount});
-}catch(error){document.documentElement.dataset.result=JSON.stringify({error:error.message});}`));
+function withoutBinding(database) {
+  const copy = structuredClone(database);
+  for (const profile of Object.values(copy.providerProfiles)) {
+    delete profile.accountBinding;
+    delete profile.sourceAccountFingerprint;
+  }
+  return JSON.stringify(copy, (_, value) => {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]));
+  });
+}
+
+const redacted = profile => profile.sourceAccountFingerprint === undefined
+  && profile.accountBinding?.hmac === null && profile.accountBinding?.secretId === null;
+
+try {
+  const response = await chrome.runtime.sendMessage({ type: 'LIBRARY_STORAGE_OPERATION', operation: 'getDatabase', args: [] });
+  if (!response.ok) throw Error(response.error);
+  const database = response.result;
+  const items = Object.values(database.providerItems);
+  const profileId = database.providers.playstation.activeProfileId;
+  const profile = database.providerProfiles[profileId];
+
+  // Read the synthetic committed account separately. Page and backup views redact its binding.
+  const { galacticLibraryStorageInfo } = await libraryStorageArea(chrome, indexedDB).get('galacticLibraryStorageInfo');
+  const store = createIndexedDbStoreAdapter({ indexedDB, generation: galacticLibraryStorageInfo.generation, appVersion: chrome.runtime.getManifest().version });
+  let committed;
+  try { committed = await store.getAccount(profileId); } finally { await store.close(); }
+  const binding = committed.accountBinding;
+  const restored = parseBackup(createBackup(database));
+  const backupProfile = restored.providerProfiles[profileId];
+  document.documentElement.dataset.result = JSON.stringify({
+    records: items.length,
+    owned: items.filter(item => item.ownership === 'owned').length,
+    unknown: items.filter(item => item.ownership === 'unknown').length,
+    subscriptions: items.filter(item => item.ownership === 'subscription').length,
+    refs: new Set(items.map(item => item.recordRef)).size,
+    history: Object.keys(database.providerHistory).length,
+    source: items[0].metadata.source,
+    binding: committed.sourceAccountFingerprint === undefined && binding?.status === 'verified'
+      && binding.strength === 'legacy-console' && /^[a-f0-9]{64}$/.test(binding.hmac),
+    pageRedacted: redacted(profile),
+    backupRedacted: redacted(backupProfile),
+    backupBinding: backupProfile.accountBinding?.status,
+    roundTrip: withoutBinding(restored) === withoutBinding(database),
+    snapshot: database.providers.playstation.snapshotValidation.itemCount
+  });
+} catch (error) {
+  document.documentElement.dataset.result = JSON.stringify({ error: error.message });
+}`));
 const temporary=await mkdtemp(join(tmpdir(),'gl-playstation-native-'));let child,driver,session,exited;
 try{
   const profile=join(temporary,'profile'),stage=join(temporary,'extension');await mkdir(profile);await mkdir(stage);
@@ -46,7 +95,7 @@ try{
   if(firefox&&process.platform==='win32'){const location=execFileSync('powershell.exe',['-NoProfile','-Command','(Get-AppxPackage -Name Mozilla.Firefox).InstallLocation'],{windowsHide:true,encoding:'utf8'}).trim();if(location)candidates.push(join(location,'VFS/ProgramFiles/Firefox Package Root/firefox.exe'));}
   let binary;for(const path of candidates.filter(Boolean))try{await access(path);binary=path;break;}catch{}if(!binary)throw Error('Set CHROME_BIN or FIREFOX_BIN.');
   const port=firefox?await freePort():0;if(firefox)await writeFile(join(profile,'user.js'),`user_pref("marionette.port",${port});\nuser_pref("extensions.update.enabled",false);\nuser_pref("toolkit.telemetry.enabled",false);\nuser_pref("network.captive-portal-service.enabled",false);\n`);
-  child=spawn(binary,firefox?['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank']:['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-extension-debugging','--remote-debugging-pipe',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,stdio:firefox?['ignore','pipe','pipe']:['ignore','pipe','pipe','pipe','pipe']});
+  child=spawn(binary,firefox?['--headless','--no-remote','--profile',profile,'--marionette','--remote-allow-system-access','about:blank']:['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--enable-unsafe-extension-debugging','--remote-debugging-pipe',`--user-data-dir=${profile}`,'about:blank'],{windowsHide:true,env:firefox?{...process.env,MOZ_REMOTE_ALLOW_SYSTEM_ACCESS:'1'}:process.env,stdio:firefox?['ignore','pipe','pipe']:['ignore','pipe','pipe','pipe','pipe']});
   exited=new Promise(done=>child.once('exit',done));child.on('error',()=>{});driver=firefox?await firefoxMarionette(port):chromePipe(child);
   if(firefox){await driver.send('WebDriver:NewSession',{capabilities:{alwaysMatch:{browserName:'firefox'}}});const archive=join(temporary,'extension.zip');await writeFile(archive,runtimeZip(files));await driver.send('Addon:Install',{path:archive,temporary:true});
     await driver.send('Marionette:SetContext',{value:'chrome'});
@@ -59,14 +108,16 @@ try{
   }
   async function navigate(url){if(firefox)await driver.send('WebDriver:Navigate',{url});else{const t=await driver.send('Target.createTarget',{url});session=(await driver.send('Target.attachToTarget',{targetId:t.targetId,flatten:true})).sessionId;await driver.send('Runtime.enable',{},session);}}
   async function wait(script,message){for(let i=0;i<250;i++){const v=await evaluate(script);if(v)return v;await pause(100);}const state=await evaluate('return {url:location.href,ready:document.readyState,status:document.querySelector("#galactic-library-playstation-importer")?.shadowRoot?.querySelector("[data-import-status]")?.textContent};');throw Error(message+' '+JSON.stringify(state));}
-  await navigate(origin+'/recently-purchased');await wait('return !!document.querySelector("#galactic-library-playstation-importer")?.shadowRoot?.querySelector("[data-profile-label]");','Nintendo panel missing');
+  await navigate(origin+'/recently-purchased');await wait('return !!document.querySelector("#galactic-library-playstation-importer")?.shadowRoot?.querySelector("[data-profile-label]");','PlayStation panel missing');
   const root='document.querySelector("#galactic-library-playstation-importer").shadowRoot';
   await evaluate(`const s=${root};s.querySelector('[data-profile-label]').value='Personal';s.querySelector('[data-profile-label]').dispatchEvent(new Event('input'));s.querySelector('[data-profile-confirm]').checked=true;s.querySelector('[data-mode=full]').click();return true;`);
   await wait(`const s=${root};return !s.querySelector('[data-mode=full]').disabled&&/finish loading/.test(s.querySelector('[data-import-status]').textContent);`,'Unloaded purchases were not rejected');
   await evaluate('await loadPurchases();await new Promise(r=>setTimeout(r,50));return true;');
   for(const mode of ['full','incremental']){
+    const before=await evaluate('return window.fixtureRequests;');
     await evaluate(`const s=${root};s.querySelector('[data-mode=${mode}]').click();return true;`);
     await wait(`const s=${root};return !s.querySelector('[data-mode=full]').disabled&&s.querySelector('[data-import-status]').textContent.includes('Saved 60 checked titles');`,'Complete import/quick update did not commit');
+    assert.equal(await evaluate('return window.fixtureRequests;')-before,8,`${mode} reads three purchase pages, checks the first page again, and verifies the account four times`);
   }
   await evaluate('window.fixtureCount=59;return true;');await evaluate(`const s=${root};s.querySelector('[data-mode=full]').click();return true;`);
   await wait(`const s=${root};return !s.querySelector('[data-mode=full]').disabled&&s.querySelector('[data-import-status]').textContent.includes('Saved 59 checked titles');`,'Additive reimport did not finish');
@@ -74,7 +125,20 @@ try{
   await wait(`const s=${root};return !s.querySelector('[data-mode=full]').disabled&&/account or library changed/.test(s.querySelector('[data-import-status]').textContent);`,'Account switch was not blocked');
   const reportUrl=await evaluate('return document.documentElement.dataset.testReportUrl;');await navigate(reportUrl);
   const result=JSON.parse(await wait('return document.documentElement?.dataset.result;','Committed database report unavailable'));
-  assert.equal(result.error,undefined);assert.equal(result.records,60);assert.equal(result.refs,60);assert.equal(result.owned,58);assert.equal(result.unknown,1);assert.equal(result.subscriptions,1);assert.equal(result.history,0);assert.equal(result.binding,64,'keyed console binding');assert.equal(result.backupBinding,'needs-reverify','backup carries no console account value');assert.equal(result.roundTrip,true);assert.equal(result.snapshot,59);assert.equal(result.source,'playstation-web-purchased-library');
+  assert.equal(result.error, undefined);
+  assert.equal(result.records, 60);
+  assert.equal(result.refs, 60);
+  assert.equal(result.owned, 58);
+  assert.equal(result.unknown, 1);
+  assert.equal(result.subscriptions, 1);
+  assert.equal(result.history, 0);
+  assert.equal(result.binding, true, 'keyed console binding remains committed');
+  assert.equal(result.pageRedacted, true, 'page carries no console account value');
+  assert.equal(result.backupRedacted, true, 'backup carries no console account value');
+  assert.equal(result.backupBinding, 'needs-reverify');
+  assert.equal(result.roundTrip, true);
+  assert.equal(result.snapshot, 59);
+  assert.equal(result.source, 'playstation-web-purchased-library');
   console.log('PASS '+(firefox?'Firefox':'Chrome')+' packaged PlayStation: client context, 3-page traversal, 60 rows/59 products, progress, account consent, full/quick/additive reimport, switch rejection, real worker save and backup round trip.');
 
 }finally{
