@@ -18,7 +18,7 @@ export function steamTitleStatuses(titles){
 const STEAM_METADATA_ISSUES=['unsupported','unavailable','absent','missingTitle','invalidTitle','invalidType','conflictingDuplicate','http','authentication','malformed','classification','network','other'];
 export function validateSteamApplications(value){
   object(value,'Steam owned applications');
-  if(value.version!==1||value.source!=='dynamicstore-owned-apps'||value.complete!==true||Object.keys(value).some(k=>!['version','source','complete','appIds','issues','access','previouslyObservedAppIds','packageIds','packageAppIds'].includes(k)))throw Error('Invalid Steam owned application evidence.');
+  if(value.version!==1||value.source!=='dynamicstore-owned-apps'||value.complete!==true||Object.keys(value).some(k=>!['version','source','complete','appIds','issues','access','previouslyObservedAppIds','packageIds','packageAppIds','communityCheckedAppIds'].includes(k)))throw Error('Invalid Steam owned application evidence.');
   const validSteamId=id=>/^\d+$/u.test(id)&&String(Number(id))===id&&Number(id)>=1&&Number(id)<=0xffffffff;
   const ids=strings(value.appIds,50000,10,'Steam owned App IDs');
   if(!Array.isArray(value.appIds)||!ids.length||ids.length!==value.appIds.length||ids.some(id=>!validSteamId(id)))throw Error('Invalid Steam owned application identity.');
@@ -45,7 +45,9 @@ export function validateSteamApplications(value){
   if(value.packageIds!==undefined&&(!Array.isArray(value.packageIds)||packageIds.length!==value.packageIds.length||packageIds.some(id=>!validSteamId(id))))throw Error('Invalid Steam package identity.');
   const packageAppIds=value.packageAppIds===undefined?[]:strings(value.packageAppIds,50000,10,'Steam package App IDs');
   if(value.packageAppIds!==undefined&&(!Array.isArray(value.packageAppIds)||packageAppIds.length!==value.packageAppIds.length||packageAppIds.some(id=>!validSteamId(id)||!owned.has(id))))throw Error('Invalid Steam package application evidence.');
-  return {version:1,source:'dynamicstore-owned-apps',complete:true,appIds:ids.sort((a,b)=>Number(a)-Number(b)),issues,...(accessEvidence.length?{access:accessEvidence}:{}),...(previous.length?{previouslyObservedAppIds:previous.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageIds.length?{packageIds:packageIds.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageAppIds.length?{packageAppIds:packageAppIds.sort((a,b)=>Number(a)-Number(b))}:{})};
+  const communityCheckedAppIds=value.communityCheckedAppIds===undefined?[]:strings(value.communityCheckedAppIds,50000,10,'Steam Community checked App IDs');
+  if(value.communityCheckedAppIds!==undefined&&(!Array.isArray(value.communityCheckedAppIds)||communityCheckedAppIds.length!==value.communityCheckedAppIds.length||communityCheckedAppIds.some(id=>!validSteamId(id)||!owned.has(id))))throw Error('Invalid Steam Community checkpoint evidence.');
+  return {version:1,source:'dynamicstore-owned-apps',complete:true,appIds:ids.sort((a,b)=>Number(a)-Number(b)),issues,...(accessEvidence.length?{access:accessEvidence}:{}),...(previous.length?{previouslyObservedAppIds:previous.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageIds.length?{packageIds:packageIds.sort((a,b)=>Number(a)-Number(b))}:{}),...(packageAppIds.length?{packageAppIds:packageAppIds.sort((a,b)=>Number(a)-Number(b))}:{}),...(communityCheckedAppIds.length?{communityCheckedAppIds:communityCheckedAppIds.sort((a,b)=>Number(a)-Number(b))}:{})};
 }
 
 export const steamApplicationAccess=registry=>{

@@ -116,9 +116,9 @@ test('Chrome and Firefox manifests declare optional_host_permissions without add
   assert.deepEqual(firefoxManifest.optional_permissions, ['notifications']);
 
   // Every registered optional target is declared in both Chrome and Firefox manifests.
-  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 14);
+  assert.equal(OPTIONAL_PROVIDER_TARGETS.length, 15);
   for (const manifest of [chromeManifest, firefoxManifest]) {
-    assert.equal(declaredOptionalOrigins(manifest).length, 14);
+    assert.equal(declaredOptionalOrigins(manifest).length, 15);
     for (const target of OPTIONAL_PROVIDER_TARGETS) {
       assert.equal(isTargetDeclaredInManifest(target, manifest), true, `${target.id} must be declared`);
       for (const file of [...target.js, ...target.css]) {
@@ -126,6 +126,33 @@ test('Chrome and Firefox manifests declare optional_host_permissions without add
       }
     }
   }
+  assert.equal(chromeManifest.optional_host_permissions.includes('https://steamcommunity.com/*'), true);
+  assert.equal(firefoxManifest.optional_host_permissions.includes('https://steamcommunity.com/*'), true);
+  assert.equal(chromeManifest.host_permissions.includes('https://steamcommunity.com/*'), false);
+  assert.equal(firefoxManifest.host_permissions.includes('https://steamcommunity.com/*'), false);
+});
+
+test('fetch-only optional target gl-opt-steam-community registers zero content scripts and never injects into tabs', async () => {
+  const release = await createRelease(undefined, undefined, 'chrome');
+  const manifest = JSON.parse(release.files.get('manifest.json').toString('utf8'));
+  const target = getOptionalTarget('gl-opt-steam-community');
+  assert.ok(target);
+  assert.deepEqual(target.origins, ['https://steamcommunity.com/*']);
+  assert.deepEqual(target.matches, []);
+  assert.deepEqual(target.js, []);
+  assert.deepEqual(target.css, []);
+  const mock = createMockBrowser({
+    manifest,
+    grantedOrigins: ['https://steamcommunity.com/*'],
+    openTabs: [{ id: 99, url: 'https://steamcommunity.com/my/games/?tab=all' }]
+  });
+  const reconciled = await reconcileOptionalContentScripts(mock.browser);
+  assert.equal(reconciled.registered.length, 0);
+  assert.equal(mock.calls.register.length, 0);
+  const inject = await injectIntoOpenTabs('gl-opt-steam-community', mock.browser);
+  assert.equal(inject.injectedTabs.length, 0);
+  assert.equal(inject.reason, 'no-content-script');
+  assert.equal(mock.calls.executeScript.length, 0);
 });
 
 test('an already-injected provider tab loses scan and commit authority after revocation', () => withWorker(async ({dispatch, memory}) => {

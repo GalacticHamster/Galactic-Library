@@ -17,6 +17,18 @@
   };
   const titleText=value=>typeof value==='string'?value.replace(/\s+/gu,' ').trim():'';
   const licenseKey=value=>titleText(value).replace(/[\u2122\u2120\u00ae\u00a9]/gu,' ').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();
+  function readStoreSteamId() {
+    try {
+      const raw = global.document?.getElementById?.('application_config')?.getAttribute?.('data-userinfo');
+      if (typeof raw !== 'string' || !raw) return null;
+      const parsed = JSON.parse(raw);
+      if (parsed?.logged_in === false) return null;
+      const id = typeof parsed?.steamid === 'string' ? parsed.steamid.trim() : '';
+      return /^\d{17}$/u.test(id) ? id : null;
+    } catch {
+      return null;
+    }
+  }
   function setDiagnosticSampling(enabled){sampling=enabled===true;sampleGeneration++;lastSample=null;return {enabled:sampling,notice:'Sampled App IDs may reveal part of your Steam library. They stay in this page and are never included in timing exports.'};}
   function getDiagnosticSample(){return sampling&&lastSample?JSON.parse(JSON.stringify(lastSample)):null;}
   function sampleOutcome(sample,id,outcome,item,returnedEntry){
@@ -180,12 +192,12 @@
     }
   }
 
-  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false,knownPackageIds=null,knownPackageAppIds=null,includeLicenses=false}={}) {
+  async function fetchOwnedSteamGames(reportProgress = () => {}, knownAppIds = null,{diagnostics=false,knownPackageIds=null,knownPackageAppIds=null,includeLicenses=false,includeCommunityFallback=false,knownCommunityCheckedAppIds=null,storeSteamId=null}={}) {
     const generation=++sampleGeneration,sample=sampling?{groups:{}}:null;lastSample=null;
-    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses},sample);}
+    try{return await acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,storeSteamId},sample);}
     finally{if(sample&&sampling&&generation===sampleGeneration)lastSample={format:2,outcomeVersion:3,provider:'steam',sampleLimitPerOutcome:SAMPLE_LIMIT,notice:'These App IDs may reveal part of your Steam library. No titles, accounts or credentials are included.',groups:Object.fromEntries(OUTCOMES.filter(kind=>sample.groups[kind]?.length).map(kind=>[kind,sample.groups[kind]]))};}
   }
-  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses},sample){
+  async function acquireOwnedSteamGames(reportProgress,knownAppIds,{diagnostics,knownPackageIds,knownPackageAppIds,includeLicenses,includeCommunityFallback,knownCommunityCheckedAppIds,storeSteamId},sample){
     let account,ownedStatus;
     try{
       let ownedResponse;try{ownedResponse=await fetch('/dynamicstore/userdata/', { credentials: 'same-origin', cache: 'no-store', signal: globalThis.AbortSignal?.timeout(20_000) });}catch{throw failure('network');}
@@ -420,6 +432,88 @@
       if (offset + STORE_ITEMS_BATCH_SIZE < packageOnlyList.length) await wait(BETWEEN_BATCHES_MS);
     }
 
+    // Optional first-party Steam Community fallback for owned AppIDs whose
+    // storefront metadata returned unavailable (e.g. delisted base games).
+    // Requires explicit optional host permission for https://steamcommunity.com/*
+    // and strict SteamID64 account continuity with the signed-in Store tab.
+    // On unchanged Quick Updates, already-checked unresolved IDs are skipped
+    // with zero Community requests.
+    const knownCommunityCheckedSet = new Set(incremental && Array.isArray(knownCommunityCheckedAppIds) ? knownCommunityCheckedAppIds.map(appId).filter(Boolean) : []);
+    const preservedCommunityChecked = incremental ? [...knownCommunityCheckedSet].filter(id => ownedAppSet.has(id)) : [];
+    const unavailableIds = [...outcomes.entries()].filter(([, kind]) => kind === 'unavailable').map(([id]) => id);
+    const newlyCheckedCommunityIds = [];
+    let communityFallbackRequests = 0;
+    let communityRecoveredCount = 0;
+    let communityAuxiliaryCount = 0;
+    let communityFallbackStatus = 'skipped';
+    if (includeCommunityFallback && unavailableIds.length > 0) {
+      const needsCommunityCheck = !incremental || unavailableIds.some(id => !knownCommunityCheckedSet.has(id));
+      if (!needsCommunityCheck) {
+        communityFallbackStatus = 'cached';
+      } else {
+        const expectedSteamId = (typeof storeSteamId === 'string' && /^\d{17}$/u.test(storeSteamId.trim()))
+          ? storeSteamId.trim()
+          : readStoreSteamId();
+        if (!expectedSteamId) {
+          communityFallbackStatus = 'no-store-identity';
+        } else if (typeof global.chrome?.runtime?.sendMessage === 'function') {
+          try {
+            reportProgress({ completed: appIdsToResolve.length, total: appIdsToResolve.length, ownedApps: appIds.length, games: [...itemsById.values()].filter((item) => item.mediaType === 'game').length, phase: 'community-fallback' });
+            const reply = await global.chrome.runtime.sendMessage({
+              type: 'FETCH_STEAM_COMMUNITY_FALLBACK',
+              expectedSteamId,
+              appIds: unavailableIds
+            });
+            communityFallbackStatus = typeof reply?.status === 'string' ? reply.status : 'error';
+            if (reply?.ok && reply.status === 'ok') {
+              communityFallbackRequests = 1;
+              const matchedCandidates = [];
+              for (const entry of Array.isArray(reply.matched) ? reply.matched : []) {
+                const id = appId(entry?.appId);
+                const title = titleText(entry?.title);
+                if (!id || !title || !unavailableIds.includes(id) || itemsById.has(id)) continue;
+                const pkgIds = packageIdsByAppId.get(id);
+                matchedCandidates.push({
+                  providerItemId: id,
+                  title,
+                  mediaType: 'game',
+                  ownership: subscriptions.has(id) ? 'subscription' : autoGrants.has(id) ? 'unknown' : 'owned',
+                  metadata: {
+                    source: 'steam-store-browse-items',
+                    steamMetadataSource: 'steam-community-games',
+                    ownershipBasis: subscriptions.has(id) ? 'master-subscription' : autoGrants.has(id) ? 'auto-grant' : 'owned-app-index',
+                    ...(pkgIds?.length ? { steamPackageIds: [...pkgIds].sort((a, b) => Number(a) - Number(b)).slice(0, 50) } : {})
+                  }
+                });
+              }
+              const decisions = await validateSteamTitleBatch(matchedCandidates);
+              for (const item of matchedCandidates) {
+                if (decisions.get(item.providerItemId) !== 'valid') continue;
+                itemsById.set(item.providerItemId, item);
+                unresolvedById.delete(item.providerItemId);
+                outcome(item.providerItemId, 'games', { name: item.title, type: 0 }, true);
+                communityRecoveredCount++;
+              }
+              for (const entry of Array.isArray(reply.auxiliary) ? reply.auxiliary : []) {
+                const id = appId(entry?.appId);
+                const title = titleText(entry?.title);
+                if (!id || !unavailableIds.includes(id) || itemsById.has(id)) continue;
+                unsupportedIds.add(id);
+                unresolvedById.delete(id);
+                outcome(id, 'unsupported', { ...(title ? { name: title } : {}) }, true);
+                communityAuxiliaryCount++;
+              }
+              for (const id of unavailableIds) {
+                if (!itemsById.has(id)) newlyCheckedCommunityIds.push(id);
+              }
+            }
+          } catch {
+            communityFallbackStatus = 'error';
+          }
+        }
+      }
+    }
+
     // Optional same-origin /account/licenses/ enrichment for unambiguous
     // acquisition dates and methods. Strictly non-fatal and skipped on
     // unchanged Quick Updates.
@@ -474,6 +568,7 @@
     const finalPackageIds = [...new Set([...preservedPackageIds, ...resolvedPackageIds])].filter(id => ownedPackageSet.has(id)).sort((a, b) => Number(a) - Number(b));
     const finalPackageAppIds = [...new Set([...preservedPackageAppIds, ...admittedPackageAppIds])].filter(id => !ownedAppSet.has(id)).sort((a, b) => Number(a) - Number(b));
     const allOwnedAppIds = [...new Set([...appIds, ...finalPackageAppIds])].sort((a, b) => Number(a) - Number(b));
+    const finalCommunityCheckedAppIds = [...new Set([...preservedCommunityChecked, ...newlyCheckedCommunityIds])].filter(id => ownedAppSet.has(id) && !itemsById.has(id)).sort((a, b) => Number(a) - Number(b));
     const access=allOwnedAppIds.flatMap(id=>subscriptions.has(id)?[{appId:id,basis:'master-subscription'}]:autoGrants.has(id)?[{appId:id,basis:'auto-grant'}]:[]).sort((a,b)=>Number(a.appId)-Number(b.appId));
 
     const aggregate=()=>({outcomeVersion:3,ownedListRead:true,ownedIdCount:allOwnedAppIds.length,candidateCount:appIdsToResolve.length+admittedPackageAppIds.length,attemptedCount:outcomes.size,titleRequests,failedRequests:failedRequestCount,unresolvedCount:unresolvedById.size,malformedRows,canonicalTitleRejected,
@@ -490,7 +585,8 @@
       issues:[...issueEvidence.values()].sort((a,b)=>Number(a.appId)-Number(b.appId)),
       ...(access.length?{access}:{}),
       ...(finalPackageIds.length?{packageIds:finalPackageIds}:{}),
-      ...(finalPackageAppIds.length?{packageAppIds:finalPackageAppIds}:{})
+      ...(finalPackageAppIds.length?{packageAppIds:finalPackageAppIds}:{}),
+      ...(finalCommunityCheckedAppIds.length?{communityCheckedAppIds:finalCommunityCheckedAppIds}:{})
     };
     return {
       items,
@@ -502,6 +598,10 @@
       licenseRequests,
       licensesMatched,
       packageDiscoveredAppCount:admittedPackageAppIds.length,
+      communityFallbackRequests,
+      communityRecoveredCount,
+      communityAuxiliaryCount,
+      communityFallbackStatus,
       metadataOutcomes,
       ...(firstFailure?{failureSummary:failureLabel(firstFailure)}:{}),
       ...(diagnostics?{diagnostics:aggregate()}:{}),

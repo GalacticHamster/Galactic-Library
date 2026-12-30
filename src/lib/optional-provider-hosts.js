@@ -101,6 +101,12 @@ export const OPTIONAL_PROVIDER_TARGETS = Object.freeze([
     origins: ['https://www.izneo.com/*'], matches: ['https://www.izneo.com/fr/bibliotheque*','https://www.izneo.com/en/library*','https://www.izneo.com/de/library*','https://www.izneo.com/de/bibliothek*','https://www.izneo.com/nl/library*','https://www.izneo.com/nl/bibliotheek*','https://www.izneo.com/it/library*','https://www.izneo.com/it/libreria*'],
     js: ['shared/theme.js','src/providers/floating-panel.js','src/providers/izneo.js','src/providers/purchased-books-content.js'],
     css: ['shared/theme.css'], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'live-account-validated'
+  }),
+  freezeTarget({
+    id: 'gl-opt-steam-community', provider: 'steam', marketplace: null,
+    label: 'Steam Community (steamcommunity.com)', origin: 'https://steamcommunity.com',
+    origins: ['https://steamcommunity.com/*'], matches: [],
+    js: [], css: [], runAt: 'document_idle', world: 'ISOLATED', validationLevel: 'live-account-validated'
   })
 ]);
 
@@ -278,7 +284,8 @@ export async function reconcileOptionalContentScripts(browser = globalThis.chrom
       }
     }
     const existing = existingById.get(target.id);
-    if (granted) {
+    const hasContentScript = Boolean(target.js?.length && target.matches?.length);
+    if (granted && hasContentScript) {
       if (!existing) toRegister.push(contentScriptDefinition(target));
       else if (!registrationMatchesTarget(existing, target)) toUpdate.push(contentScriptDefinition(target));
       else summary.kept.push(target.id);
@@ -338,6 +345,7 @@ export async function injectIntoOpenTabs(targetId, browser = globalThis.chrome, 
   const result = { targetId, matchedTabs: 0, injectedTabs: [], skippedTabs: [], failedTabs: [], reason: null };
   const target = getOptionalTarget(targetId, targets);
   if (!target) return { ...result, reason: 'unknown-target' };
+  if (!target.js?.length || !target.matches?.length) return { ...result, reason: 'no-content-script' };
   const status = await hasOptionalHostPermission(targetId, browser, { targets });
   if (!status.granted) return { ...result, reason: status.reason ?? 'not-granted' };
   if (typeof browser?.tabs?.query !== 'function' || typeof browser?.scripting?.executeScript !== 'function') {

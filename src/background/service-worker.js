@@ -45,7 +45,8 @@ import {VALIDATION_CERTIFICATE_KEY,createPersistentCertificateArea} from '../lib
 import {INSTALL_SECRET_META_KEY} from '../lib/account-binding.js';
 import {defaultYieldScheduler} from '../lib/cooperative-work.js';
 import {getNormalizationCacheStats} from '../lib/normalization-cache.js';
-import {createOptionalHostCoordinator, needsOptionalProviderSiteAccess, requireProviderSiteAccess} from '../lib/optional-provider-hosts.js';
+import {createOptionalHostCoordinator, hasOptionalHostPermission, needsOptionalProviderSiteAccess, requireProviderSiteAccess} from '../lib/optional-provider-hosts.js';
+import {fetchSteamCommunityFallback} from '../lib/steam-community.js';
 import {isAudibleOrigin,resolveAudibleMarketplace} from '../lib/provider-i18n.js';
 import {parseLibroFmCsv} from '../lib/libro-fm-csv.js';
 
@@ -489,6 +490,18 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     try { sendResponse({ ok: true, statuses: steamTitleStatuses(request.titles) }); } catch (error) { sendResponse({ ok: false, error: error.message }); }
     return undefined;
   }
+  if (request?.type === 'FETCH_STEAM_COMMUNITY_FALLBACK') {
+    if (!isProviderImportPage('steam', sender.url) || !sender.tab?.id) { sendResponse({ ok: false, error: 'Steam Community lookup is available only from the Steam Store tab.' }); return undefined; }
+    (async () => {
+      const perm = await hasOptionalHostPermission('gl-opt-steam-community', chrome);
+      if (!perm.granted) return { ok: true, status: 'permission-not-granted', matched: [], auxiliary: [] };
+      const result = await fetchSteamCommunityFallback({ expectedSteamId: request.expectedSteamId, appIds: request.appIds });
+      return { ok: true, ...result };
+    })()
+      .then((result) => sendResponse(result))
+      .catch(() => sendResponse({ ok: true, status: 'network', matched: [], auxiliary: [] }));
+    return true;
+  }
   if (request?.type === 'VALIDATE_KINDLE_ITEMS') {
     if (!isProviderImportPage('kindle', sender.url) || !sender.tab?.id) { sendResponse({ ok: false, error: 'Kindle validation is available only from the Kindle library tab.' }); return undefined; }
     try { sendResponse({ ok: true, statuses: kindleItemStatuses(request.items) }); } catch { sendResponse({ ok: false, error: 'Kindle page validation was unavailable. Reload the library page and retry.' }); }
@@ -754,7 +767,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
           }
           : request.provider === 'fanatical'
             ? fanaticalSyncState(state.syncState)
-            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unlistedOwnedIds: state.syncState?.unlistedOwnedIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
+            : { knownProviderItemIds, ...(request.provider === 'steam' ? { knownPackageIds: state.syncState?.applications?.packageIds ?? [], knownPackageAppIds: state.syncState?.applications?.packageAppIds ?? [], knownCommunityCheckedAppIds: state.syncState?.applications?.communityCheckedAppIds ?? [] } : {}), ...(completedPurchaseKeys ? { completedPurchaseKeys, knownBundleKeys: completedPurchaseKeys, unresolvedPurchaseKeys } : {}), ...(['gog', 'amazon-video', 'amazon-games', 'kindle', 'fandango-at-home', 'audible', 'kobo'].includes(request.provider) ? { listingIncomplete: state.syncState?.listingIncomplete === true, ...(request.provider === 'gog' ? { knownPackIds: state.syncState?.knownPackIds ?? [], unlistedOwnedIds: state.syncState?.unlistedOwnedIds ?? [], unresolvedOwnedIds: state.syncState?.unresolvedOwnedIds ?? [] } : {}), ...(request.provider === 'kobo' ? { pendingKoboScopes: state.syncState?.pendingKoboScopes ?? [], requiredKoboScopes: koboRequiredScopes(database, activeId) } : {}) } : {}), ...(request.provider === 'amazon-games' ? { pendingWindows: state.syncState?.pendingWindows ?? [] } : {}), ...(request.provider === 'audible' && state.syncState?.audibleHistory ? { audibleHistory: state.syncState.audibleHistory } : {}), ...(knownItemTitles ? { knownItemTitles } : {}) }
       });
     })
       .catch((error) => reply({ ok: false, error: error.message, ...accountResolution(error) }));

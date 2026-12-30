@@ -4,7 +4,7 @@ Quick update reads Steam's owned-ID list and resolves metadata only for IDs not
 already saved in the selected provider/account. Candidates include retries and
 unsupported types; they are not necessarily new purchases or missing games.
 
-**GL 1.5 Milestone D update:** Steam acquisition now also reads `rgOwnedPackages` (allowing built-in package `0` and skipping it when querying) to recover package-only base games and package provenance, admits types `6` (`software`), `7` (`movie`), `11` (`game-addon` soundtracks with `steamAppType: 'music'`), and parent-linked `14` (`game-addon` expansions with `steamAppType: 'expansion'`), and enriches unambiguous acquisition dates via optional non-fatal `/account/licenses/`. Unparented type-14 entries (such as hardware) remain `unsupported`.
+**GL 1.5 Milestone D update:** Steam acquisition now also reads `rgOwnedPackages` (allowing built-in package `0` and skipping it when querying) to recover package-only base games and package provenance, admits types `6` (`software`), `7` (`movie`), `11` (`game-addon` soundtracks with `steamAppType: 'music'`), and parent-linked `14` (`game-addon` expansions with `steamAppType: 'expansion'`), enriches unambiguous acquisition dates via optional non-fatal `/account/licenses/`, and supports an explicit optional host permission (`https://steamcommunity.com/*`, `gl-opt-steam-community`) for first-party Steam Community delisted-game metadata recovery (`steamcommunity.com/my/games/?tab=all`) gated by strict SteamID64 continuity between Steam Store and Steam Community. Unparented type-14 entries (such as hardware) and Community auxiliary test/unstable clients remain `unsupported`, while hidden/delisted/promotional DLCs absent from both Store and Community remain preserved as owned-ID evidence in `applications.appIds` and `issues`.
 
 **October 24 update:** The [B4-Steam release entry](1.0-release-checklist.md#b4-steam-complete-ownership-index-with-unavailable-metadata)
 supersedes the former full-import failure behavior described historically below.
@@ -41,10 +41,16 @@ new permissions, metadata endpoints or storage schema are introduced.
    differing result/visibility evidence, become `conflictingDuplicate` in either
    row order. A valid but different `appid` is never reassigned using `id`.
    Package/bundle IDs and missing namespaces cannot establish app correlation.
-5. Require explicit type 0 (game) or 4 (DLC) and a usable string name. DLC parent
-   IDs are optional relationships, not a saving prerequisite. Ownership evidence
-   comes from membership in the owned-ID selection with the access exceptions
-   documented in B4-Steam, not a public metadata lookup.
+5. Require an explicit supported application type (`0` game, `4` DLC, `6` software, `7` movie, `11` soundtrack, or parent-linked `14` expansion; historical pre-1.5 behavior admitted only `0` and `4`) and a usable string name. DLC parent
+   IDs are optional relationships for type `4` and `11`, not a saving prerequisite (type `14` requires a parent App ID so unparented hardware stays `unsupported`). Ownership evidence
+   comes from membership in the owned-ID or owned-package selection with the access exceptions
+   documented in B4-Steam, not a public metadata lookup. When the user grants the optional
+   `https://steamcommunity.com/*` host permission, owned App IDs that return `unavailable`
+   from `IStoreBrowseService/GetItems/v1` may additionally resolve delisted base-game titles
+   from the authenticated `steamcommunity.com/my/games/?tab=all` SSR payload after verifying
+   exact SteamID64 continuity with the signed-in Steam Store tab; auxiliary test/unstable
+   clients are classified `unsupported`, and already-checked unresolved IDs are recorded in
+   `applications.communityCheckedAppIds` so unchanged Quick updates issue zero Community requests.
 
 Earlier fixes retain valid neighbors in malformed batches and prevent null types
 from becoming games. The current ID correction is demonstrated offline: owned
@@ -69,7 +75,7 @@ show omitted IDs, nameless rows, malformed/extra rows and duplicates independent
 
 Version 3 acquisition outcomes partition attempted candidate IDs. Priority is
 conflicting duplicates, correlated unavailability, invalid type, unsupported type, title checks, then valid
-game/DLC. Thus an unsupported type without a name remains unsupported; a row
+admitted media (`games`, `dlc`, `software`, `movies`; historically game/DLC only in pre-1.5). Thus an unsupported type without a name remains unsupported; a row
 with both invalid type and invalid name is `invalidType`. Secondary name-presence
 information can appear in an explicitly exported sample.
 
@@ -93,7 +99,7 @@ information can appear in an explicitly exported sample.
 The sanitizer accepts legacy `missing` and version-2 reports without changing
 their historical meanings; new acquisition never emits `missing`. Owned-list failure is separate: `ownedListRead:false`, zero title
 attempts and `firstFailure.stage:'owned-list'`, without classifying unattempted IDs.
-Games + DLC = captured records. Other outcomes except unsupported sum to unique
+`games` + `dlc` + `software` + `movies` = captured records (historically `games` + `dlc` before GL 1.5). Other outcomes except unsupported sum to unique
 unresolved IDs. All outcomes sum to attempted IDs, which may be fewer than
 candidates after an aborted full scan. Unsupported types alone are not failures.
 

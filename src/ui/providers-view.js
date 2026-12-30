@@ -148,6 +148,31 @@ export function createProvidersView({select,rename,preview,remove,reset,openProv
        row.append(label,revoke);accountHost.append(row);
        refreshAudibleControls().catch(()=>{});
      }
+     if(site.provider==='steam'){
+       const communityTarget=getOptionalTarget('gl-opt-steam-community');
+       if(communityTarget){
+         accountHost.append(node('p','Optional: allow Steam Community access to recover delisted Steam games missing from Steam Store. Ordinary Steam imports work without it.'));
+         const communityRow=node('p');communityRow.className='actions';
+         const enableCommunity=button('Enable Steam Community fallback',async()=>{
+           const perm=await requestOptionalHostPermission(communityTarget.id,globalThis.chrome);
+           if(!perm.granted){status.textContent='Optional Steam Community access was not granted. Ordinary Steam imports continue to work without it.';return;}
+           enableCommunity.hidden=true;revokeCommunity.hidden=false;
+           status.textContent='Enabled optional Steam Community access. The next Steam Quick update or Full rescan will check for delisted games.';
+         });
+         const revokeCommunity=button('Revoke Steam Community access',async()=>{
+           const res=await revokeOptionalHostPermission(communityTarget.id,globalThis.chrome);
+           revokeCommunity.hidden=true;enableCommunity.hidden=false;
+           status.textContent=res.removed?'Removed optional Steam Community access. Previously imported Steam games remain in your library.':'Optional Steam Community access was already inactive.';
+         });
+         enableCommunity.hidden=false;revokeCommunity.hidden=true;
+         hasOptionalHostPermission(communityTarget.id,globalThis.chrome).then(perm=>{
+           enableCommunity.hidden=perm.granted;
+           revokeCommunity.hidden=!perm.granted;
+         }).catch(()=>{});
+         communityRow.append(enableCommunity,revokeCommunity);
+         accountHost.append(communityRow);
+       }
+     }
      const target=getOptionalTarget('gl-opt-'+site.provider);
      if(target){
        const controls=node('p');controls.className='actions';

@@ -102,6 +102,7 @@
   "src/lib/reading.js",
   "src/lib/relationships.js",
   "src/lib/reminders.js",
+  "src/lib/steam-community.js",
   "src/lib/storage-interface.js",
   "src/lib/storage-protocol.js",
   "src/lib/storage.js",

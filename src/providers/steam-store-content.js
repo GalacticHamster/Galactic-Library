@@ -45,6 +45,10 @@
           status.textContent = `Checking Steam packages: ${completed}/${total} checked.`;
           return;
         }
+        if (phase === 'community-fallback') {
+          status.textContent = 'Checking optional Steam Community library for delisted titles...';
+          return;
+        }
         const retryingTitles = phase === 'retrying-titles';
         status.textContent = retryingTitles
           ? `Steam is checking titles one at a time: ${completed}/${total} apps checked; ${games} games found so far.`
@@ -53,7 +57,9 @@
         diagnostics: Boolean(timing),
         knownPackageIds: fullRescan ? null : state.syncState?.knownPackageIds ?? [],
         knownPackageAppIds: fullRescan ? null : state.syncState?.knownPackageAppIds ?? [],
-        includeLicenses: true
+        knownCommunityCheckedAppIds: fullRescan ? null : state.syncState?.knownCommunityCheckedAppIds ?? [],
+        includeLicenses: true,
+        includeCommunityFallback: true
       });
       fetchEnd?.();
       const { items, unresolvedApps } = result;
@@ -76,6 +82,9 @@
       const totalsText = `${response.gameCount} games, ${response.addOnCount??0} add-ons${extras.length ? `, ${extras.join(', ')}` : ''}`;
       const changed=!state.hasFullBaseline?`Imported ${totalsText}.`:c?`${c.gamesAdded} new games, ${c.gamesUpdated} updated; ${c.addOnsAdded} new add-ons, ${c.addOnsUpdated} updated.`:'Library saved.';
       const details=[];
+      if(result.communityRecoveredCount)details.push(`Recovered ${result.communityRecoveredCount} delisted ${result.communityRecoveredCount===1?'game':'games'} via Steam Community.`);
+      if(result.communityFallbackStatus==='signed-out')details.push('Steam Community was signed out; delisted-game lookup was skipped.');
+      if(result.communityFallbackStatus==='account-mismatch')details.push('Steam Community is signed into a different account; delisted-game lookup was skipped.');
       if(unresolvedApps.length)details.push(`${unresolvedApps.length} applications still need title or type information. Their access evidence is saved for later identification.`);
       if(result.unsupportedAppCount)details.push(`${result.unsupportedAppCount} other ${result.unsupportedAppCount===1?'application is':'applications are'} saved separately from catalog media.`);
       status.textContent = `${fullRescan?'Steam import':'Quick update'} complete. ${changed} ${totalsText} currently recorded. ${details.join(' ')} Earlier saved titles were kept.${unlinkedAddOnCount?` ${unlinkedAddOnCount} add-ons have no saved parent title.`:''}`;

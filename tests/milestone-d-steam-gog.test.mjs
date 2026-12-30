@@ -5,6 +5,7 @@ import vm from 'node:vm';
 import { steamTitleStatuses } from '../src/lib/provider-state.js';
 import { createBackup, parseBackup } from '../src/lib/storage.js';
 import { effectiveOwnershipRecord } from '../src/lib/ownership.js';
+import { parseSteamCommunityGamesHtml, fetchSteamCommunityFallback, isSteamCommunityAuxiliaryTitle } from '../src/lib/steam-community.js';
 import { withWorker, snapshotFixture } from './storage.js';
 import { providerContext } from './provider-snapshots.js';
 
@@ -473,3 +474,226 @@ test('Steam & GOG Milestone D: profile isolation, permanent vs temporary Steam a
   assert.deepEqual(gogProfiles.find(p => p.nickname === 'Alt').state.syncState.knownPackIds, ['600']);
   assert.deepEqual(parseBackup(createBackup(db)), db);
 }));
+
+function buildSteamCommunityHtml({ steamId = '76561198000000001', loggedIn = true, ownProfile = true, loaderSteamId = steamId, games = [] } = {}) {
+  const payload = {
+    UserConfig: { logged_in: loggedIn, steamid: steamId },
+    loaderData: [{ bOwnProfile: ownProfile, steamid: loaderSteamId }],
+    renderContext: {
+      queryData: JSON.stringify({
+        queries: [{ state: { data: games } }]
+      })
+    }
+  };
+  return `<!doctype html><html><head></head><body><script id="valve-ssr-data" type="application/json">${JSON.stringify(payload)}</script></body></html>`;
+}
+
+test('Steam Community SSR parser enforces SteamID64 continuity, recovers delisted games, and excludes auxiliary/shared entries', async () => {
+  const steamId = '76561198000000001';
+  const delisted = [
+    { appid: 4540, name: 'Titan Quest' },
+    { appid: 44320, name: 'DiRT 3' },
+    { appid: 91310, name: 'Dead Island' },
+    { appid: 321040, name: 'DiRT 3 Complete Edition' },
+    { appid: 368420, name: 'Mirage: Arcane Warfare' },
+    { appid: 410700, name: 'System Shock: Classic' },
+    { appid: 567090, name: '8-Bit Bayonetta' },
+    { appid: 834450, name: 'Rex Rumpus' }
+  ];
+  const auxiliary = [
+    { appid: 367540, name: 'Starbound - Unstable' },
+    { appid: 596350, name: 'Paladins - Public Test' },
+    { appid: 858460, name: 'SMITE - Public Test' }
+  ];
+  const shared = [{ appid: 999001, name: 'Borrowed Game', family_shared: true }];
+  const unrequested = [{ appid: 999002, name: 'Unrequested Game' }];
+  const html = buildSteamCommunityHtml({ steamId, games: [...delisted, ...auxiliary, ...shared, ...unrequested] });
+  const mockFetch = payloadHtml => async () => ({ ok: true, status: 200, url: 'https://steamcommunity.com/my/games/?tab=all', text: async () => payloadHtml });
+
+  const parsed = parseSteamCommunityGamesHtml(html);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.loggedIn, true);
+  assert.equal(parsed.ownProfile, true);
+  assert.equal(parsed.steamId, steamId);
+  assert.equal(parsed.games.some(g => g.appId === '999001'), false, 'family_shared entries must be excluded');
+
+  const requestedIds = [...delisted, ...auxiliary, ...shared, { appid: 999003 }].map(g => String(g.appid));
+  const ok = await fetchSteamCommunityFallback({ expectedSteamId: steamId, appIds: requestedIds, fetchImpl: mockFetch(html) });
+  assert.equal(ok.status, 'ok');
+  assert.equal(ok.matched.length, 8);
+  assert.deepEqual(ok.matched.map(m => m.appId), delisted.map(g => String(g.appid)).sort((a, b) => Number(a) - Number(b)));
+  assert.deepEqual(ok.auxiliary.map(a => a.appId), ['367540', '596350', '858460']);
+  assert.equal(ok.matched.some(m => m.appId === '999001' || m.appId === '999002'), false);
+
+  // Auxiliary title classification
+  assert.equal(isSteamCommunityAuxiliaryTitle('Starbound - Unstable'), true);
+  assert.equal(isSteamCommunityAuxiliaryTitle('Paladins - Public Test'), true);
+  assert.equal(isSteamCommunityAuxiliaryTitle('SMITE - Public Test'), true);
+  assert.equal(isSteamCommunityAuxiliaryTitle('PUBG: Test Server'), true);
+  assert.equal(isSteamCommunityAuxiliaryTitle('System Shock: Classic'), false);
+  assert.equal(isSteamCommunityAuxiliaryTitle('8-Bit Bayonetta'), false);
+
+  // Signed-out Community fails closed
+  const signedOut = await fetchSteamCommunityFallback({ expectedSteamId: steamId, appIds: requestedIds, fetchImpl: mockFetch(buildSteamCommunityHtml({ steamId, loggedIn: false, games: delisted })) });
+  assert.equal(signedOut.status, 'signed-out');
+  assert.deepEqual(signedOut.matched, []);
+
+  // Account mismatch (different UserConfig.steamid or non-own profile) fails closed
+  const wrongAccount = await fetchSteamCommunityFallback({ expectedSteamId: steamId, appIds: requestedIds, fetchImpl: mockFetch(buildSteamCommunityHtml({ steamId: '76561198000000999', games: delisted })) });
+  assert.equal(wrongAccount.status, 'account-mismatch');
+  assert.deepEqual(wrongAccount.matched, []);
+
+  const notOwn = await fetchSteamCommunityFallback({ expectedSteamId: steamId, appIds: requestedIds, fetchImpl: mockFetch(buildSteamCommunityHtml({ steamId, ownProfile: false, games: delisted })) });
+  assert.equal(notOwn.status, 'account-mismatch');
+  assert.deepEqual(notOwn.matched, []);
+});
+
+test('Steam Milestone D optional Community fallback: permission denied/granted/revoked, mismatch, Quick Update caching, and backup/restore', () => withWorker(async w => {
+  const storeSteamId = '76561198000000001';
+  let communityGranted = false;
+  let communityFetchCount = 0;
+  let communityHtml = buildSteamCommunityHtml({
+    steamId: storeSteamId,
+    games: [
+      { appid: 4540, name: 'Titan Quest' },
+      { appid: 44320, name: 'DiRT 3' },
+      { appid: 91310, name: 'Dead Island' },
+      { appid: 321040, name: 'DiRT 3 Complete Edition' },
+      { appid: 368420, name: 'Mirage: Arcane Warfare' },
+      { appid: 410700, name: 'System Shock: Classic' },
+      { appid: 567090, name: '8-Bit Bayonetta' },
+      { appid: 834450, name: 'Rex Rumpus' },
+      { appid: 367540, name: 'Starbound - Unstable' },
+      { appid: 596350, name: 'Paladins - Public Test' },
+      { appid: 858460, name: 'SMITE - Public Test' }
+    ]
+  });
+
+  globalThis.chrome.permissions = {
+    contains: async ({ origins = [] }) => origins.every(o => o === 'https://steamcommunity.com/*' && communityGranted)
+  };
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    if (String(url) === 'https://steamcommunity.com/my/games/?tab=all') {
+      assert.equal(init?.credentials, 'include');
+      communityFetchCount++;
+      return { ok: true, status: 200, url: 'https://steamcommunity.com/my/games/?tab=all', text: async () => communityHtml };
+    }
+    return origFetch(url, init);
+  };
+
+  try {
+    // Reject non-Steam sender on FETCH_STEAM_COMMUNITY_FALLBACK
+    const badSender = await w.dispatch({ type: 'FETCH_STEAM_COMMUNITY_FALLBACK', expectedSteamId: storeSteamId, appIds: ['4540'] }, gogSender);
+    assert.equal(badSender.ok, false);
+
+    // Seed pre-Milestone-D Steam library with manual correction on existing game 100
+    const seed = [{ providerItemId: '100', title: 'Existing Game', mediaType: 'game', ownership: 'owned', metadata: { source: 'steam-store-browse-items' } }];
+    await w.pageA.replaceProviderItems('steam', seed, { profileLabel: 'Main', fullSyncAt: '2026-01-01T00:00:00.000Z' }, snapshotFixture('steam', seed));
+    let db = await w.pageA.getDatabase();
+    const existingRec = Object.values(db.providerItems).find(i => i.providerItemId === '100');
+    await w.pageA.saveOwnershipReview(existingRec.recordRef, { ownership: 'returned', note: 'Keep Steam correction', evidenceDate: '2026-01-02' });
+
+    const ownedApps = [100, 4540, 44320, 91310, 321040, 368420, 410700, 567090, 834450, 367540, 596350, 858460, 777001];
+    const makeSteam = () => steamHarness(url => {
+      if (url.startsWith('/dynamicstore/userdata/')) return { body: { rgOwnedApps: ownedApps, rgOwnedPackages: [], rgMasterSubApps: [], rgAutoGrantApps: [] } };
+      const input = parseSteamInput(url);
+      return {
+        body: {
+          response: {
+            store_items: input.ids.map(({ appid }) => appid === 100
+              ? { appid: 100, type: 0, name: 'Existing Game' }
+              : { item_type: 0, id: appid, success: 15 })
+          }
+        }
+      };
+    }, { validate: req => w.dispatch(req, steamSender) });
+
+    // 1. Permission NOT granted: Quick Update succeeds cleanly, 0 Community fetches, communityCheckedAppIds stays unset
+    const s1 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, steamSender);
+    const r1 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, s1.syncState.knownProviderItemIds, {
+      includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: s1.syncState.knownCommunityCheckedAppIds,
+      storeSteamId
+    }));
+    assert.equal(r1.communityFallbackStatus, 'permission-not-granted');
+    assert.equal(r1.communityFallbackRequests, 0);
+    assert.equal(communityFetchCount, 0);
+    assert.equal(r1.unresolvedApps.length, 12);
+    assert.equal(r1.applications.communityCheckedAppIds, undefined);
+    const c1 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'incremental', scanToken: s1.scanToken, items: r1.items, syncState: { applications: r1.applications } }, steamSender);
+    assert(c1.ok, c1.error);
+    assert.equal(c1.gameCount, 1);
+
+    // 2. Permission granted, but Community signed into DIFFERENT account -> fail closed, 0 games added, no checkpoint poisoning
+    communityGranted = true;
+    const savedGoodHtml = communityHtml;
+    communityHtml = buildSteamCommunityHtml({ steamId: '76561198000000999', games: [{ appid: 4540, name: 'Titan Quest' }] });
+    const sMismatch = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, steamSender);
+    const rMismatch = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, sMismatch.syncState.knownProviderItemIds, {
+      includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: sMismatch.syncState.knownCommunityCheckedAppIds,
+      storeSteamId
+    }));
+    assert.equal(rMismatch.communityFallbackStatus, 'account-mismatch');
+    assert.equal(rMismatch.communityRecoveredCount, 0);
+    assert.equal(rMismatch.applications.communityCheckedAppIds, undefined);
+    await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'incremental', scanToken: sMismatch.scanToken, items: rMismatch.items, syncState: { applications: rMismatch.applications } }, steamSender);
+
+    // 3. Permission granted & matching SteamID64 -> Quick Update recovers all 8 delisted games, marks 3 test clients unsupported, checkpoints remaining 4 IDs
+    communityHtml = savedGoodHtml;
+    const fetchesBefore = communityFetchCount;
+    const s2 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, steamSender);
+    const r2 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, s2.syncState.knownProviderItemIds, {
+      includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: s2.syncState.knownCommunityCheckedAppIds,
+      storeSteamId
+    }));
+    assert.equal(r2.communityFallbackStatus, 'ok');
+    assert.equal(r2.communityFallbackRequests, 1);
+    assert.equal(communityFetchCount - fetchesBefore, 1);
+    assert.equal(r2.communityRecoveredCount, 8);
+    assert.equal(r2.communityAuxiliaryCount, 3);
+    assert.equal(r2.unresolvedApps.length, 1);
+    assert.equal(r2.unresolvedApps[0].appId, '777001');
+    assert.deepEqual(r2.applications.communityCheckedAppIds, ['367540', '596350', '777001', '858460']);
+    assert(r2.items.every(i => i.metadata.steamMetadataSource === 'steam-community-games'));
+    const c2 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'incremental', scanToken: s2.scanToken, items: r2.items, syncState: { applications: r2.applications } }, steamSender);
+    assert(c2.ok, c2.error);
+    assert.equal(c2.gameCount, 9, 'Existing 1 game + 8 recovered delisted games = 9 (no duplicates)');
+
+    // Manual correction & backup/restore round-trip preserved
+    db = await w.pageA.getDatabase();
+    assert.equal(effectiveOwnershipRecord(db.providerItems[existingRec.id], db).ownership, 'returned');
+    assert.deepEqual(db.providers.steam.syncState.applications.communityCheckedAppIds, ['367540', '596350', '777001', '858460']);
+    assert.deepEqual(parseBackup(createBackup(db)), db);
+
+    // 4. Repeated unchanged Quick Update: ZERO Steam Community fetches!
+    const fetchesBeforeRepeat = communityFetchCount;
+    const s3 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'incremental' }, steamSender);
+    assert.deepEqual(s3.syncState.knownCommunityCheckedAppIds, ['367540', '596350', '777001', '858460']);
+    const r3 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, s3.syncState.knownProviderItemIds, {
+      includeCommunityFallback: true,
+      knownCommunityCheckedAppIds: s3.syncState.knownCommunityCheckedAppIds,
+      storeSteamId
+    }));
+    assert.equal(r3.communityFallbackStatus, 'cached');
+    assert.equal(r3.communityFallbackRequests, 0);
+    assert.equal(communityFetchCount, fetchesBeforeRepeat, 'Unchanged Quick Update must issue 0 Steam Community requests');
+
+    // 5. Revoke permission: Full Rescan succeeds cleanly and retains all previously imported Steam games
+    communityGranted = false;
+    const s4 = await w.dispatch({ type: 'GET_PROVIDER_SYNC_STATE', provider: 'steam', beginScan: true, confirmed: true, profileLabel: 'Main', mode: 'full' }, steamSender);
+    const r4 = copy(await makeSteam().S.fetchOwnedSteamGames(() => {}, null, {
+      includeCommunityFallback: true,
+      storeSteamId
+    }));
+    assert.equal(r4.communityFallbackStatus, 'permission-not-granted');
+    assert.equal(communityFetchCount, fetchesBeforeRepeat);
+    const c4 = await w.dispatch({ type: 'COMMIT_PROVIDER_SCAN', provider: 'steam', mode: 'full', scanToken: s4.scanToken, items: r4.items, snapshot: r4.snapshot, syncState: { applications: r4.applications } }, steamSender);
+    assert(c4.ok, c4.error);
+    assert.equal(effectiveOwnershipRecord((await w.pageA.getDatabase()).providerItems[existingRec.id], await w.pageA.getDatabase()).ownership, 'returned');
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}, { storageEvents: true, concurrentQueries: true }));
